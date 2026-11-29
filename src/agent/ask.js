@@ -497,7 +497,7 @@ function createAsk(ctx) {
       // The agent stops waiting after confirmMs, and so does the card: a
       // wait left open would take the next Alt twice, meant as a new
       // question, as the answer to one nobody is asking any more.
-      timer = soft(setTimeout(() => answer(false), Math.max(0, num("desktop.agent.confirmMs", 30000))));
+      timer = soft(setTimeout(() => answer(false), Math.max(0, num("desktop.agent.confirmMs", 60000))));
     }).then((v) => v, () => silent);
   }
   const guide = {
@@ -856,7 +856,7 @@ function createAsk(ctx) {
         resolve(c);
       };
       permitWait = answer;
-      timer = soft(setTimeout(() => { if (permitWait === answer) permitGone(); }, Math.max(0, num("desktop.agent.confirmMs", 30000))));
+      timer = soft(setTimeout(() => { if (permitWait === answer) permitGone(); }, Math.max(0, num("desktop.agent.confirmMs", 60000))));
     });
   }
   /** The picture card's question, settled without a click: nobody answered

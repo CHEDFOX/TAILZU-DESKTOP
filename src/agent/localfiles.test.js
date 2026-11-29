@@ -756,3 +756,57 @@ test("what the person reads is the server's words when it sends them, with the n
   assert.match(undone.note, /^Put back 2 Dateien$/, "a word it did not send stays English, around one it did");
   assert.strictEqual((await r.lf.plan("undo_last", {})).error, "Nichts rückgängig zu machen.");
 });
+
+// ---- finding what people mean ----------------------------------------------------
+
+test("the system's own places for the usual folders come first (a Desktop moved into OneDrive), and Pictures, Videos and Music count", () => {
+  const usual = { list: [] };
+  const r = rig({ opts: { usual: () => usual.list } });
+  const od = path.join(r.home, "OneDrive", "Desktop");
+  fs.mkdirSync(od, { recursive: true });
+  fs.mkdirSync(path.join(r.home, "Pictures"));
+  usual.list = [path.join(r.home, "Downloads"), od, path.join(r.home, "Documents")];
+  const roots = r.lf.roots();
+  assert.deepStrictEqual(roots.map((x) => x.label), ["Downloads", "Desktop", "Documents", "Pictures"]);
+  assert.strictEqual(roots[1].path, od, "the Desktop the system uses, not the empty one left in home");
+});
+
+test("Pictures, Videos and Music stay out while the server's switch is off", () => {
+  const r = rig({ opts: { more: () => false } });
+  fs.mkdirSync(path.join(r.home, "Pictures"));
+  assert.deepStrictEqual(r.lf.roots().map((x) => x.label), ["Downloads", "Desktop", "Documents"]);
+});
+
+test("a find is loose and ranked: other words for it, a slip, a kind word, and folders by their name", async () => {
+  const r = rig();
+  r.w("Documents/Jobs/CV_2025.pdf");
+  r.w("Documents/notes.txt");
+  r.w("Downloads/receipt-amazon.pdf");
+  r.w("Documents/Taxes/ITR 2024.pdf");
+  r.w("Documents/Taxes/tax notes.txt");
+  fs.mkdirSync(path.join(r.home, "Documents", "Project Apollo"));
+  const find = async (args) => (await (await plan(r, "find_files", args)).run()).text;
+  assert.match(await find({ name: "my resume" }), /CV_2025\.pdf/);
+  assert.match(await find({ name: "invoice" }), /receipt-amazon\.pdf/);
+  assert.match(await find({ name: "reciept" }), /receipt-amazon\.pdf/);
+  const tax = (await find({ name: "tax pdf" })).split("\n");
+  assert.match(tax[1], /ITR 2024\.pdf/, "the PDF named for it first");
+  assert.match(await find({ name: "apollo" }), /Project Apollo\//, "a folder by its name");
+  assert.doesNotMatch(await find({ name: "resume" }), /notes\.txt/);
+});
+
+test("a change still picks files by every word: a loose match never moves a file nobody meant", async () => {
+  const r = rig();
+  r.w("Downloads/receipt-amazon.pdf");
+  const p = await r.lf.plan("move_files", { name: "invoice", to: "Documents/Bills" });
+  assert.ok(!p.ok || p.count === 0, "the loose word does not pick it for a move");
+});
+
+test("a find goes into folders nearest first and never into a tool's own tree", async () => {
+  const r = rig();
+  r.w("Documents/app/node_modules/pkg/report.pdf");
+  r.w("Documents/report.pdf");
+  const text = (await (await plan(r, "find_files", { name: "report" })).run()).text;
+  assert.match(text, /Documents\/report\.pdf/);
+  assert.doesNotMatch(text, /node_modules/);
+});

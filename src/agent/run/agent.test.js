@@ -1389,10 +1389,11 @@ const CASES = [
   ["press: in Slack (not a browser)", P, [btn("Export"), { app: { name: "Slack" } }], null, "free"],
   ["press: in Arcade Studio (not Arc)", P, [btn("Export"), { app: { name: "Arcade Studio" } }], null, "free"],
   ["open: the app the run started in", { kind: "open", app: "Slack" }, [[]], { startApp: "Slack" }, "free"],
-  ["open: another app", { kind: "open", app: "Mail" }, [[]], { startApp: "Slack" }, "confirm"],
+  ["open: another app (opening changes nothing)", { kind: "open", app: "Mail" }, [[]], { startApp: "Slack" }, "free"],
+  ["open: another app, with the old card turned back on", { kind: "open", app: "Mail" }, [[]], { startApp: "Slack", confirmOpen: true }, "confirm"],
   ["open: “Google Chrome” from a run begun in “Chrome”", { kind: "open", app: "Google Chrome" }, [[]], { startApp: ["Gmail", "Chrome"] }, "free"],
   ["open: with no context, the snapshot's own app", { kind: "open", app: "Notes" }, [[]], null, "free"],
-  ["open: Uninstall Tool is another app and a keyword-free name", { kind: "open", app: "Mail" }, [[]], { startApp: [] }, "confirm"],
+  ["open: an Uninstall Tool still asks (the floor's words)", { kind: "open", app: "Uninstall Tool" }, [[]], { startApp: [] }, "confirm"],
 ];
 for (const [name, action, [els, extra], ctx, want] of CASES) {
   test(`classifyRisk: ${name} → ${want}`, () => {
@@ -3501,7 +3502,8 @@ test("classifyRisk: a task the person asked for in so many words is not asked ab
   const page = snap([{ id: "e7", role: "button", label: "Next", frame: [10, 10, 80, 30] }], { app: { name: "Google Chrome", pid: 2 } });
   assert.strictEqual(classifyRisk({ kind: "press", id: "e7" }, page, {}), "confirm");
   assert.strictEqual(classifyRisk({ kind: "press", id: "e7" }, page, { trusted: true }), "free");
-  assert.strictEqual(classifyRisk({ kind: "open", app: "Gmail" }, page, { startApp: "Google Chrome" }), "confirm");
+  assert.strictEqual(classifyRisk({ kind: "open", app: "Gmail" }, page, { startApp: "Google Chrome" }), "free", "opening an app asks for nothing");
+  assert.strictEqual(classifyRisk({ kind: "open", app: "Gmail" }, page, { startApp: "Google Chrome", confirmOpen: true }), "confirm");
   assert.strictEqual(classifyRisk({ kind: "open", app: "Gmail" }, page, { startApp: "Google Chrome", trusted: true }), "free");
 });
 

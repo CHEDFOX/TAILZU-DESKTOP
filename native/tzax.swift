@@ -1263,8 +1263,21 @@ func appURL(_ raw: String) -> URL? {
   var apps: [URL] = []
   for d in dirs {
     guard let names = try? fm.contentsOfDirectory(atPath: d) else { continue }
-    for n in names where n.lowercased().hasSuffix(".app") {
-      apps.append(URL(fileURLWithPath: d).appendingPathComponent(n))
+    for n in names {
+      if n.lowercased().hasSuffix(".app") {
+        apps.append(URL(fileURLWithPath: d).appendingPathComponent(n))
+        continue
+      }
+      // One folder down too: suites install their apps in a folder of their own
+      // ("Adobe Photoshop 2026/Adobe Photoshop 2026.app", "Microsoft Office/...").
+      if n.hasPrefix(".") { continue }
+      let sub = URL(fileURLWithPath: d).appendingPathComponent(n)
+      var isDir: ObjCBool = false
+      guard fm.fileExists(atPath: sub.path, isDirectory: &isDir), isDir.boolValue,
+            let inner = try? fm.contentsOfDirectory(atPath: sub.path) else { continue }
+      for m in inner where m.lowercased().hasSuffix(".app") {
+        apps.append(sub.appendingPathComponent(m))
+      }
     }
   }
   let base = { (u: URL) -> String in u.deletingPathExtension().lastPathComponent.lowercased() }

@@ -1,6 +1,8 @@
 // The server's "open" event: the only links a run may open (a mail draft, a
 // chat with a message written in), checked here before anything opens.
 
+const { SITE_URLS } = require("./apps.js");
+
 /** Longest link the server's `open` event may carry: a mail draft or a message, not a download. */
 const OPEN_URL_MAX = 8000;
 /** The only parts of a mailto: link that are an email. `attach` and the like are not. */
@@ -64,6 +66,8 @@ function safeOpenUrl(raw) {
   try { u = new URL(raw); } catch { return null; }
   if (u.protocol === "https:") {
     if (u.username || u.password || u.port) return null;
+    // A site's own home page, exactly as apps.js lists it ("open YouTube" when no app is called that).
+    if (SITE_URLS.has(raw) && !u.search && !u.hash) return u.href;
     const link = OPEN_LINKS.find((l) => l.host === u.hostname && under(u.pathname, l.path)
       && (!l.query || u.searchParams.get(l.query[0]) === l.query[1]));
     return link || (u.hostname === "t.me" && telegramChat(u)) ? u.href : null;

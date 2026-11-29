@@ -188,6 +188,12 @@ window rather than recording into a history no account owns.
     the thing and Blip points at it.
   - **Explain**: "what does this error mean?". The guide answers on its card
     and out loud.
+  - **Opening**: "open VS Code", "launch Word", "go to YouTube". An app is
+    tried by the name said and the names it is installed as
+    (`src/agent/run/apps.js`); with no app called that, a known site's home
+    page opens in the browser. Opening asks for nothing
+    (`desktop.agent.confirmOpen` brings the card back), unless the app's own
+    name uninstalls, deletes or pays.
   - **Small jobs**: "open #design and tell them the mockups are ready". It does
     them step by step and stops before anything risky with **Do it / Not
     now** (or tap Alt twice). Esc or the card's ✕ stops it. A longer job
@@ -246,7 +252,11 @@ window rather than recording into a history no account owns.
     server sends it, today only Keylessbord's first-run steps (the Mac's
     Accessibility row). There is no Ask setup card or folders row in
     Settings any more: Ask's file operations work in Downloads, Desktop and
-    Documents.
+    Documents where the system really keeps them (a Desktop moved into
+    OneDrive, iCloud's), plus Pictures, Videos and Music while
+    `desktop.files.moreFolders` is on. A find is loose and ranked ("my resume"
+    finds `CV_2025.pdf`, a slip like "reciept" still matches, folders count);
+    a move, copy or Trash still picks files by every word.
   - **Connected apps** (when the server has them on): Settings lists the
     apps (state, Connect, how far it may go: Can look / Can draft / Can send,
     Disconnect) and a Tasks tab lists what was done (Waiting for you /

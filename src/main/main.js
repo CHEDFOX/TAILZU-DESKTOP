@@ -3237,15 +3237,19 @@ function forgetPictures(app) {
 
 // ASK'S "THIS COMPUTER" (localfiles.js): the person's own files, found, sorted,
 // moved and so on here, only inside the usual folders (Downloads, Desktop and
-// Documents). There is no setting for them: nothing is asked before Ask may
+// Documents, plus Pictures, Videos and Music, where the system keeps them). There is no setting for them: nothing is asked before Ask may
 // work there, it is said in the privacy policy (x0bot.com/privacy section 10).
 // The kinds of change they said yes to once are kept here, on this computer.
 const localFiles = createLocalFiles({
   shell, userData: app.getPath("userData"), home: app.getPath("home"),
   // This program and where it lives are never touched, wherever it was put (a Downloads folder, say).
   protect: [process.execPath, path.dirname(process.execPath), typeof app.getAppPath === "function" ? app.getAppPath() : ""],
-  // The usual three, always (null): no list of the person's own is kept any more.
+  // The usual folders, always (null): no list of the person's own is kept any more.
   roots: () => null,
+  // Where the system really keeps them: a Windows Desktop or Documents moved into OneDrive, a Mac's in iCloud Drive.
+  // Pictures, Videos and Music too while desktop.files.moreFolders is on (the server's switch).
+  more: () => bool("desktop.files.moreFolders", true),
+  usual: () => ["downloads", "desktop", "documents", ...(bool("desktop.files.moreFolders", true) ? ["pictures", "videos", "music"] : [])].map((n) => { try { return app.getPath(n); } catch { return ""; } }).filter(Boolean),
   // Its refusals' words: the server's labels (desktop.files.*), today's as the fallback.
   txt,
 });
