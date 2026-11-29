@@ -1,5 +1,12 @@
 # Publishing the desktop app
 
+> **Main is the release.** Every push to `main` runs the tests, builds all three installers, gives the build its own
+> version (`<major>.<minor>` from `package.json`, then 1000 + the run's number), and publishes it: the website's
+> download is the new build at once, and every installed copy hears of it within a minute
+> (`GET /v1/app/desktop/latest`, `desktop.update.checkMs`) and puts it in the moment it is not in use
+> (`desktop.update.idleMinutes`, 0). A failing test publishes nothing. Merge to `main` only what every user should
+> have in the next few minutes; what follows about manual runs still holds for publishing from another branch.
+
 This repo's `build` workflow builds all three installers on every push and
 publishes them only on a manual run (Actions → build → Run workflow), with
 the `DOWNLOADS_SSH_KEY` secret set. The delivery side is already built. `x0bot.com/download` detects the
