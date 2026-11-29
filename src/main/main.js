@@ -351,6 +351,34 @@ function scheduleBootRefresh() {
   bootTimer = setTimeout(() => { void refreshBoot().then(scheduleBootRefresh); }, every);
 }
 
+/**
+ * A BUILD PUBLISHED A MOMENT AGO IS HEARD OF AT ONCE. The bootstrap says which build is current, but it is the whole of
+ * the server's word on everything and is asked for only every ten minutes. So, between those, one small question every
+ * minute (desktop.update.checkMs; zero or less is off): which build is current for this OS? A version newer than this
+ * copy's, and not the one already asked about, fetches the bootstrap now, and the update goes on from there exactly as
+ * it always has (checkForUpdate, the silent updater, their checks). The answer itself is trusted for nothing else.
+ */
+let latestTimer = null;
+let latestAsked = "";
+async function checkLatestBuild() {
+  try {
+    const res = await fetch(cfg.baseUrl + "/v1/app/desktop/latest?os=" + encodeURIComponent(process.platform), { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return;
+    const j = await res.json().catch(() => null);
+    const latest = j && typeof j.latest === "string" ? j.latest : "";
+    if (!/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(latest) || latest === latestAsked) return;
+    if (compareVersions(app.getVersion(), latest) >= 0) return;
+    latestAsked = latest;
+    await refreshBoot();
+  } catch { /* offline, or a server from before this question: the bootstrap's own round still comes */ }
+}
+function scheduleLatestCheck() {
+  clearTimeout(latestTimer);
+  const every = num("desktop.update.checkMs", 60000);
+  if (!(every > 0)) { latestTimer = setTimeout(scheduleLatestCheck, 600000); return; }
+  latestTimer = setTimeout(() => { void checkLatestBuild().then(scheduleLatestCheck); }, Math.max(15000, every));
+}
+
 // ---- Updates ---------------------------------------------------------------
 // The server says which build is current and which is the oldest it still
 // supports, and this says so to the user. A copy that can install its own
@@ -420,7 +448,8 @@ function silentUpdate() {
     windowShown: () => !!appWin && !appWin.isDestroyed() && appWin.isVisible(),
     settings: () => ({
       silent: bool("desktop.update.silent", true),
-      idleMinutes: num("desktop.update.idleMinutes", 15),
+      // 0: a build goes in the moment nothing of ours is running (updateBusy), whatever the keyboard is doing elsewhere.
+      idleMinutes: num("desktop.update.idleMinutes", 0),
       requiredIdleMinutes: num("desktop.update.requiredIdleMinutes", 1),
       maxRetries: num("desktop.update.maxRetries", 6),
       retryMs: num("desktop.update.retryMs", 60000),
@@ -4151,6 +4180,7 @@ app.whenReady().then(() => {
   powerMonitor.on("shutdown", () => { systemEnding = true; });   // macOS, Linux
   const updatedNow = afterUpdateLaunch();
   void refreshBoot().then(scheduleBootRefresh);
+  scheduleLatestCheck();
   try { checkForUpdate(); } catch { /* a notice the OS refuses is not a failed launch */ }
 
   // THE WINDOW OPENS BEFORE ANYTHING THAT CAN FAIL.
@@ -4191,7 +4221,7 @@ app.whenReady().then(() => {
   // tokenNow() is valid when a key is pressed; renewing on demand would spend
   // a network round-trip out of the start of someone's sentence.
   const keepFresh = setInterval(() => { void refreshSession(); }, num("desktop.auth.keepFreshMs", 600000));
-  app.on("will-quit", () => { clearInterval(keepFresh); clearTimeout(bootTimer); frontApp.shutDown(); });
+  app.on("will-quit", () => { clearInterval(keepFresh); clearTimeout(bootTimer); clearTimeout(latestTimer); frontApp.shutDown(); });
 
   if (app.isPackaged && cfg.autoStart) {
     // Registry writes fail on locked-down machines. That is a setting not

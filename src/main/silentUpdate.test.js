@@ -95,8 +95,18 @@ test("a cut download resumes from the part on disk", async () => {
   assert.strictEqual(r.s.staged(), "0.5.0");
 });
 
-test("installs only when idle long enough and nothing is running, then comes back up", async () => {
+test("with no wait asked for (the default), a build goes in as soon as nothing of ours is running", async () => {
   const r = rig();
+  r.busy = "dictation";
+  r.s.offer(REL); await flush();
+  r.idle = 0; r.advance(60_000); await flush();
+  assert.strictEqual(r.installs.length, 0, "never on top of a dictation");
+  r.busy = ""; r.advance(60_000); await flush();
+  assert.strictEqual(r.installs.length, 1, "the keyboard in use elsewhere does not hold it back");
+});
+
+test("installs only when idle long enough and nothing is running, then comes back up", async () => {
+  const r = rig({ knobs: { idleMinutes: 15 } });
   r.s.offer(REL); await flush();
   r.idle = 60; r.advance(60_000); await flush();
   assert.strictEqual(r.installs.length, 0, "not idle 15 minutes");

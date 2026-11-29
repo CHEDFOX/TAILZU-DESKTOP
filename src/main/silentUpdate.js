@@ -33,7 +33,7 @@
 //          not while the system itself is shutting down, which could cut an
 //          installer off half way;
 //        - or the computer has had no keyboard or mouse for `idleMinutes`
-//          (15) and nothing of ours is running: no dictation, no Ask, no
+//          (0: at once; the server may ask for a wait) and nothing of ours is running: no dictation, no Ask, no
 //          talk, no note being taken, no call or words typed into the app
 //          window (main.js busy()). Then the build goes in and comes straight
 //          back up, the tray and the pill where they were, the window open
@@ -68,7 +68,7 @@ const MAX_BYTES = 1_500_000_000;
 // The knobs' defaults, for whatever the server does not send.
 const DEFAULTS = Object.freeze({
   silent: true,
-  idleMinutes: 15,
+  idleMinutes: 0,
   requiredIdleMinutes: 1,
   maxRetries: 6,
   retryMs: 60_000,

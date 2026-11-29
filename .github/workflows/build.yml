@@ -3,17 +3,27 @@ name: build
 # Builds the desktop installers on GitHub's runners — including the macOS .dmg,
 # which can ONLY be built on a Mac (electron-builder can't cross-build it).
 #
-# AND PUBLISHES THEM, but only when asked. With the DOWNLOADS_SSH_KEY secret
-# set, a manual run ("Run workflow" on the Actions tab) sends each installer
-# straight to ~/tulmi/downloads on the server, where /download serves it
-# (stable filenames, no link changes) and every older install is offered the
-# update in its window. The key is pinned on the server to
-# deploy/receive-download.sh (TAILZU-BACKEND), so all it can do is drop one of
-# the three installer files.
+# AND PUBLISHES THEM ON EVERY PUSH TO MAIN (and on a manual run, "Run workflow"
+# on the Actions tab). With the DOWNLOADS_SSH_KEY secret set, each installer
+# goes straight to ~/tulmi/downloads on the server, where /download serves it
+# (stable filenames, no link changes): the website's download is the new build
+# at once, and every installed copy hears of it within a minute and puts it in
+# the moment it is not in use (src/main/silentUpdate.js). The key is pinned on
+# the server to deploy/receive-download.sh (TAILZU-BACKEND), so all it can do
+# is drop one of the three installer files.
 #
-# A push only builds and keeps the installers as artifacts on the run page.
-# Publishing reaches every user, so it is never a side effect of a push — in
-# this repo main is where the code lives, and a push there is not a release.
+# SO MAIN IS THE RELEASE. What is merged there reaches every user in minutes:
+#   - the tests run first (the `test` job), and nothing is built or published
+#     when one fails;
+#   - every build has its own version, always greater than the last:
+#     <major>.<minor> from package.json, then 1000 + this run's number
+#     (0.4.1213), so an installed copy always sees a newer build as newer and
+#     nobody has to remember to raise a number. Raise major or minor in
+#     package.json when a release should be named;
+#   - runs on one branch go one at a time, in order, so an older build never
+#     lands on top of a newer one.
+# Any other branch, and a pull request, only builds and keeps the installers as
+# artifacts on the run page.
 
 on:
   push:
@@ -26,8 +36,23 @@ on:
         options: [all, mac, win, linux]
         default: all
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci --ignore-scripts
+      - run: npm test
+
   mac:
+    needs: test
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'mac' }}
     runs-on: macos-latest
     steps:
@@ -35,6 +60,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      # This build's own version, greater than every build before it (see the top of this file).
+      - name: Set the build's version
+        shell: bash
+        run: |
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          npm version "$BASE.$((1000 + GITHUB_RUN_NUMBER))" --no-git-tag-version --allow-same-version
       # The focused-field reader's AppleScript, which no Linux machine can
       # check: it must at least compile against System Events.
       - name: Check the field reader
@@ -124,7 +155,7 @@ jobs:
           path: dist/Tailzu.dmg
           if-no-files-found: error
       - name: Publish to the server
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         shell: bash
         env:
           KEY: ${{ secrets.DOWNLOADS_SSH_KEY }}
@@ -150,6 +181,7 @@ jobs:
           rm -f ~/.ssh/tailzu_ci
 
   win:
+    needs: test
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'win' }}
     runs-on: windows-latest
     steps:
@@ -157,6 +189,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      # This build's own version, greater than every build before it (see the top of this file).
+      - name: Set the build's version
+        shell: bash
+        run: |
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          npm version "$BASE.$((1000 + GITHUB_RUN_NUMBER))" --no-git-tag-version --allow-same-version
       # The PowerShell that names the app and reads the focused field (UI
       # Automation), run for real: one answer to each question, in order.
       - name: Check the field reader
@@ -201,7 +239,7 @@ jobs:
           path: dist/Tailzu.appx
           if-no-files-found: error
       - name: Publish to the server
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         shell: bash
         env:
           KEY: ${{ secrets.DOWNLOADS_SSH_KEY }}
@@ -227,6 +265,7 @@ jobs:
           rm -f ~/.ssh/tailzu_ci
 
   linux:
+    needs: test
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'linux' }}
     runs-on: ubuntu-latest
     steps:
@@ -234,6 +273,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      # This build's own version, greater than every build before it (see the top of this file).
+      - name: Set the build's version
+        shell: bash
+        run: |
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          npm version "$BASE.$((1000 + GITHUB_RUN_NUMBER))" --no-git-tag-version --allow-same-version
       - name: Build AppImage
         run: |
           npm ci
@@ -245,7 +290,7 @@ jobs:
           path: dist/Tailzu.AppImage
           if-no-files-found: error
       - name: Publish to the server
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         shell: bash
         env:
           KEY: ${{ secrets.DOWNLOADS_SSH_KEY }}
