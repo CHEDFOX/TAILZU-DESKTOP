@@ -642,7 +642,9 @@ function createAgent(deps) {
       req.flow = can.length ? { v: 1, can } : { v: 1 };
     }
     // "This computer": the person's own files, offered to the planner only when this copy can do them.
-    if (canDevice()) req.capabilities = ["DeviceFiles"];
+    // What this copy can do beyond the basics: the person's files, and several actions from one answer (chain).
+    const caps = [...(canDevice() ? ["DeviceFiles"] : []), ...(bool("desktop.agent.batch", true) ? ["ActionBatch"] : [])];
+    if (caps.length) req.capabilities = caps;
     if (run.history.length) req.history = run.history.slice(-historyMax()).map((h) => Object.assign({}, h));
     if (run.job) req.job = { goal: run.job.goal, plan: run.job.plan.slice(), done: run.job.done.slice(), notes: run.job.notes.slice() };
     // The whole page, on step 0 only, and never from a screen that must not be read.
@@ -1642,9 +1644,41 @@ function createAgent(deps) {
         return device(run, terminal);
       case "handover":
         return handover(run, terminal);
-      default:
-        return act(run, terminal);
+      default: {
+        // The screen the step was planned on: the batch's ids are this one's, and the first action replaces it.
+        const planned = run.byId;
+        const r = await act(run, terminal);
+        if (r === null || !Array.isArray(terminal.more) || !terminal.more.length) return r;
+        return chain(run, terminal.more, planned);
+      }
     }
+  }
+
+  /**
+   * THE REST OF A BATCH (the action event's `more`): each action in turn, through act() and every check it makes (its
+   * own risk, the yes it may need, the focus read again), on the screen as it is by then. The ids are the screen's the
+   * step was planned on, which the first action renumbered: each target is found again by its role and label, and the
+   * batch stops, for the next step to plan from what is there, at the first that is not there once and only once, at
+   * an action that did not go through, or at the batch's size. A run that ended (a no, a refusal) ends here too.
+   */
+  async function chain(run, more, planned) {
+    const max = Math.max(0, Math.min(7, num("desktop.agent.batchMax", 7)));
+    for (const raw of more.slice(0, max)) {
+      if (!alive(run)) return null;
+      const last = run.history[run.history.length - 1];
+      if (!last || (last.result !== "ok" && last.result !== "nochange")) break;
+      const a = raw && typeof raw === "object" ? Object.assign({}, raw) : null;
+      if (!a || !ACTION_KINDS.has(a.kind)) break;
+      if (a.id != null) {
+        const was = planned.get(str(a.id));
+        const now = was ? [...run.byId.values()].filter((e) => e.role === was.role && squash(e.label) === squash(was.label) && !e.ocr) : [];
+        if (now.length !== 1) { log(`agent ${run.tag}: batch stopped: ${clip(str(a.id), 12)} is not on the screen once`); break; }
+        a.id = now[0].id;
+      }
+      const r = await act(run, a);
+      if (r === null) return null;
+    }
+    return {};
   }
 
   // ---- the picture path -------------------------------------------------------

@@ -86,13 +86,13 @@ test("the capability is sent only when this copy can do files", async () => {
   const device = fakeDevice({});
   const on = rig({ device, scripts: [[heardDo("hi"), { t: "done" }]] });
   await ask(on);
-  assert.deepStrictEqual(on.post.requests[0].capabilities, ["DeviceFiles"]);
+  assert.ok(on.post.requests[0].capabilities.includes("DeviceFiles"));
   const off = rig({ device: fakeDevice({}, { enabled: false }), scripts: [[heardDo("hi"), { t: "done" }]] });
   await ask(off);
-  assert.strictEqual("capabilities" in off.post.requests[0], false);
+  assert.ok(!(off.post.requests[0].capabilities || []).includes("DeviceFiles"));
   const none = rig({ scripts: [[heardDo("hi"), { t: "done" }]] });
   await ask(none);
-  assert.strictEqual("capabilities" in none.post.requests[0], false);
+  assert.ok(!(none.post.requests[0].capabilities || []).includes("DeviceFiles"));
 });
 
 // ---- a look ---------------------------------------------------------------------
@@ -138,7 +138,7 @@ test("with no files to work on, a device event is a failure the planner is told 
   const r = rig({ scripts: [[heardDo("x"), dev("find_files")], [{ t: "say", text: "I can't." }, { t: "done" }]] });
   await ask(r);
   assert.strictEqual(r.post.requests[1].history.at(-1).result, "failed");
-  assert.strictEqual("capabilities" in r.post.requests[1], false);
+  assert.ok(!(r.post.requests[1].capabilities || []).includes("DeviceFiles"));
 });
 
 // ---- a change --------------------------------------------------------------------

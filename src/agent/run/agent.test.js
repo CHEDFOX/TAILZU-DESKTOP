@@ -3715,3 +3715,65 @@ test("a question is not a command: a change in a show run is still refused, and 
   await until(() => r.agent.active() === false || r.guide.of("done").length > 0 || r.guide.of("confirm").length > 0, 2000).catch(() => undefined);
   assert.ok(!r.driver.acts().some((c) => c[0] === "open"));
 });
+
+// ---- several actions from one answer (the action event's `more`) -------------------------------------------------
+
+const RENUMBERED = snap([
+  Object.assign({}, EXPORT, { id: "e5" }), Object.assign({}, COMPOSER, { id: "e6", value: "hi" }),
+  Object.assign({}, SEND, { id: "e7" }), Object.assign({}, HEADING, { id: "e8" }),
+], { focused: "e6" });
+
+test("a batch: the first action, then the rest in turn, each found again on the screen as it is by then", async () => {
+  const r = rig({
+    snaps: [SLACK, RENUMBERED, RENUMBERED],
+    scripts: [
+      [heardDo("tell design hi"), { t: "action", kind: "set", id: "e2", text: "hi", risk: "free", more: [{ kind: "press", id: "e3", risk: "free" }] }],
+      [heardDo("tell design hi"), { t: "done", text: "Sent." }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  const acts = r.driver.acts();
+  assert.deepStrictEqual(acts[0], ["focus", "e2"], "the SET: focus, select all, paste");
+  assert.deepStrictEqual(acts.at(-1), ["press", "e7"], "Send, by its role and label, under its new id");
+  assert.strictEqual(acts.filter((c) => c[0] === "press").length, 1);
+  assert.strictEqual(r.post.requests.length, 2, "one request for both actions");
+  assert.ok(r.post.requests[0].req.capabilities.includes("ActionBatch"));
+});
+
+test("a batch stops where its next target is not on the screen any more, and the next step plans from there", async () => {
+  const GONE = snap([EXPORT, COMPOSER, HEADING], { focused: "e2" });
+  const r = rig({
+    snaps: [SLACK, GONE, GONE],
+    scripts: [
+      [heardDo("tell design hi"), { t: "action", kind: "set", id: "e2", text: "hi", risk: "free", more: [{ kind: "press", id: "e3", risk: "free" }] }],
+      [heardDo("tell design hi"), { t: "done" }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.strictEqual(r.driver.acts().filter((c) => c[0] === "press").length, 0);
+  assert.strictEqual(r.post.requests.length, 2);
+});
+
+test("each action of a batch is asked about on its own: a no to the press ends the run", async () => {
+  const r = rig({
+    snaps: [SLACK, RENUMBERED, RENUMBERED],
+    confirm: false,
+    scripts: [
+      [heardDo("tell design hi"), { t: "action", kind: "set", id: "e2", text: "hi", risk: "free", more: [{ kind: "press", id: "e3", risk: "confirm", confirm: "Send?" }] }],
+      [{ t: "done" }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.strictEqual(r.driver.acts().filter((c) => c[0] === "press").length, 0, "the press was asked about, and not done");
+  assert.strictEqual(r.post.requests.length, 1);
+});
+
+test("with desktop.agent.batch off, the capability is not asked for", async () => {
+  const r = rig({ knobs: { "desktop.agent.batch": false }, scripts: [[heardDo("x"), { t: "done" }]] });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.ok(!(r.post.requests[0].req.capabilities || []).includes("ActionBatch"));
+});

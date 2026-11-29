@@ -37,6 +37,7 @@
  * of what happens can be read in one place and tested without Electron.
  */
 const agentCore = require("./run/agent.js");
+const { voiceAnswer } = require("./voiceAnswer.js");
 const { PEEK_STATES, PEEK_GONE_MS, PEEK_HOME_MS, peekFrame } = require("./peek.js");
 
 // What the guide can draw (guide/ draw).
@@ -481,7 +482,47 @@ function createAsk(ctx) {
     if (on) { try { win.focus(); } catch { /* not focusable here */ } }
   }
 
-  function holdCard(message, pick, silent) {
+  /**
+   * A CARD ANSWERED OUT LOUD (desktop.agent.voiceConfirm). Once what the card says has been said, the microphone opens
+   * for one short answer, ended by its first pause: "yes", "do it", "haan" is the main button, "no", "not now", "nahi"
+   * is no, and "change it" is Edit where the card has it. Anything else, or nothing, leaves the card waiting for its
+   * buttons and Alt twice, as it always did. Only where the question was heard on the live stream (its words are what
+   * is matched, here), never while a dictation or a muted conversation has the microphone, and never on a sign-in
+   * card, whose boxes are typed into. `o.edit`: the card has an Edit button; `o.no`: what "no" answers (a server card's "deny", a Do it card's false).
+   */
+  let cardMic = null;   // { answer, take } while a card's microphone is open, or due to open
+  function voiceCard(answer, o) {
+    if (!bool("desktop.agent.voiceConfirm", true) || !bool("desktop.agent.liveStream", true)) return;
+    const mic = cardMic = { answer, take: null };
+    afterSpeech().then(() => {
+      if (cardMic !== mic || confirmWait !== answer || listening || onAudio) return;
+      if ((convo && convo.muted) || (ctx.dictating && ctx.dictating()) || !agent.active()) return;
+      mic.take = (audio, said) => {
+        if (cardMic !== mic) return;
+        cardMic = null;
+        send({ type: "badge", text: "" });
+        const words = squash(said && said.text);
+        const v = voiceAnswer(words);
+        console.log(`[ask] the card was answered out loud: ${v || "not an answer"}`);
+        if (confirmWait !== answer || !v) { if (confirmWait === answer) phaseTo("showing"); return; }
+        if (words) send({ type: "heard", text: words });
+        answer(v === "yes" ? true : v === "edit" && o.edit ? "edit" : o.no);
+      };
+      onAudio = mic.take;
+      record(true, Math.max(1500, num("desktop.agent.voiceConfirmMs", 8000)));
+      phaseTo("listening");
+      send({ type: "badge", text: txt("desktop.agent.voiceConfirmHint", "Say yes or no") });
+    });
+  }
+  /** The card's microphone, closed: the card was answered another way, or went. */
+  function closeCardMic() {
+    const mic = cardMic;
+    if (!mic) return;
+    cardMic = null;
+    if (mic.take && onAudio === mic.take) { dropListening(); send({ type: "badge", text: "" }); }
+  }
+
+  function holdCard(message, pick, silent, opts) {
     if (confirmWait) confirmWait(false);
     phaseTo("showing");
     send(message);
@@ -491,9 +532,11 @@ function createAsk(ctx) {
       const answer = (yes) => {
         clearTimeout(timer);
         if (confirmWait === answer) confirmWait = null;
+        if (cardMic && cardMic.answer === answer) closeCardMic();
         resolve(pick(yes));
       };
       confirmWait = answer;
+      if (!(opts && opts.noVoice)) voiceCard(answer, { edit: !!(opts && opts.edit), no: opts && opts.no !== undefined ? opts.no : false });
       // The agent stops waiting after confirmMs, and so does the card: a
       // wait left open would take the next Alt twice, meant as a new
       // question, as the answer to one nobody is asking any more.
@@ -619,7 +662,9 @@ function createAsk(ctx) {
       const done = holdCard({
         type: "confirm", text: "", risk: "confirm",
         card: { title: text(c.title, 80), app: text(c.app, 60), label: text(c.label, 60), preview: text(c.preview, 1400), note: text(c.note, 240), buttons, ...(fields.length ? { fields } : {}) },
-      }, (v) => (v === true ? "approve" : v && typeof v === "object" && v.id ? v : typeof v === "string" && v ? v : ""), "");
+      }, (v) => (v === true ? "approve" : v && typeof v === "object" && v.id ? v : typeof v === "string" && v ? v : ""), "",
+      // A sign-in card is typed into, never answered out loud; "no" is its Deny, "change it" its Edit when it has one.
+      { noVoice: fields.length > 0, edit: buttons.some((b) => b.id === "edit"), no: buttons.some((b) => b.id === "deny") ? "deny" : "" });
       return fields.length ? done.finally(() => keyboard(false)) : done;
     },
     // The card going is the conversation over, whoever put it away.

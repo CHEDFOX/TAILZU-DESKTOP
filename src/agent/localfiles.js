@@ -45,6 +45,12 @@ const FIND_DEFAULT = 25;
 const FIND_MAX = 50;
 const WALK_DEPTH = 8;
 const WALK_VISITED = 60000;
+/** The home folder's own parts that keep the computer and its apps running: never searched, opened or changed. */
+const HOME_DENY = new Set(["library", "appdata", "application data", "local settings", "applications", "cookies", "nethood", "printhood",
+  "recent", "sendto", "start menu", "templates", "my documents", "snap", "go", "miniconda3", "anaconda3", "opt"]);
+/** A drive's own system folders. */
+const DRIVE_DENY = new Set(["windows", "program files", "program files (x86)", "programdata", "$recycle.bin", "system volume information", "recovery",
+  "perflogs", "$windows.~bt", "$windows.~ws", "boot", "config.msi", "msocache", "backups.backupdb", "system", "library", "applications", "private"]);
 /** Folders a search never goes into: tools' own trees, thousands of files nobody means by "my files". */
 const HEAVY_DIRS = new Set(["node_modules", "__pycache__", "venv", "site-packages", "bower_components", "vendor", "dist", "build", "target", "pods", "deriveddata"]);
 /** The folders Ask works in when none were chosen: the system's own, wherever it keeps them (OneDrive, iCloud). */
@@ -367,7 +373,59 @@ function createLocalFiles(opts) {
       labels.add(fold(label));
       out.push({ label, path: r });
     }
+    // EVERYWHERE ELSE THAT IS THEIRS (desktop.files.everywhere, the server's switch): the rest of the home folder, as
+    // "Home", and every other drive or volume ("Drive D", "My Passport"), after the usual folders, so a file in Downloads
+    // is still "Downloads/a.pdf". Never what keeps the computer or its apps running: the system's folders, Library and
+    // AppData, hidden folders, this app's own, each refused wherever it is met (denied, guard, files).
+    if (!Array.isArray(list) && everywhereOn()) {
+      const take = (p, label, deny) => {
+        let r;
+        try { r = real(p); if (!fs.statSync(r).isDirectory()) return; } catch { return; }
+        if (path.parse(r).root === r && platform !== "win32") return;   // a Mac's boot volume, seen in /Volumes, is "/"
+        if (out.some((x) => fold(x.path) === fold(r))) return;
+        let l = label, n = 2;
+        while (labels.has(fold(l))) l = `${label} ${n++}`;
+        labels.add(fold(l));
+        out.push({ label: l, path: r, deny, wide: true });
+      };
+      take(home, txt("desktop.files.homeLabel", "Home"), HOME_DENY);
+      for (const d of otherDrives()) take(d.path, d.label, DRIVE_DENY);
+    }
     return out;
+  }
+  function everywhereOn() {
+    try { return typeof o.everywhere === "function" ? o.everywhere() !== false : false; } catch { return false; }
+  }
+  /** The other drives and volumes: Windows' lettered drives but the system's own, a Mac's /Volumes, Linux's mounts. */
+  function otherDrives() {
+    if (typeof o.drives === "function") { try { return (o.drives() || []).filter((d) => d && typeof d.path === "string"); } catch { return []; } }
+    const out = [];
+    try {
+      if (platform === "win32") {
+        const sys = str(process.env.SystemDrive || "C:").slice(0, 1).toUpperCase();
+        for (const c of "DEFGHIJKLMNOPQRSTUVWXYZ") {
+          if (c === sys) continue;
+          const p = `${c}:\\`;
+          if (fs.existsSync(p)) out.push({ path: p, label: txt("desktop.files.driveLabel", "Drive {letter}", { letter: c }) });
+        }
+      } else {
+        const bases = platform === "darwin" ? ["/Volumes"] : ["/media", "/mnt", path.join("/media", path.basename(home))];
+        for (const b of bases) {
+          let names = [];
+          try { names = fs.readdirSync(b, { withFileTypes: true }); } catch { continue; }
+          for (const d of names) if (!badName(d.name) && (d.isDirectory() || d.isSymbolicLink())) out.push({ path: path.join(b, d.name), label: d.name });
+        }
+      }
+    } catch { /* none */ }
+    return out;
+  }
+  /** Whether `rel` (a path below root `r`, split) goes into something that root shuts out. */
+  function denied(r, parts) {
+    if (!r || !r.deny || !parts.length) return false;
+    const first = parts[0].toLowerCase();
+    if (r.deny.has(first)) return true;
+    if (r.deny === HOME_DENY && /^ntuser\./i.test(first)) return true;
+    return false;
   }
 
   /** A folder offered for the allowed list: { ok, path } resolved, or { ok: false, why }. */
@@ -426,6 +484,8 @@ function createLocalFiles(opts) {
     if (!root) return { ok: false, why: txt("desktop.files.outside", "That's outside the folders Ask may use.") };
     const rel = relTo(root.path, resolved);
     if (rel && rel.split(sep).some(badName)) return { ok: false, why: txt("desktop.files.intoHidden", "Ask doesn't go into hidden or app folders.") };
+    if (rel && denied(root, rel.split(sep))) return { ok: false, why: txt("desktop.files.systemOrApp", "That's a system or app folder, so I leave it alone.") };
+    if (root.wide && realData && isInside(resolved, realData)) return { ok: false, why: txt("desktop.files.ownFolder", "That's X0 Bot's own folder.") };
     if (isApp(resolved, rs)) return { ok: false, why: txt("desktop.files.tailzuItself", "That's part of X0 Bot itself.") };
     if (rest.some((x) => CONTROL.test(x)) || CONTROL.test(base)) return { ok: false, why: txt("desktop.files.badPath", "That isn't a usable path.") };
     const st = lstat(resolved);
@@ -499,6 +559,9 @@ function createLocalFiles(opts) {
     let visited = 0, truncated = false;
     // Nearest first: a file at the top of Documents is found before one six folders down, when the walk has to stop.
     const stack = from.map((g) => ({ dir: g.real, depth: 0 }));
+    const depthRoot = new Map(from.map((g) => [g.real, rs.find((r) => fold(r.path) === fold(g.real)) || null]));
+    // A folder walked on its own (Downloads, when the whole of Home is searched too) is not walked again inside another.
+    const rootPaths = new Set(from.map((g) => fold(g.real)));
     for (let at = 0; at < stack.length; at++) {
       const { dir, depth } = stack[at];
       let names;
@@ -510,6 +573,11 @@ function createLocalFiles(opts) {
         const p = path.join(dir, d.name);
         if (protect.length && isApp(p, rs)) continue;
         if (d.isDirectory()) {
+          // A wide root's own shut-out parts, another root met inside it (Downloads inside Home: searched as itself), our data.
+          const owner = depthRoot.get(dir);
+          if (owner && owner.deny && depth === 0 && denied(owner, [d.name])) continue;
+          if (rootPaths.has(fold(p))) continue;
+          if (realData && fold(p) === fold(realData)) continue;
           if (keepDirs && keepDirs(d.name)) {
             const st = lstat(p);
             if (st) { const e = describe(p, st, rs); if (keep(e)) hits.push(e); }
@@ -518,6 +586,7 @@ function createLocalFiles(opts) {
           continue;
         }
         if (!d.isFile()) continue;
+        if (depth === 0 && depthRoot.get(dir) && denied(depthRoot.get(dir), [d.name])) continue;
         let st;
         try { st = fs.lstatSync(p); } catch { continue; }
         const e = describe(p, st, rs);

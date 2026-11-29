@@ -194,6 +194,18 @@ window rather than recording into a history no account owns.
     page opens in the browser. Opening asks for nothing
     (`desktop.agent.confirmOpen` brings the card back), unless the app's own
     name uninstalls, deletes or pays.
+  - **Answered out loud**: when a Do it card or a connected app's card is up,
+    the microphone opens once it has been said, for one short answer:
+    "yes", "do it", "haan" is Do it, "no", "not now", "nahi" is no, "change
+    it" is Edit. Anything else leaves the card for its buttons. Not on a
+    sign-in card, a muted conversation or during a dictation
+    (`desktop.agent.voiceConfirm`, `voiceConfirmMs`; `src/agent/voiceAnswer.js`).
+  - **Several actions a step**: the app asks for batches (capability
+    `ActionBatch`, `desktop.agent.batch`): the server may send fills and
+    typing, then one press, in one answer (`more` on the action event). Each
+    is checked and asked about on its own, its target found again by role
+    and label on the screen as it is by then; the batch stops at the first
+    that is not there.
   - **Small jobs**: "open #design and tell them the mockups are ready". It does
     them step by step and stops before anything risky with **Do it / Not
     now** (or tap Alt twice). Esc or the card's ✕ stops it. A longer job
@@ -254,7 +266,10 @@ window rather than recording into a history no account owns.
     Settings any more: Ask's file operations work in Downloads, Desktop and
     Documents where the system really keeps them (a Desktop moved into
     OneDrive, iCloud's), plus Pictures, Videos and Music while
-    `desktop.files.moreFolders` is on. A find is loose and ranked ("my resume"
+    `desktop.files.moreFolders` is on, and everywhere else that is theirs
+    while `desktop.files.everywhere` is on: the rest of the home folder as
+    "Home" and the other drives ("Drive D", an external disk's name), never
+    their system, Library, AppData, hidden or app folders, nor this app's own. A find is loose and ranked ("my resume"
     finds `CV_2025.pdf`, a slip like "reciept" still matches, folders count);
     a move, copy or Trash still picks files by every word.
   - **Connected apps** (when the server has them on): Settings lists the

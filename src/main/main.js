@@ -3249,6 +3249,8 @@ const localFiles = createLocalFiles({
   // Where the system really keeps them: a Windows Desktop or Documents moved into OneDrive, a Mac's in iCloud Drive.
   // Pictures, Videos and Music too while desktop.files.moreFolders is on (the server's switch).
   more: () => bool("desktop.files.moreFolders", true),
+  // The rest of the home folder and the other drives, never their system or app parts (desktop.files.everywhere).
+  everywhere: () => bool("desktop.files.everywhere", true),
   usual: () => ["downloads", "desktop", "documents", ...(bool("desktop.files.moreFolders", true) ? ["pictures", "videos", "music"] : [])].map((n) => { try { return app.getPath(n); } catch { return ""; } }).filter(Boolean),
   // Its refusals' words: the server's labels (desktop.files.*), today's as the fallback.
   txt,

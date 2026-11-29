@@ -810,3 +810,51 @@ test("a find goes into folders nearest first and never into a tool's own tree", 
   assert.match(text, /Documents\/report\.pdf/);
   assert.doesNotMatch(text, /node_modules/);
 });
+
+// ---- everywhere that is theirs ----------------------------------------------------
+
+test("everywhere on: the rest of home is 'Home', after the usual folders; its system and app parts are shut", async () => {
+  const r = rig({ opts: { everywhere: () => true, more: () => false, drives: () => [] } });
+  r.w("Projects/site/report.pdf");
+  r.w("Library/Keychains/login.keychain");
+  r.w("AppData/Roaming/app/report.pdf");
+  r.w("Downloads/report-2.pdf");
+  const labels = r.lf.roots().map((x) => x.label);
+  assert.deepStrictEqual(labels, ["Downloads", "Desktop", "Documents", "Home"]);
+  const text = (await (await plan(r, "find_files", { name: "report" })).run()).text;
+  assert.match(text, /Home\/Projects\/site\/report\.pdf/);
+  assert.match(text, /Downloads\/report-2\.pdf/);
+  assert.doesNotMatch(text, /Home\/Downloads/, "a usual folder is searched as itself, once");
+  assert.doesNotMatch(text, /AppData|Library/);
+  for (const p of ["Home/Library/Keychains/login.keychain", "Home/AppData/Roaming/app/report.pdf"]) {
+    assert.strictEqual(r.lf.guard(p).ok, false, p);
+  }
+  assert.strictEqual(r.lf.guard("Home/Projects/site/report.pdf").ok, true);
+  const mv = await r.lf.plan("move_files", { paths: ["Home/Projects/site/report.pdf"], to: "Documents/Reports" });
+  assert.ok(mv.ok, mv.error);
+});
+
+test("everywhere off: only the usual folders, as before", () => {
+  const r = rig({ opts: { everywhere: () => false } });
+  assert.ok(!r.lf.roots().some((x) => x.label === "Home"));
+  assert.strictEqual(r.lf.guard("Home/x.txt").ok, false);
+});
+
+test("Home is never given out whole: its own data, the app's, and Home itself are not moved or trashed", async () => {
+  const r = rig({ opts: { everywhere: () => true, drives: () => [] } });
+  const p = await r.lf.plan("trash_files", { paths: ["Home"] });
+  assert.strictEqual(p.ok, false);
+});
+
+test("another drive is searched as itself, its system folders shut", async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tzdrive-")));
+  fs.mkdirSync(path.join(base, "Work"), { recursive: true });
+  fs.writeFileSync(path.join(base, "Work", "plan.docx"), "x");
+  fs.mkdirSync(path.join(base, "Windows"), { recursive: true });
+  fs.writeFileSync(path.join(base, "Windows", "plan.docx"), "x");
+  const r = rig({ opts: { everywhere: () => true, drives: () => [{ path: base, label: "Drive D" }] } });
+  const text = (await (await plan(r, "find_files", { name: "plan" })).run()).text;
+  assert.match(text, /Drive D\/Work\/plan\.docx/);
+  assert.doesNotMatch(text, /Drive D\/Windows/);
+  assert.strictEqual(r.lf.guard("Drive D/Windows/plan.docx").ok, false);
+});
