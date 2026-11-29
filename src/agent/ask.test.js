@@ -145,6 +145,7 @@ function harness(opts = {}) {
     hardenWindow() {}, raisePill() {}, setBoundsExactly(w, b) { w.bounds = b; },
     // main.js's pillAsk, when a test plays the pill (fakePill).
     pillAsk: opts.pill ? opts.pill.pillAsk : undefined,
+    cardTakesClicks: opts.cardTakesClicks,
     driver,
     sendToRecorder: (ch, p) => { recorder.push([ch, p]); log.push("recorder:" + ch); },
     createRecorderWindow() {},
@@ -3641,5 +3642,43 @@ test("with desktop.agent.voiceConfirm off, a card never opens the microphone", a
   await until(() => h.types().includes("confirm"));
   await sleep(300);
   assert.strictEqual(h.starts(), 1);
+  h.ask.cancel("test over");
+});
+
+// ---- the card takes its own clicks --------------------------------------------------
+
+test("a card that comes up under a pointer that never moves takes its click: main tests the pointer against the card's box", async () => {
+  const told = [];
+  const h = harness({ steps: RISKY, knobs: { "desktop.agent.thread": false, "desktop.agent.voiceConfirm": false }, cardTakesClicks: (on) => told.push(on) });
+  h.setPoint(() => ({ x: 510, y: 410 }));
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.types().includes("confirm"));
+  const win = h.windows[0];
+  win.ignore.length = 0;
+  // The page says where the card is; the pointer is already on it and does not move.
+  h.ipc.emit("guide:box", { sender: win.webContents }, { x: 400, y: 300, w: 300, h: 200, slack: 28 });
+  assert.deepStrictEqual(win.ignore.at(-1), [false, undefined], "clicks taken at once, with no move");
+  assert.strictEqual(h.ask.takingClicks(), true);
+  assert.strictEqual(told.at(-1), true, "the pill is told to let the card's clicks through");
+  // The page saying the pointer left is not enough while main sees it on the card.
+  h.ipc.emit("guide:mouse", { sender: win.webContents }, false);
+  assert.deepStrictEqual(win.ignore.at(-1), [false, undefined]);
+  // Off the card (and the page agreeing): through again.
+  h.setPoint(() => ({ x: 50, y: 50 }));
+  await until(() => win.ignore.at(-1)[0] === true);
+  assert.strictEqual(h.ask.takingClicks(), false);
+  h.ask.cancel("test over");
+});
+
+test("a box from anywhere but the guide's own window, or one that is no box, is not taken", async () => {
+  const h = harness();
+  h.setPoint(() => ({ x: 510, y: 410 }));
+  await h.ask.tap();
+  const win = h.windows[0];
+  win.ignore.length = 0;
+  h.ipc.emit("guide:box", { sender: {} }, { x: 400, y: 300, w: 300, h: 200, slack: 4 });
+  h.ipc.emit("guide:box", { sender: win.webContents }, { x: "a", y: 300, w: 300, h: 200 });
+  assert.ok(!win.ignore.some((c) => c[0] === false));
   h.ask.cancel("test over");
 });
