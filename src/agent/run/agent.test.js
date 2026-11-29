@@ -1389,10 +1389,11 @@ const CASES = [
   ["press: in Slack (not a browser)", P, [btn("Export"), { app: { name: "Slack" } }], null, "free"],
   ["press: in Arcade Studio (not Arc)", P, [btn("Export"), { app: { name: "Arcade Studio" } }], null, "free"],
   ["open: the app the run started in", { kind: "open", app: "Slack" }, [[]], { startApp: "Slack" }, "free"],
-  ["open: another app", { kind: "open", app: "Mail" }, [[]], { startApp: "Slack" }, "confirm"],
+  ["open: another app (opening changes nothing)", { kind: "open", app: "Mail" }, [[]], { startApp: "Slack" }, "free"],
+  ["open: another app, with the old card turned back on", { kind: "open", app: "Mail" }, [[]], { startApp: "Slack", confirmOpen: true }, "confirm"],
   ["open: “Google Chrome” from a run begun in “Chrome”", { kind: "open", app: "Google Chrome" }, [[]], { startApp: ["Gmail", "Chrome"] }, "free"],
   ["open: with no context, the snapshot's own app", { kind: "open", app: "Notes" }, [[]], null, "free"],
-  ["open: Uninstall Tool is another app and a keyword-free name", { kind: "open", app: "Mail" }, [[]], { startApp: [] }, "confirm"],
+  ["open: an Uninstall Tool still asks (the floor's words)", { kind: "open", app: "Uninstall Tool" }, [[]], { startApp: [] }, "confirm"],
 ];
 for (const [name, action, [els, extra], ctx, want] of CASES) {
   test(`classifyRisk: ${name} → ${want}`, () => {
@@ -3501,7 +3502,8 @@ test("classifyRisk: a task the person asked for in so many words is not asked ab
   const page = snap([{ id: "e7", role: "button", label: "Next", frame: [10, 10, 80, 30] }], { app: { name: "Google Chrome", pid: 2 } });
   assert.strictEqual(classifyRisk({ kind: "press", id: "e7" }, page, {}), "confirm");
   assert.strictEqual(classifyRisk({ kind: "press", id: "e7" }, page, { trusted: true }), "free");
-  assert.strictEqual(classifyRisk({ kind: "open", app: "Gmail" }, page, { startApp: "Google Chrome" }), "confirm");
+  assert.strictEqual(classifyRisk({ kind: "open", app: "Gmail" }, page, { startApp: "Google Chrome" }), "free", "opening an app asks for nothing");
+  assert.strictEqual(classifyRisk({ kind: "open", app: "Gmail" }, page, { startApp: "Google Chrome", confirmOpen: true }), "confirm");
   assert.strictEqual(classifyRisk({ kind: "open", app: "Gmail" }, page, { startApp: "Google Chrome", trusted: true }), "free");
 });
 
@@ -3712,4 +3714,66 @@ test("a question is not a command: a change in a show run is still refused, and 
   await r.agent.heard(AUDIO);
   await until(() => r.agent.active() === false || r.guide.of("done").length > 0 || r.guide.of("confirm").length > 0, 2000).catch(() => undefined);
   assert.ok(!r.driver.acts().some((c) => c[0] === "open"));
+});
+
+// ---- several actions from one answer (the action event's `more`) -------------------------------------------------
+
+const RENUMBERED = snap([
+  Object.assign({}, EXPORT, { id: "e5" }), Object.assign({}, COMPOSER, { id: "e6", value: "hi" }),
+  Object.assign({}, SEND, { id: "e7" }), Object.assign({}, HEADING, { id: "e8" }),
+], { focused: "e6" });
+
+test("a batch: the first action, then the rest in turn, each found again on the screen as it is by then", async () => {
+  const r = rig({
+    snaps: [SLACK, RENUMBERED, RENUMBERED],
+    scripts: [
+      [heardDo("tell design hi"), { t: "action", kind: "set", id: "e2", text: "hi", risk: "free", more: [{ kind: "press", id: "e3", risk: "free" }] }],
+      [heardDo("tell design hi"), { t: "done", text: "Sent." }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  const acts = r.driver.acts();
+  assert.deepStrictEqual(acts[0], ["focus", "e2"], "the SET: focus, select all, paste");
+  assert.deepStrictEqual(acts.at(-1), ["press", "e7"], "Send, by its role and label, under its new id");
+  assert.strictEqual(acts.filter((c) => c[0] === "press").length, 1);
+  assert.strictEqual(r.post.requests.length, 2, "one request for both actions");
+  assert.ok(r.post.requests[0].req.capabilities.includes("ActionBatch"));
+});
+
+test("a batch stops where its next target is not on the screen any more, and the next step plans from there", async () => {
+  const GONE = snap([EXPORT, COMPOSER, HEADING], { focused: "e2" });
+  const r = rig({
+    snaps: [SLACK, GONE, GONE],
+    scripts: [
+      [heardDo("tell design hi"), { t: "action", kind: "set", id: "e2", text: "hi", risk: "free", more: [{ kind: "press", id: "e3", risk: "free" }] }],
+      [heardDo("tell design hi"), { t: "done" }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.strictEqual(r.driver.acts().filter((c) => c[0] === "press").length, 0);
+  assert.strictEqual(r.post.requests.length, 2);
+});
+
+test("each action of a batch is asked about on its own: a no to the press ends the run", async () => {
+  const r = rig({
+    snaps: [SLACK, RENUMBERED, RENUMBERED],
+    confirm: false,
+    scripts: [
+      [heardDo("tell design hi"), { t: "action", kind: "set", id: "e2", text: "hi", risk: "free", more: [{ kind: "press", id: "e3", risk: "confirm", confirm: "Send?" }] }],
+      [{ t: "done" }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.strictEqual(r.driver.acts().filter((c) => c[0] === "press").length, 0, "the press was asked about, and not done");
+  assert.strictEqual(r.post.requests.length, 1);
+});
+
+test("with desktop.agent.batch off, the capability is not asked for", async () => {
+  const r = rig({ knobs: { "desktop.agent.batch": false }, scripts: [[heardDo("x"), { t: "done" }]] });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.ok(!(r.post.requests[0].req.capabilities || []).includes("ActionBatch"));
 });

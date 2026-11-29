@@ -1532,6 +1532,8 @@ ipcMain.on("pill:hover", (e, on) => {
   // Over the pill: it takes the click. Anywhere else: the click goes through
   // to whatever is under it, and the pointer is still reported so the pill
   // knows when it is over it again.
+  // The card above it takes its own clicks first: its buttons sit over this window's top edge (ask.js takingClicks).
+  if (on && ask && typeof ask.takingClicks === "function" && ask.takingClicks()) on = false;
   if (on) pillWin.setIgnoreMouseEvents(false);
   else pillWin.setIgnoreMouseEvents(true, { forward: true });
 });
@@ -3237,15 +3239,21 @@ function forgetPictures(app) {
 
 // ASK'S "THIS COMPUTER" (localfiles.js): the person's own files, found, sorted,
 // moved and so on here, only inside the usual folders (Downloads, Desktop and
-// Documents). There is no setting for them: nothing is asked before Ask may
+// Documents, plus Pictures, Videos and Music, where the system keeps them). There is no setting for them: nothing is asked before Ask may
 // work there, it is said in the privacy policy (x0bot.com/privacy section 10).
 // The kinds of change they said yes to once are kept here, on this computer.
 const localFiles = createLocalFiles({
   shell, userData: app.getPath("userData"), home: app.getPath("home"),
   // This program and where it lives are never touched, wherever it was put (a Downloads folder, say).
   protect: [process.execPath, path.dirname(process.execPath), typeof app.getAppPath === "function" ? app.getAppPath() : ""],
-  // The usual three, always (null): no list of the person's own is kept any more.
+  // The usual folders, always (null): no list of the person's own is kept any more.
   roots: () => null,
+  // Where the system really keeps them: a Windows Desktop or Documents moved into OneDrive, a Mac's in iCloud Drive.
+  // Pictures, Videos and Music too while desktop.files.moreFolders is on (the server's switch).
+  more: () => bool("desktop.files.moreFolders", true),
+  // The rest of the home folder and the other drives, never their system or app parts (desktop.files.everywhere).
+  everywhere: () => bool("desktop.files.everywhere", true),
+  usual: () => ["downloads", "desktop", "documents", ...(bool("desktop.files.moreFolders", true) ? ["pictures", "videos", "music"] : [])].map((n) => { try { return app.getPath(n); } catch { return ""; } }).filter(Boolean),
   // Its refusals' words: the server's labels (desktop.files.*), today's as the fallback.
   txt,
 });
@@ -3355,6 +3363,12 @@ function setupAsk() {
     openPanel: () => { openAppWindow({ screenId: "bots.sites", params: {} }); },
     // The guide's window is raised under the pill, not over it (raiseGuide).
     webPrefs, hardenWindow, raisePill: raiseGuide, setBoundsExactly,
+    // The card takes clicks: the pill, whose window lies over the card's foot, lets them through meanwhile.
+    cardTakesClicks: (on) => {
+      if (!on || !pillWin || pillWin.isDestroyed()) return;
+      pillWin.setIgnoreMouseEvents(true, { forward: true });
+      try { pillWin.webContents.send("pill", { unhover: true }); } catch { /* not loaded yet */ }
+    },
     // The card's page: the server's UI bundle when there is one to use, the one built in otherwise (uiBundle.js).
     loadPage: (w, page) => uiBundle().load(w, page),
     // The question's card grows out of the pill, and the pill follows its

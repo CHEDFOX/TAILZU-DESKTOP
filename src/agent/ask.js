@@ -37,6 +37,7 @@
  * of what happens can be read in one place and tested without Electron.
  */
 const agentCore = require("./run/agent.js");
+const { voiceAnswer } = require("./voiceAnswer.js");
 const { PEEK_STATES, PEEK_GONE_MS, PEEK_HOME_MS, peekFrame } = require("./peek.js");
 
 // What the guide can draw (guide/ draw).
@@ -246,6 +247,8 @@ function createAsk(ctx) {
       if (win !== w) return;
       console.warn("[ask] the guide's page went away; a new one is made for the next question");
       win = null; ready = false; bounds = null; shown = false; queue.length = 0;
+      pageInside = false; boxInside = false; box = null;
+      try { if (typeof ctx.cardTakesClicks === "function") ctx.cardTakesClicks(false); } catch { /* none */ }
       clearTimeout(goneTimer); goneTimer = null;
       // A peek in it went with it; the next caret builds a new one.
       peeking = false; clearTimeout(peekGone); peekGone = null; blipHome();
@@ -255,7 +258,7 @@ function createAsk(ctx) {
     });
     // Only this window's own close: a late one from a window already
     // replaced must not forget the new one.
-    w.on("closed", () => { if (win === w) { win = null; ready = false; bounds = null; } });
+    w.on("closed", () => { if (win === w) { win = null; ready = false; bounds = null; pageInside = false; boxInside = false; box = null; try { if (typeof ctx.cardTakesClicks === "function") ctx.cardTakesClicks(false); } catch { /* none */ } } });
     // The server's UI bundle when main hands a loader in (uiBundle.js), the built-in page otherwise.
     if (typeof ctx.loadPage === "function") ctx.loadPage(w, "guide"); else w.loadFile("src/agent/guide/guide.html");
     send({ type: "area", inset: insetOf(display, bounds) });
@@ -287,6 +290,29 @@ function createAsk(ctx) {
   // It stops by itself once the window is hidden or gone.
   let cursorTimer = null;
   let cursorLast = "";
+  // WHO SAYS THE CARD TAKES CLICKS: the page (the pointer it has seen, guide:mouse) or main itself, from the card's box
+  // (guide:box) and where the pointer is now, every tick, moved or not. Either is enough; only both saying no lets the
+  // clicks through again. `box` is in the window's own coordinates.
+  let pageInside = false, boxInside = false, box = null;
+  function applyMouse() {
+    if (!win || win.isDestroyed()) return;
+    const take = pageInside || boxInside;
+    if (take) win.setIgnoreMouseEvents(false);
+    else win.setIgnoreMouseEvents(true, { forward: true });
+    // The pill's window lies over the foot of the card, where its buttons are: while the card takes clicks, the
+    // pill takes none (main.js pill:hover asks takingClicks).
+    if (typeof ctx.cardTakesClicks === "function") { try { ctx.cardTakesClicks(take); } catch { /* the pill keeps its own */ } }
+  }
+  /** The window going: nothing of it takes clicks, and the pill has its own back. */
+  function letClicksGo() {
+    pageInside = false; boxInside = false; box = null;
+    applyMouse();
+  }
+  function boxTest(x, y) {
+    const b = box;
+    const inside = !!b && shown && x >= b.x - b.slack && x <= b.x + b.w + b.slack && y >= b.y - b.slack && y <= b.y + b.h + b.slack;
+    if (inside !== boxInside) { boxInside = inside; applyMouse(); }
+  }
   function feedCursor() {
     if (cursorTimer) return;
     cursorTimer = setInterval(() => {
@@ -294,6 +320,7 @@ function createAsk(ctx) {
         if (!win || win.isDestroyed() || !win.isVisible()) { clearInterval(cursorTimer); cursorTimer = null; cursorLast = ""; return; }
         const p = screen.getCursorScreenPoint();
         const b = win.getBounds();
+        boxTest(p.x - b.x, p.y - b.y);
         const key = `${p.x - b.x},${p.y - b.y}`;
         if (key === cursorLast) return;
         cursorLast = key;
@@ -481,7 +508,47 @@ function createAsk(ctx) {
     if (on) { try { win.focus(); } catch { /* not focusable here */ } }
   }
 
-  function holdCard(message, pick, silent) {
+  /**
+   * A CARD ANSWERED OUT LOUD (desktop.agent.voiceConfirm). Once what the card says has been said, the microphone opens
+   * for one short answer, ended by its first pause: "yes", "do it", "haan" is the main button, "no", "not now", "nahi"
+   * is no, and "change it" is Edit where the card has it. Anything else, or nothing, leaves the card waiting for its
+   * buttons and Alt twice, as it always did. Only where the question was heard on the live stream (its words are what
+   * is matched, here), never while a dictation or a muted conversation has the microphone, and never on a sign-in
+   * card, whose boxes are typed into. `o.edit`: the card has an Edit button; `o.no`: what "no" answers (a server card's "deny", a Do it card's false).
+   */
+  let cardMic = null;   // { answer, take } while a card's microphone is open, or due to open
+  function voiceCard(answer, o) {
+    if (!bool("desktop.agent.voiceConfirm", true) || !bool("desktop.agent.liveStream", true)) return;
+    const mic = cardMic = { answer, take: null };
+    afterSpeech().then(() => {
+      if (cardMic !== mic || confirmWait !== answer || listening || onAudio) return;
+      if ((convo && convo.muted) || (ctx.dictating && ctx.dictating()) || !agent.active()) return;
+      mic.take = (audio, said) => {
+        if (cardMic !== mic) return;
+        cardMic = null;
+        send({ type: "badge", text: "" });
+        const words = squash(said && said.text);
+        const v = voiceAnswer(words);
+        console.log(`[ask] the card was answered out loud: ${v || "not an answer"}`);
+        if (confirmWait !== answer || !v) { if (confirmWait === answer) phaseTo("showing"); return; }
+        if (words) send({ type: "heard", text: words });
+        answer(v === "yes" ? true : v === "edit" && o.edit ? "edit" : o.no);
+      };
+      onAudio = mic.take;
+      record(true, Math.max(1500, num("desktop.agent.voiceConfirmMs", 8000)));
+      phaseTo("listening");
+      send({ type: "badge", text: txt("desktop.agent.voiceConfirmHint", "Say yes or no") });
+    });
+  }
+  /** The card's microphone, closed: the card was answered another way, or went. */
+  function closeCardMic() {
+    const mic = cardMic;
+    if (!mic) return;
+    cardMic = null;
+    if (mic.take && onAudio === mic.take) { dropListening(); send({ type: "badge", text: "" }); }
+  }
+
+  function holdCard(message, pick, silent, opts) {
     if (confirmWait) confirmWait(false);
     phaseTo("showing");
     send(message);
@@ -491,13 +558,15 @@ function createAsk(ctx) {
       const answer = (yes) => {
         clearTimeout(timer);
         if (confirmWait === answer) confirmWait = null;
+        if (cardMic && cardMic.answer === answer) closeCardMic();
         resolve(pick(yes));
       };
       confirmWait = answer;
+      if (!(opts && opts.noVoice)) voiceCard(answer, { edit: !!(opts && opts.edit), no: opts && opts.no !== undefined ? opts.no : false });
       // The agent stops waiting after confirmMs, and so does the card: a
       // wait left open would take the next Alt twice, meant as a new
       // question, as the answer to one nobody is asking any more.
-      timer = soft(setTimeout(() => answer(false), Math.max(0, num("desktop.agent.confirmMs", 30000))));
+      timer = soft(setTimeout(() => answer(false), Math.max(0, num("desktop.agent.confirmMs", 60000))));
     }).then((v) => v, () => silent);
   }
   const guide = {
@@ -619,7 +688,9 @@ function createAsk(ctx) {
       const done = holdCard({
         type: "confirm", text: "", risk: "confirm",
         card: { title: text(c.title, 80), app: text(c.app, 60), label: text(c.label, 60), preview: text(c.preview, 1400), note: text(c.note, 240), buttons, ...(fields.length ? { fields } : {}) },
-      }, (v) => (v === true ? "approve" : v && typeof v === "object" && v.id ? v : typeof v === "string" && v ? v : ""), "");
+      }, (v) => (v === true ? "approve" : v && typeof v === "object" && v.id ? v : typeof v === "string" && v ? v : ""), "",
+      // A sign-in card is typed into, never answered out loud; "no" is its Deny, "change it" its Edit when it has one.
+      { noVoice: fields.length > 0, edit: buttons.some((b) => b.id === "edit"), no: buttons.some((b) => b.id === "deny") ? "deny" : "" });
       return fields.length ? done.finally(() => keyboard(false)) : done;
     },
     // The card going is the conversation over, whoever put it away.
@@ -708,7 +779,7 @@ function createAsk(ctx) {
       // the dictation has it, so nothing of it changes, and the question no
       // longer holds a phase it would otherwise keep until the next one.
       if (peeking) { letPill(); return; }
-      if (win && !win.isDestroyed()) { win.setIgnoreMouseEvents(true, { forward: true }); win.hide(); }
+      if (win && !win.isDestroyed()) { letClicksGo(); win.hide(); }
       letPill();
     }, Math.max(0, num("desktop.guide.foldMs", 620)) + 80));
   }
@@ -856,7 +927,7 @@ function createAsk(ctx) {
         resolve(c);
       };
       permitWait = answer;
-      timer = soft(setTimeout(() => { if (permitWait === answer) permitGone(); }, Math.max(0, num("desktop.agent.confirmMs", 30000))));
+      timer = soft(setTimeout(() => { if (permitWait === answer) permitGone(); }, Math.max(0, num("desktop.agent.confirmMs", 60000))));
     });
   }
   /** The picture card's question, settled without a click: nobody answered
@@ -1680,7 +1751,7 @@ function createAsk(ctx) {
       peekGone = null;
       blipHome();
       if (peeking || goneTimer || questionUp()) return;
-      if (win && !win.isDestroyed()) { win.setIgnoreMouseEvents(true, { forward: true }); win.hide(); }
+      if (win && !win.isDestroyed()) { letClicksGo(); win.hide(); }
     }, PEEK_GONE_MS + (blipOut ? PEEK_HOME_MS : 0)));
   }
 
@@ -1688,8 +1759,18 @@ function createAsk(ctx) {
   const fromGuide = (e) => !!win && !win.isDestroyed() && e.sender === win.webContents;
   ipcMain.on("guide:mouse", (e, inside) => {
     if (!fromGuide(e)) return;
-    if (inside) win.setIgnoreMouseEvents(false);
-    else win.setIgnoreMouseEvents(true, { forward: true });
+    pageInside = !!inside;
+    applyMouse();
+  });
+  ipcMain.on("guide:box", (e, b) => {
+    if (!fromGuide(e)) return;
+    const ok = b && typeof b === "object" && [b.x, b.y, b.w, b.h, b.slack].every((v) => typeof v === "number" && Number.isFinite(v)) && b.w > 0 && b.h > 0;
+    box = ok ? { x: b.x, y: b.y, w: b.w, h: b.h, slack: Math.max(0, Math.min(60, b.slack)) } : null;
+    try {
+      const p = screen.getCursorScreenPoint();
+      const wb = win.getBounds();
+      boxTest(p.x - wb.x, p.y - wb.y);
+    } catch { /* the next tick */ }
   });
   // A yes or a no; on the server's card also "edit" and "deny" (Not now),
   // which are answers of their own. Anything else is read as a no.
@@ -1730,6 +1811,8 @@ function createAsk(ctx) {
     dictationStarts,
     /** A conversation is up: Ask stays on, turn after turn, until it is turned off. */
     conversation: () => !!convo,
+    /** The card is taking clicks now (the pointer is on it): the pill, over its foot, takes none meanwhile. */
+    takingClicks: () => !!win && !win.isDestroyed() && win.isVisible() && (pageInside || boxInside),
     /** The conversation's microphone muted (or not): the card's button and the mute key say the same. */
     muted: () => !!convo && convo.muted,
     /** The server's knobs changed: the guide's card takes them at once (its words are labels), not from the next launch. */
