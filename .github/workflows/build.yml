@@ -35,13 +35,44 @@ on:
         type: choice
         options: [all, mac, win, linux]
         default: all
+      store_status:
+        description: "Only ask the Microsoft Store what state the app's submission is in (builds nothing)"
+        type: boolean
+        default: false
+      store_only:
+        description: "Windows: only submit to the Microsoft Store (no installer published to the site)"
+        type: boolean
+        default: false
 
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  # What the Store says about the app's submission, asked by hand (store_status): nothing is built or published.
+  store-status:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_status }}
+    runs-on: windows-latest
+    steps:
+      - uses: microsoft/microsoft-store-apppublisher@v1.1
+      - name: Ask the Store
+        shell: pwsh
+        env:
+          TENANT: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          SELLER: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          CLIENT: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+          PRODUCT: ${{ vars.MSSTORE_PRODUCT_ID || '9N3GX0XHQ7MX' }}
+        run: |
+          msstore reconfigure --tenantId "$env:TENANT".Trim() --sellerId "$env:SELLER".Trim() --clientId "$env:CLIENT".Trim() --clientSecret "$env:SECRET".Trim() | Out-Null
+          Write-Output "=== submission status ==="
+          msstore submission status $env:PRODUCT
+          Write-Output "=== submission poll ==="
+          msstore submission poll $env:PRODUCT
+          exit 0
+
   test:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.store_status) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -239,7 +270,7 @@ jobs:
           path: dist/Tailzu.appx
           if-no-files-found: error
       - name: Publish to the server
-        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.store_only) || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         shell: bash
         env:
           KEY: ${{ secrets.DOWNLOADS_SSH_KEY }}
@@ -303,12 +334,39 @@ jobs:
           SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
           PRODUCT: ${{ vars.MSSTORE_PRODUCT_ID || '9N3GX0XHQ7MX' }}
         run: |
-          # The same package under the name the CLI documents (.msix; an .appx is the same format).
-          Copy-Item dist/Tailzu.appx dist/Tailzu.msix
-          msstore reconfigure --tenantId $env:TENANT --sellerId $env:SELLER --clientId $env:CLIENT --clientSecret $env:SECRET
+          # A value pasted into a secret often carries a space or a line break at its end: gone before it is used.
+          $tenant = "$env:TENANT".Trim(); $seller = "$env:SELLER".Trim(); $client = "$env:CLIENT".Trim(); $secret = "$env:SECRET".Trim()
+          # Said plainly, and without the values: which one is not the shape Partner Center gives it in.
+          $guid = '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
+          $bad = @()
+          if ($tenant -notmatch $guid) { $bad += "PARTNER_CENTER_TENANT_ID is not an ID like 00000000-0000-0000-0000-000000000000 (Entra: Directory (tenant) ID)" }
+          if ($client -notmatch $guid) { $bad += "PARTNER_CENTER_CLIENT_ID is not an ID like 00000000-0000-0000-0000-000000000000 (Entra: Application (client) ID; not the secret, and not the Secret ID)" }
+          if ($seller -notmatch '^[0-9]+$') { $bad += "PARTNER_CENTER_SELLER_ID is not a number (Partner Center: Seller ID)" }
+          if ($secret -match $guid) { $bad += "PARTNER_CENTER_CLIENT_SECRET looks like an ID: it should be the secret's Value, not its Secret ID" }
+          if ($bad.Count) { foreach ($b in $bad) { Write-Output "::warning::$b" }; exit 0 }
+          msstore reconfigure --tenantId $tenant --sellerId $seller --clientId $client --clientSecret $secret
           if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Store CLI could not sign in to Partner Center: the package is on this page as an artifact."; exit 0 }
+          # AS AN .MSIX FOR WINDOWS 10 1809 AND LATER. The CLI takes an .msix (given the .appx it finds "no project
+          # publisher"), and the Store refuses an .msix that says it runs on Windows 10 before 1809 ("MinVersion <=
+          # 10.0.17134.0"); electron-builder 24 writes 10.0.14316.0 with no setting for it. So the package is unpacked,
+          # its manifest given 1809 (10.0.17763.0), and packed again with the Windows SDK's makeappx. Unsigned, as
+          # before: the Store signs it. This is the path the first accepted submission took.
+          $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+          if (-not $makeappx) { Write-Output "::warning::The Microsoft Store did not take this build, and there is no makeappx here to pack it again. The package is on this page as an artifact."; exit 0 }
+          $dir = "$PWD/dist/store-unpacked"
+          & $makeappx.FullName unpack /p "$PWD/dist/Tailzu.appx" /d $dir /o | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Store package could not be unpacked to be packed again. It is on this page as an artifact."; exit 0 }
+          # What pack writes itself, and refuses to find already there.
+          foreach ($f in "AppxBlockMap.xml", "AppxSignature.p7x", "[Content_Types].xml") { Remove-Item -LiteralPath (Join-Path $dir $f) -Force -ErrorAction SilentlyContinue }
+          Remove-Item -LiteralPath (Join-Path $dir "AppxMetadata") -Recurse -Force -ErrorAction SilentlyContinue
+          $manifest = Join-Path $dir "AppxManifest.xml"
+          $xml = Get-Content -LiteralPath $manifest -Raw
+          $xml = $xml -replace 'MinVersion="10\.0\.\d+\.\d+"', 'MinVersion="10.0.17763.0"' -replace 'MaxVersionTested="10\.0\.\d+\.\d+"', 'MaxVersionTested="10.0.22621.0"'
+          [System.IO.File]::WriteAllText($manifest, $xml, (New-Object System.Text.UTF8Encoding($false)))
+          & $makeappx.FullName pack /d $dir /p "$PWD/dist/Tailzu.msix" /o | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Store package could not be packed again as an .msix. The .appx is on this page as an artifact."; exit 0 }
           msstore publish "$PWD/dist/Tailzu.msix" -id $env:PRODUCT
-          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Microsoft Store did not take this build (a submission still in certification, or a listing that needs attention in Partner Center). The package is on this page as an artifact."; exit 0 }
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Microsoft Store did not take this build (see the errors above: a submission still in certification, a package it refuses, or a listing that needs attention in Partner Center). The package is on this page as an artifact."; exit 0 }
           Write-Output "Submitted to the Microsoft Store for certification."
 
   linux:
