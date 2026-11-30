@@ -263,6 +263,53 @@ jobs:
           upr() { for i in 1 2 3 4; do if up "$1"; then return 0; else rc=$?; fi; [ "$rc" -ne 255 ] && return "$rc"; echo "connection dropped, again in $((i*20))s"; sleep $((i*20)); done; return 255; }
           upr "Tailzu-Setup.exe $V" || { rc=$?; if [ "$rc" -eq 2 ]; then upr "Tailzu-Setup.exe"; else exit "$rc"; fi; }
           rm -f ~/.ssh/tailzu_ci
+      # AND TO THE MICROSOFT STORE, so nobody downloads the package from this page and uploads it by hand (a browser
+      # calls a fresh .appx in a zip a dangerous download, every time). Microsoft's own Store Developer CLI
+      # (learn.microsoft.com/windows/apps/publish/msstore-dev-cli) submits it as an update to the app that is already
+      # live there; Microsoft then certifies it, which takes its own time, and Store installs update themselves.
+      #
+      # Only when a push to main (or a manual run) publishes, the package was built, and these are set (Settings >
+      # Secrets and variables > Actions):
+      #   secrets  PARTNER_CENTER_TENANT_ID, PARTNER_CENTER_SELLER_ID, PARTNER_CENTER_CLIENT_ID,
+      #            PARTNER_CENTER_CLIENT_SECRET   (a Microsoft Entra app given the Manager role in Partner Center)
+      #   variable MSSTORE_PRODUCT_ID             the Store ID (Partner Center > Product identity), 9N3GX0XHQ7MX today
+      # Without them the package stays an artifact, as before. A submission the Store will not take (one still in
+      # certification, say) is a warning on the run, never a failed build: the installers above are already out.
+      - name: Is the Store submission set up?
+        id: store
+        if: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && vars.MSSTORE_IDENTITY_NAME != '' && vars.MSSTORE_PUBLISHER != '' }}
+        shell: bash
+        env:
+          SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+          TENANT: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          SELLER: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          CLIENT: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+        run: |
+          if [ -n "$SECRET" ] && [ -n "$TENANT" ] && [ -n "$SELLER" ] && [ -n "$CLIENT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No PARTNER_CENTER_* secrets: the Store package is kept as an artifact only."
+          fi
+      - name: Set up the Microsoft Store CLI
+        if: ${{ steps.store.outputs.ready == 'true' }}
+        uses: microsoft/microsoft-store-apppublisher@v1.1
+      - name: Submit to the Microsoft Store
+        if: ${{ steps.store.outputs.ready == 'true' }}
+        shell: pwsh
+        env:
+          TENANT: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          SELLER: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          CLIENT: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+          PRODUCT: ${{ vars.MSSTORE_PRODUCT_ID || '9N3GX0XHQ7MX' }}
+        run: |
+          # The same package under the name the CLI documents (.msix; an .appx is the same format).
+          Copy-Item dist/Tailzu.appx dist/Tailzu.msix
+          msstore reconfigure --tenantId $env:TENANT --sellerId $env:SELLER --clientId $env:CLIENT --clientSecret $env:SECRET
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Store CLI could not sign in to Partner Center: the package is on this page as an artifact."; exit 0 }
+          msstore publish "$PWD/dist/Tailzu.msix" -id $env:PRODUCT
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Microsoft Store did not take this build (a submission still in certification, or a listing that needs attention in Partner Center). The package is on this page as an artifact."; exit 0 }
+          Write-Output "Submitted to the Microsoft Store for certification."
 
   linux:
     needs: test

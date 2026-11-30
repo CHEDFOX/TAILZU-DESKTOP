@@ -7,6 +7,24 @@
 > (`desktop.update.idleMinutes`, 0). A failing test publishes nothing. Merge to `main` only what every user should
 > have in the next few minutes; what follows about manual runs still holds for publishing from another branch.
 
+### The Microsoft Store copy, submitted by the same run
+
+A Store install does not update itself (the Store does), so the same run also submits each build to the Store with
+Microsoft's Store Developer CLI, once this is set up. One time:
+
+1. In **Microsoft Entra** (entra.microsoft.com), register an application; note its **Tenant ID** (Identity > Overview)
+   and **Application (client) ID**, and under Certificates & secrets create a **client secret** (copy its value at
+   once; it is shown only then).
+2. In **Partner Center** > Account settings > User management > **Microsoft Entra applications**, add that application
+   with the **Manager** role. The **Seller ID** is under Account settings > Developer settings (or Identifiers).
+3. In this repo, Settings > Secrets and variables > Actions, add the secrets `PARTNER_CENTER_TENANT_ID`,
+   `PARTNER_CENTER_SELLER_ID`, `PARTNER_CENTER_CLIENT_ID`, `PARTNER_CENTER_CLIENT_SECRET`, and (only if the Store ID
+   ever changes) the variable `MSSTORE_PRODUCT_ID`.
+
+Until then the package stays an artifact on the run page, as before. Microsoft certifies each submission in its own
+time, and the CLI only updates an app that is already live and free in the Store. A build the Store will not take (one
+still in certification, say) is a warning on the run, not a failure.
+
 This repo's `build` workflow builds all three installers on every push and
 publishes them only on a manual run (Actions → build → Run workflow), with
 the `DOWNLOADS_SSH_KEY` secret set. The delivery side is already built. `x0bot.com/download` detects the
