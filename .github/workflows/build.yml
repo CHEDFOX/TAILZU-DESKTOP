@@ -305,7 +305,17 @@ jobs:
         run: |
           # The same package under the name the CLI documents (.msix; an .appx is the same format).
           Copy-Item dist/Tailzu.appx dist/Tailzu.msix
-          msstore reconfigure --tenantId $env:TENANT --sellerId $env:SELLER --clientId $env:CLIENT --clientSecret $env:SECRET
+          # A value pasted into a secret often carries a space or a line break at its end: gone before it is used.
+          $tenant = "$env:TENANT".Trim(); $seller = "$env:SELLER".Trim(); $client = "$env:CLIENT".Trim(); $secret = "$env:SECRET".Trim()
+          # Said plainly, and without the values: which one is not the shape Partner Center gives it in.
+          $guid = '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
+          $bad = @()
+          if ($tenant -notmatch $guid) { $bad += "PARTNER_CENTER_TENANT_ID is not an ID like 00000000-0000-0000-0000-000000000000 (Entra: Directory (tenant) ID)" }
+          if ($client -notmatch $guid) { $bad += "PARTNER_CENTER_CLIENT_ID is not an ID like 00000000-0000-0000-0000-000000000000 (Entra: Application (client) ID; not the secret, and not the Secret ID)" }
+          if ($seller -notmatch '^[0-9]+$') { $bad += "PARTNER_CENTER_SELLER_ID is not a number (Partner Center: Seller ID)" }
+          if ($secret -match $guid) { $bad += "PARTNER_CENTER_CLIENT_SECRET looks like an ID: it should be the secret's Value, not its Secret ID" }
+          if ($bad.Count) { foreach ($b in $bad) { Write-Output "::warning::$b" }; exit 0 }
+          msstore reconfigure --tenantId $tenant --sellerId $seller --clientId $client --clientSecret $secret
           if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Store CLI could not sign in to Partner Center: the package is on this page as an artifact."; exit 0 }
           msstore publish "$PWD/dist/Tailzu.msix" -id $env:PRODUCT
           if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Microsoft Store did not take this build (a submission still in certification, or a listing that needs attention in Partner Center). The package is on this page as an artifact."; exit 0 }
