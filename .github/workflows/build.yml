@@ -35,6 +35,10 @@ on:
         type: choice
         options: [all, mac, win, linux]
         default: all
+      store_status:
+        description: "Only ask the Microsoft Store what state the app's submission is in (builds nothing)"
+        type: boolean
+        default: false
       store_only:
         description: "Windows: only submit to the Microsoft Store (no installer published to the site)"
         type: boolean
@@ -45,7 +49,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # What the Store says about the app's submission, asked by hand (store_status): nothing is built or published.
+  store-status:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_status }}
+    runs-on: windows-latest
+    steps:
+      - uses: microsoft/microsoft-store-apppublisher@v1.1
+      - name: Ask the Store
+        shell: pwsh
+        env:
+          TENANT: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          SELLER: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          CLIENT: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+          PRODUCT: ${{ vars.MSSTORE_PRODUCT_ID || '9N3GX0XHQ7MX' }}
+        run: |
+          msstore reconfigure --tenantId "$env:TENANT".Trim() --sellerId "$env:SELLER".Trim() --clientId "$env:CLIENT".Trim() --clientSecret "$env:SECRET".Trim() | Out-Null
+          Write-Output "=== submission status ==="
+          msstore submission status $env:PRODUCT
+          Write-Output "=== submission poll ==="
+          msstore submission poll $env:PRODUCT
+          exit 0
+
   test:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.store_status) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
