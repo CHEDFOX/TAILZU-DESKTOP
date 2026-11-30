@@ -319,14 +319,11 @@ jobs:
           if ($bad.Count) { foreach ($b in $bad) { Write-Output "::warning::$b" }; exit 0 }
           msstore reconfigure --tenantId $tenant --sellerId $seller --clientId $client --clientSecret $secret
           if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Store CLI could not sign in to Partner Center: the package is on this page as an artifact."; exit 0 }
-          # The package as it was built first (.appx, what was uploaded by hand until now).
-          msstore publish "$PWD/dist/Tailzu.appx" -id $env:PRODUCT
-          if ($LASTEXITCODE -eq 0) { Write-Output "Submitted to the Microsoft Store for certification."; exit 0 }
-          # Not taken as an .appx: the same package as an .msix. The Store refuses an .msix that says it runs on
-          # Windows 10 before 1809 ("MinVersion <= 10.0.17134.0"), and electron-builder 24 writes 10.0.14316.0 with
-          # no setting for it, so the manifest is given 1809 (10.0.17763.0) and the package is packed again with
-          # the Windows SDK's makeappx. Unsigned, as before: the Store signs it.
-          Write-Output "Not taken as an .appx; packing it again as an .msix for Windows 10 1809 and later."
+          # AS AN .MSIX FOR WINDOWS 10 1809 AND LATER. The CLI takes an .msix (given the .appx it finds "no project
+          # publisher"), and the Store refuses an .msix that says it runs on Windows 10 before 1809 ("MinVersion <=
+          # 10.0.17134.0"); electron-builder 24 writes 10.0.14316.0 with no setting for it. So the package is unpacked,
+          # its manifest given 1809 (10.0.17763.0), and packed again with the Windows SDK's makeappx. Unsigned, as
+          # before: the Store signs it. This is the path the first accepted submission took.
           $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
           if (-not $makeappx) { Write-Output "::warning::The Microsoft Store did not take this build, and there is no makeappx here to pack it again. The package is on this page as an artifact."; exit 0 }
           $dir = "$PWD/dist/store-unpacked"
