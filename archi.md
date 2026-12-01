@@ -163,7 +163,8 @@ src/
       backend.js        capability handshake, authorised requests, bootstrap, fetching a screen
       theme.js          theme, labels, conditions, style to CSS
       nodes.js          node(): one server node to markup; a stack's `hint` (HoverHint) drawn as a small card on hover or focus; a
-                        node's on.onAppear, run once as it comes onto the screen (navigation.js appearNew), as on the phones
+                        node's on.onAppear, run once as it comes onto the screen (navigation.js appearNew), as on the phones; a
+                        node's on.onSwipeLeft / onSwipeRight (Swipe1, swipeWrap): a sideways drag, or the arrow keys when it has focus
       askSetupCard.js   DeskAskSetup (Keylessbord's first-run Accessibility row)
       bots.js           BotTiles, BotCard, BotBuddy (with ../../botTiles.js)
       homeHead.js       WriteOn, LiveMark, HeadBar

@@ -1,8 +1,8 @@
 // GENERATED: do not edit. The living bot tiles' physics and drawing, shared with the phone and the server.
 // Source: TAILZU-FRONTEND/app/src/botTiles/{scene,core}.ts; regenerate with `node src/botTiles/genDesktop.mjs` there.
 // scene.ts sha256 bf9ddb40045f8c5b9259c29e1c83f2a6f097a3f25328a3b42c9a7923654454ca
-// core.ts sha256 f2e6ddc9b9ba92f047188dbb9d53993405a1373570cc1aaf79624a029d1d1614
-// body sha256 98674e213143812b2dd58c1a265fa4227433e1a0576c5fbedab795069586b365
+// core.ts sha256 5645822d4eb4e6635b5ceb8272b92fc0daebfe2c78a0808a6a6e538aae73d89a
+// body sha256 beb6839216b78c16881cab5bd5749e894bac08f92033c94f9770743881590d8a
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module && module.exports) module.exports = api;
@@ -3845,6 +3845,8 @@
   // Particles 0..12 are the bot; props follow.
   const HEAD = 0, NECK = 1, HIP = 2, FOOT_L = 3, FOOT_R = 4, ELB_L = 5, HAND_L = 6, ELB_R = 7, HAND_R = 8;
   const ANT_A1 = 9, ANT_A2 = 10, ANT_B1 = 11, ANT_B2 = 12;
+  /** How finely a feeler's curve and its egg tip are drawn. */
+  const FEELER_STEPS = 10, EGG_STEPS = 14;
   const NBOT = 13;
   const CAP = 40;
   const CCAP = 64;
@@ -4046,6 +4048,10 @@
           /** Per antenna (A, B): its base across and up the crown, its first and second lengths (px; from his look). */
           this.antW0 = new Float64Array(2);
           this.antU0 = new Float64Array(2);
+          /** Where each feeler points at its tip (x, y for A then B), kept by feeler() for its egg; and its two edges, reused. */
+          this.antDir = new Float64Array(4);
+          this.feelL = new Float64Array(2 * (FEELER_STEPS + 1));
+          this.feelR = new Float64Array(2 * (FEELER_STEPS + 1));
           this.antL1 = new Float64Array(2);
           this.antL2 = new Float64Array(2);
           this.rAntA1 = 0;
@@ -5231,9 +5237,11 @@
           for (let s = 0; s < 2; s++) {
               const j1 = s ? ANT_B1 : ANT_A1, j2 = s ? ANT_B2 : ANT_A2;
               const t = this.antTarget(hx, hy, ang, s, f);
-              const k = 520 * (0.3 + 0.7 * live);
-              this.ax[j1] += (t[0] - x[j1]) * k - (this.vx(j1) - this.vx(HEAD)) * 7;
-              this.ay[j1] += (t[1] - y[j1]) * k - (this.vy(j1) - this.vy(HEAD)) * 7;
+              // Springy, not stiff: the joint follows the crown with a little give, and the tip (below) trails it and wobbles
+              // as it settles, as a real feeler would.
+              const k = 360 * (0.3 + 0.7 * live);
+              this.ax[j1] += (t[0] - x[j1]) * k - (this.vx(j1) - this.vx(HEAD)) * 5;
+              this.ay[j1] += (t[1] - y[j1]) * k - (this.vy(j1) - this.vy(HEAD)) * 5;
               // The tip: straight on, or bent over (Blip's A and B).
               const dx = x[j1] - hx, dy = y[j1] - hy, d = Math.sqrt(dx * dx + dy * dy) + 1e-6;
               let ux = dx / d, uy = dy / d;
@@ -5245,8 +5253,8 @@
                   uy = ry;
               }
               const tx = x[j1] + ux * this.antL2[s], ty = y[j1] + uy * this.antL2[s];
-              this.ax[j2] += (tx - x[j2]) * 380 - (this.vx(j2) - this.vx(j1)) * 5;
-              this.ay[j2] += (ty - y[j2]) * 380 - (this.vy(j2) - this.vy(j1)) * 5;
+              this.ax[j2] += (tx - x[j2]) * 210 - (this.vx(j2) - this.vx(j1)) * 3;
+              this.ay[j2] += (ty - y[j2]) * 210 - (this.vy(j2) - this.vy(j1)) * 3;
           }
       }
       /** The hand the Notes bot holds his pad in (the one behind him), and the one he writes with. */
@@ -8800,8 +8808,64 @@
           ctx.fill();
           ctx.globalAlpha = alpha;
           ctx.beginPath();
-          ctx.arc(tipX, tipY, S * av.antTipR[av.light], 0, TAU);
+          this.eggTip(ctx, av.light, tipX, tipY, S * av.antTipR[av.light]);
           ctx.fill();
+      }
+      /**
+       * One feeler: a quadratic through its joint (the curve passes through j1 halfway along), filled as a band whose width goes
+       * from 1.4 x the antenna's width at the crown to 0.55 x at the tip. Where it points at its tip is kept for the tip's egg.
+       */
+      feeler(ctx, s, bx, by, w) {
+          const x = this.x, y = this.y;
+          const j1 = s ? ANT_B1 : ANT_A1, j2 = s ? ANT_B2 : ANT_A2;
+          const tx = x[j2], ty = y[j2];
+          // The control point that puts j1 on the curve at its middle.
+          const cx = 2 * x[j1] - (bx + tx) / 2, cy = 2 * y[j1] - (by + ty) / 2;
+          const N = FEELER_STEPS, L = this.feelL, R = this.feelR;
+          for (let i = 0; i <= N; i++) {
+              const t = i / N, u = 1 - t;
+              const px = u * u * bx + 2 * u * t * cx + t * t * tx, py = u * u * by + 2 * u * t * cy + t * t * ty;
+              let dx = 2 * u * (cx - bx) + 2 * t * (tx - cx), dy = 2 * u * (cy - by) + 2 * t * (ty - cy);
+              const d = Math.sqrt(dx * dx + dy * dy) + 1e-6;
+              dx /= d;
+              dy /= d;
+              const hw = (w * (1.4 - 0.85 * t)) / 2;
+              L[2 * i] = px - dy * hw;
+              L[2 * i + 1] = py + dx * hw;
+              R[2 * i] = px + dy * hw;
+              R[2 * i + 1] = py - dx * hw;
+              if (i === N) {
+                  this.antDir[2 * s] = dx;
+                  this.antDir[2 * s + 1] = dy;
+              }
+          }
+          ctx.beginPath();
+          ctx.moveTo(L[0], L[1]);
+          for (let i = 1; i <= N; i++)
+              ctx.lineTo(L[2 * i], L[2 * i + 1]);
+          // A round end at the tip, then back down the other side.
+          const ex = (L[2 * N] + R[2 * N]) / 2, ey = (L[2 * N + 1] + R[2 * N + 1]) / 2;
+          ctx.quadraticCurveTo(ex + this.antDir[2 * s] * w * 0.4, ey + this.antDir[2 * s + 1] * w * 0.4, R[2 * N], R[2 * N + 1]);
+          for (let i = N - 1; i >= 0; i--)
+              ctx.lineTo(R[2 * i], R[2 * i + 1]);
+          ctx.closePath();
+          ctx.fill();
+      }
+      /** The feeler's tip as an egg, long along the way the stalk points at its end (feeler kept it), centred a little past the end. */
+      eggTip(ctx, s, tx, ty, r) {
+          let ux = this.antDir[2 * s], uy = this.antDir[2 * s + 1];
+          if (!ux && !uy)
+              uy = -1;
+          const ox = tx + ux * r * 0.35, oy = ty + uy * r * 0.35, a = r * 1.22, b = r * 0.88;
+          for (let k = 0; k <= EGG_STEPS; k++) {
+              const th = (k / EGG_STEPS) * TAU, ca = Math.cos(th) * a, sb = Math.sin(th) * b;
+              const px = ox + ux * ca - uy * sb, py = oy + uy * ca + ux * sb;
+              if (k === 0)
+                  ctx.moveTo(px, py);
+              else
+                  ctx.lineTo(px, py);
+          }
+          ctx.closePath();
       }
       /** One great eye (or one of two) at (ex, ey), radius re: white, the pupil toward where he looks, the heavy lid. */
       drawEye(ctx, ex, ey, re, col, ang, c, s) {
@@ -9100,16 +9164,12 @@
           ctx.stroke();
           const ang = this.headAngle(), c = Math.cos(ang), sn = Math.sin(ang);
           if (av.antN > 0 && !(hid & H_ANT)) {
-              ctx.lineWidth = S * av.antW;
-              ctx.beginPath();
+              // THE FEELERS, AS THE ICON DRAWS THEM: one smooth stalk from the crown through its joint to its tip, thick where it
+              // leaves the head and thinning as it goes (feeler below). Filled, not stroked, so the taper is real.
               for (let s = 0; s < av.antN; s++) {
-                  const j1 = s ? ANT_B1 : ANT_A1, j2 = s ? ANT_B2 : ANT_A2;
                   const bu = this.antU0[s], bw = this.antW0[s] * f;
-                  ctx.moveTo(x[HEAD] + c * bw + sn * bu * 0.85, y[HEAD] + sn * bw - c * bu * 0.85);
-                  ctx.lineTo(x[j1], y[j1]);
-                  ctx.lineTo(x[j2], y[j2]);
+                  this.feeler(ctx, s, x[HEAD] + c * bw + sn * bu * 0.85, y[HEAD] + sn * bw - c * bu * 0.85, S * av.antW);
               }
-              ctx.stroke();
           }
           // The antennae's tips (a ball, a star), and his hands.
           ctx.beginPath();
@@ -9117,9 +9177,8 @@
           for (let s = 0; s < av.antN && !(hid & H_ANT); s++) {
               const tip = av.antTip[s], j2 = s ? ANT_B2 : ANT_A2, tr = S * av.antTipR[s], tx = x[j2], ty = y[j2];
               if (tip === 1) {
-                  if (!first)
-                      ctx.moveTo(tx + tr, ty);
-                  ctx.arc(tx, ty, tr, 0, TAU);
+                  // An egg along the stalk, a little past its end: the icon's tip.
+                  this.eggTip(ctx, s, tx, ty, tr);
                   first = false;
               }
               else if (tip === 3) {

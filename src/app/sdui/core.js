@@ -136,6 +136,8 @@ const COMPONENTS = [
   "PersonBot", "FontBricolage",
   // PersonBot's avatar may be a look of its own (a spec over Blip), not only a catalog id (personBot.js pbRead): the Wall's bots.
   "PersonBotLook",
+  // A node's on.onSwipeLeft / onSwipeRight: a sideways drag or the arrow keys (nodes.js swipeWrap). The Wall's bot maker.
+  "Swipe1",
 ];
 // Declared only by a copy that can put an update in place of itself (the main
 // process knows: updater.js). The server then sends the one-click update card;

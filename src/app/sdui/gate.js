@@ -163,6 +163,7 @@ function paintGate() {
  * nothing. Exactly the failure `navigateBack` used to be.
  */
 function bindHandlers(root) {
+  if (typeof bindSwipes === "function") bindSwipes(root);
   handlers.forEach((h) => {
     const el = root.querySelector('[data-h="' + h.id + '"]');
     if (!el) return;
