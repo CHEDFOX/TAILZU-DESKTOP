@@ -62,8 +62,11 @@ test("the node: a size x size box with an empty canvas, a label for a screen rea
   assert.strictEqual(a.textContent, "", "never a letter");
   assert.ok(a.querySelector(".tz-pb-c"), "his canvas");
   const read = (v) => JSON.parse(JSON.stringify(p.run("pbRead(" + JSON.stringify(v) + ")")));
-  assert.deepStrictEqual(read({ seed: "u1", avatar: "dot", color: "#6B8E4E" }), { seed: "u1", avatar: "dot", color: "#6B8E4E", size: 32, live: true, label: "" });
-  assert.deepStrictEqual(read({ seed: 7, color: "red", size: 900, live: false }), { seed: "7", avatar: "", color: "#0a0a0a", size: 128, live: false, label: "" }, "a colour that is not one: ink; the size in range");
+  assert.deepStrictEqual(read({ seed: "u1", avatar: "dot", color: "#6B8E4E" }), { seed: "u1", avatar: "dot", color: "#6B8E4E", size: 32, live: true, gestures: [], label: "" });
+  // A Wall bot: a look of its own, and its own gestures.
+  const own = { extends: "blip", eyes: { style: "two" } };
+  assert.deepStrictEqual(read({ seed: "w", avatar: own, color: "#6B8E4E", gestures: ["dance", 7, ""] }), { seed: "w", avatar: own, color: "#6B8E4E", size: 32, live: true, gestures: ["dance"], label: "" });
+  assert.deepStrictEqual(read({ seed: 7, color: "red", size: 900, live: false }), { seed: "7", avatar: "", color: "#0a0a0a", size: 128, live: false, gestures: [], label: "" }, "a colour that is not one: ink; the size in range");
   assert.strictEqual(read({ size: 2 }).size, 12);
   assert.strictEqual(read(null).size, 32);
 });
