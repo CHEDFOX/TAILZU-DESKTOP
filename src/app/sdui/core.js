@@ -134,6 +134,8 @@ const COMPONENTS = [
   // it the server sends a plain circle in the person's colour. Not a component: FontBricolage, the three Bricolage Grotesque faces
   // a space's messages are set in, bundled (app.html "Tailzu Bricolage", "... Medium", "... SemiBold"); without it, Geist.
   "PersonBot", "FontBricolage",
+  // PersonBot's avatar may be a look of its own (a spec over Blip), not only a catalog id (personBot.js pbRead): the Wall's bots.
+  "PersonBotLook",
 ];
 // Declared only by a copy that can put an update in place of itself (the main
 // process knows: updater.js). The server then sends the one-click update card;

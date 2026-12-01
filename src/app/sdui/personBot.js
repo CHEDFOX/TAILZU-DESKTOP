@@ -44,7 +44,8 @@ function pbRead(p) {
   const c = typeof o.color === "string" ? o.color.trim() : "";
   return {
     seed: typeof o.seed === "string" || typeof o.seed === "number" ? String(o.seed) : "",
-    avatar: typeof o.avatar === "string" ? o.avatar : "",
+    // An id in the catalog, or a look of its own over Blip (a Wall bot's face; core.js PersonBotLook).
+    avatar: typeof o.avatar === "string" ? o.avatar : o.avatar && typeof o.avatar === "object" && !Array.isArray(o.avatar) ? o.avatar : "",
     color: /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c) ? c : PB.ink,
     size,
     live: o.live !== false,
