@@ -1,8 +1,8 @@
 // GENERATED: do not edit. The living bot tiles' physics and drawing, shared with the phone and the server.
 // Source: TAILZU-FRONTEND/app/src/botTiles/{scene,core}.ts; regenerate with `node src/botTiles/genDesktop.mjs` there.
 // scene.ts sha256 bf9ddb40045f8c5b9259c29e1c83f2a6f097a3f25328a3b42c9a7923654454ca
-// core.ts sha256 5645822d4eb4e6635b5ceb8272b92fc0daebfe2c78a0808a6a6e538aae73d89a
-// body sha256 beb6839216b78c16881cab5bd5749e894bac08f92033c94f9770743881590d8a
+// core.ts sha256 c5bca0e715302a1ed76457e8fef00caab3ce8fcf170682e446cbc152d679b6a9
+// body sha256 3389ad846c5d3a53bf2ba6e7e12ced5eabd2a3893c665e0fa30202f74763c9e1
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module && module.exports) module.exports = api;
@@ -8802,10 +8802,14 @@
               ctx.fillStyle = pl;
           const g = clamp(this.glow, 0, 1.5);
           const tip = av.light ? ANT_B2 : ANT_A2, tipX = x[tip], tipY = y[tip];
-          ctx.globalAlpha = alpha * (0.12 + 0.24 * g + (this.mood === "working" ? 0.1 : 0));
-          ctx.beginPath();
-          ctx.arc(tipX, tipY, S * (0.09 + 0.06 * g), 0, TAU);
-          ctx.fill();
+          // NO HALO AT REST: the tip is the stalk's own egg, as in the icon. Only while a moment lights it (the microphone live, a
+          // glow track) does a soft halo come up round it, as bright as the light is, and go again with it.
+          if (g > 0.05) {
+              ctx.globalAlpha = alpha * 0.24 * Math.min(1, g);
+              ctx.beginPath();
+              ctx.arc(tipX, tipY, S * (0.07 + 0.06 * g), 0, TAU);
+              ctx.fill();
+          }
           ctx.globalAlpha = alpha;
           ctx.beginPath();
           this.eggTip(ctx, av.light, tipX, tipY, S * av.antTipR[av.light]);
