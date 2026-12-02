@@ -40,6 +40,9 @@ public static class TzHand {
   [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public MOUSEINPUT mi; }
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int x, y; }
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+  public static string Where() { POINT p; GetCursorPos(out p); return p.x + "," + p.y; }
   [DllImport("user32.dll")] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
   public static uint Button(uint flags) {
     var i = new INPUT[1]; i[0].type = 0; i[0].mi.dwFlags = flags;
@@ -48,13 +51,16 @@ public static class TzHand {
 }
 '@
 [void][TzHand]::SetProcessDPIAware()
+# Where this runs: a service's session 0 has a desktop but no input, and a click made there lands nowhere.
+[Console]::Error.WriteLine('hand: session ' + [System.Diagnostics.Process]::GetCurrentProcess().SessionId + ', interactive ' + [Environment]::UserInteractive)
 [Console]::Out.WriteLine('ready')
 while ($true) {
   $line = [Console]::In.ReadLine()
   if ($line -eq $null) { break }
   $p = $line.Split(' ')
   switch ($p[0]) {
-    'move' { [void][TzHand]::SetCursorPos([int]$p[1], [int]$p[2]) }
+    'move' { if (-not [TzHand]::SetCursorPos([int]$p[1], [int]$p[2])) { [Console]::Error.WriteLine('SetCursorPos refused') } }
+    'where' { [Console]::Error.WriteLine('hand: the pointer is at ' + [TzHand]::Where()) }
     'down' { if ([TzHand]::Button(0x0002) -ne 1) { [Console]::Error.WriteLine('SendInput refused the press') } }
     'up'   { if ([TzHand]::Button(0x0004) -ne 1) { [Console]::Error.WriteLine('SendInput refused the release') } }
   }
@@ -74,7 +80,9 @@ function startHand() {
     };
     return { ready: Promise.resolve(), say, end() {} };
   }
-  const ps = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"], { stdio: ["pipe", "pipe", "inherit"] });
+  const ps = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"], { stdio: ["pipe", "pipe", "pipe"] });
+  // What it says about itself goes into the results.
+  ps.stderr.on("data", (d) => { for (const l of d.toString().split(/\r?\n/)) if (l.trim()) say("      " + l.trim()); });
   let buf = "";
   const waiting = [];
   ps.stdout.on("data", (d) => {
@@ -215,6 +223,7 @@ async function main() {
     await sleep(100);
     await click();
     await sleep(300);
+    if (process.platform === "win32") await hand.say("where");
     const got = (await behindClicks()) - before;
     check("the test's own click reaches a plain window", got > 0, `it got ${got}`);
     if (!got) { say("the clicks this machine makes go nowhere: the cases below cannot be judged here"); hand.end(); app.exit(2); return; }
