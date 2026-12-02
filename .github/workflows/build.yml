@@ -239,6 +239,17 @@ jobs:
           npm ci
           npm run icon
           npx electron-builder --win --publish never
+      # Ask's card, clicked for real on this Windows desktop (scripts/guideClicks.js): a hand's move and a pause, a quick
+      # click, a pointer that jumps onto a button, a card under a still pointer, the X, a second card, a click beside
+      # it. Reported on the run, not yet a gate on the release.
+      - name: Click Ask's card for real
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          npx electron scripts/guideClicks.js
+          $code = $LASTEXITCODE
+          Get-Content guide-clicks.log
+          exit $code
       - uses: actions/upload-artifact@v4
         with:
           name: Tailzu-win

@@ -1826,7 +1826,9 @@ function createAsk(ctx) {
     level(p) {
       if (!p || p.session !== session || !listening || !Array.isArray(p.bands)) return false;
       const v = p.bands.reduce((a, b) => a + (Number(b) || 0), 0) / Math.max(1, p.bands.length);
-      send({ type: "level", v });
+      // The bands too: the card's bars follow each of them, as the pill's do (guide/frame.js drawWave).
+      const bands = p.bands.slice(0, 24).map((b) => Math.max(0, Math.min(1, Number(b) || 0)));
+      send({ type: "level", v, bands });
       return true;
     },
     /** A recorder error for the question: said on the card, not as a toast. */

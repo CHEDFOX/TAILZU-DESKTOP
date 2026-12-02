@@ -16,32 +16,71 @@ function resize() {
 }
 window.addEventListener("resize", resize);
 
-// ---- the voice: a row of dots it moves --------------------------------------
+// ---- the voice: bars that follow it ------------------------------------------
+// THE CARD HEARS YOU, and shows it the way the pill does: a row of rounded bars, the voice's low end in the middle and
+// its higher bands mirrored outwards, each jumping with that band (the recorder's bands, ask.js level) and falling back
+// a little slower. While nobody speaks they are small dots, breathing; while it thinks they lie still and a light runs
+// along them. The old row of dots wobbled the same whether anyone spoke or not, so it never looked like it was
+// listening. Every size is a knob (desktop.guide.wave*).
+const WAVE = { h: new Float32Array(64), bands: new Float32Array(32), nb: 0, at: -1e9, last: 0 };
+/** What ask.js sends with each level: the bands when it has them, else the one level spread across them. */
+function waveHeard(m, t) {
+  const b = Array.isArray(m && m.bands) ? m.bands : null;
+  if (b && b.length) {
+    WAVE.nb = Math.min(WAVE.bands.length, b.length);
+    for (let i = 0; i < WAVE.nb; i++) WAVE.bands[i] = clamp(Number(b[i]) || 0);
+  } else {
+    // An older main process: one level for all of them, a little less in the higher bands, as a voice has it.
+    const v = clamp(Number(m && m.v) || 0);
+    WAVE.nb = 12;
+    for (let i = 0; i < 12; i++) WAVE.bands[i] = v * (1 - i * .045);
+  }
+  WAVE.at = t;
+}
 function drawWave(t) {
   if (S.state !== "listening" && S.state !== "thinking") return;
   const ww = wave.width / dpr, wh = wave.height / dpr;
   wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   wctx.clearRect(0, 0, ww, wh);
-  const n = 30, step = ww / n, mid = wh / 2;
+  const dt = clamp(t - (WAVE.last || t), 0, .1);
+  WAVE.last = t;
+  const bots = BOTS();
+  const barW = Math.max(2, K.num("desktop.guide.waveBarW", 3)), gap = Math.max(1, K.num("desktop.guide.waveGap", 3));
+  const n = Math.max(7, Math.min(WAVE.h.length, Math.round(K.num("desktop.guide.waveBars", 31)) | 1, Math.floor((ww + gap) / (barW + gap)) | 1));
+  const maxH = Math.max(barW + 2, Math.min(wh - 2, K.num("desktop.guide.waveMaxH", 26)));
+  const mid = (n - 1) / 2, x0 = (ww - (n * barW + (n - 1) * gap)) / 2, cy = wh / 2;
+  // Nothing heard for a quarter of a second is silence (the recorder sends silence once, then nothing).
+  const talking = S.state === "listening" && t - WAVE.at < .25;
+  if (!talking) for (let i = 0; i < WAVE.nb; i++) WAVE.bands[i] *= Math.exp(-dt * 10);
+  const nb = Math.max(1, WAVE.nb);
   for (let i = 0; i < n; i++) {
-    const x = step * (i + .5);
-    const env = Math.sin(Math.PI * (i + .5) / n);
-    const bots = BOTS();
-    let y = mid, r = 1.6, col = bots ? "rgba(10,10,10,.18)" : "rgba(243,226,198,.28)";
+    const dd = Math.abs(i - mid);
+    // Low in the middle, high outwards; a slight unevenness between neighbours, so a steady tone is not a block.
+    const band = WAVE.bands[Math.min(nb - 1, Math.round(dd / (mid + 1) * nb))] * (1 - .1 * ((i * 7) % 3) / 2);
+    const env = .55 + .45 * Math.cos(Math.PI * dd / (mid + 1));
+    let target = barW, alpha;
     if (S.state === "listening") {
-      const a = (2 + S.level * 11) * env;
-      y = mid + Math.sin(t * 7.5 + i * .55) * a * .9 + Math.sin(t * 3.1 + i * 1.3) * a * .35;
-      r = 1.5 + S.level * 1.3 * env;
-      col = bots ? `rgba(169,87,58,${.5 + .5 * env})` : `rgba(232,162,60,${.5 + .5 * env})`;
+      const breath = reduced ? 0 : .5 + .5 * Math.sin(t * 3 - dd * .55);
+      target = barW + (maxH - barW) * clamp(band * env * 1.35) + (talking ? 0 : breath * 2.5);
+      alpha = talking ? .55 + .45 * env : .35 + .25 * env;
     } else {
-      // Thinking: still dots and a light running along them.
+      // Thinking: still dots, a light running along them.
       const head = ((t * .9) % 1.4) * n - n * .2;
-      const glow = Math.exp(-Math.pow((i - head) / 2.2, 2));
-      r = 1.5 + glow * 1.1;
-      col = bots ? `rgba(10,10,10,${.18 + .7 * glow})` : `rgba(243,226,198,${.22 + .7 * glow})`;
+      const glow = Math.exp(-Math.pow((i - head) / 2.4, 2));
+      target = barW + glow * 2;
+      alpha = .2 + .7 * glow;
     }
-    wctx.beginPath(); wctx.arc(x, y, r, 0, TAU); wctx.fillStyle = col; wctx.fill();
+    // Up fast, down slower: a syllable is seen at once and does not flicker away.
+    const k = target > WAVE.h[i] ? 32 : 12;
+    WAVE.h[i] += (target - WAVE.h[i]) * (reduced ? 1 : 1 - Math.exp(-dt * k));
+    const h = Math.max(barW, WAVE.h[i]);
+    wctx.globalAlpha = alpha;
+    wctx.fillStyle = S.state === "listening" ? (bots ? "#A9573A" : "#E8A23C") : (bots ? "#0a0a0a" : "#F3E2C6");
+    wctx.beginPath();
+    roundRect(wctx, x0 + i * (barW + gap), cy - h / 2, barW, h, barW / 2);
+    wctx.fill();
   }
+  wctx.globalAlpha = 1;
 }
 
 // ---- the frame --------------------------------------------------------------
