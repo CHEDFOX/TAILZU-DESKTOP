@@ -164,6 +164,7 @@ function paintGate() {
  */
 function bindHandlers(root) {
   if (typeof bindSwipes === "function") bindSwipes(root);
+  if (typeof bindHolds === "function") bindHolds(root);
   handlers.forEach((h) => {
     const el = root.querySelector('[data-h="' + h.id + '"]');
     if (!el) return;

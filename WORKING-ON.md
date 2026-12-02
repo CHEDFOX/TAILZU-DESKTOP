@@ -1,5 +1,11 @@
 # Being built right now (read before you start)
 
+## 2 Dec: HOLD, ON A COMPUTER
+
+A server node's `on.onLongPress` now works here as on the phone: the mouse held down on it (500 ms, `desktop.hold.ms`) or a right
+click runs it, and the tap that ends a hold does not also run its onPress (sdui/nodes.js holdWrap, bindHolds). First use: the Wall's
+translate mark, held to choose another language.
+
 ## 2 Dec: AN UPDATE NO LONGER SIGNS ANYONE OUT
 
 An update could leave the app signed out. The installer closes the app by force, and after a quiet spell (when updates go in) the

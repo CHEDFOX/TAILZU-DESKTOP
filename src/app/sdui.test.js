@@ -1142,3 +1142,16 @@ test("a picture laid over its parent is placed there, not in the flow (a picked 
   assert.match(html, /position:absolute;top:0px;left:0px;right:0px;bottom:0px;/);
 });
 
+
+test("a node that takes a hold: wrapped without taking space, the hold and the tap kept apart", () => {
+  const p = page();
+  p.ctx.__n = { type: "Stack", props: {}, children: [{ type: "Text", props: { content: "文A" } }], on: { onPress: { kind: "toast", message: "tap" }, onLongPress: { kind: "toast", message: "hold" } } };
+  const html = p.run("handlers = []; node(__n)");
+  assert.match(html, /<div class="tz-hold" data-hold="h\d+" style="display:contents">/);
+  // both actions are bound: the hold on the wrapper, the tap on the node itself
+  assert.strictEqual(p.run("handlers.length"), 2);
+  assert.match(html, /data-h="h\d+"/);
+  // a node without a hold is drawn as before
+  p.ctx.__m = { type: "Stack", props: {}, children: [], on: { onPress: { kind: "toast", message: "tap" } } };
+  assert.doesNotMatch(p.run("handlers = []; node(__m)"), /tz-hold/);
+});

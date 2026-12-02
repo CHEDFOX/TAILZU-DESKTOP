@@ -156,7 +156,43 @@ function node(n) {
   if (n.type === "BotStage") return botStageNode(n);
   // A node's motion and its gestures need its element after the paint, so its markup is marked (v2/index.js).
   const drawn = typeof v2Mark === "function" ? v2Mark(n, nodeDraw(n)) : nodeDraw(n);
-  return n.on && (n.on.onSwipeLeft || n.on.onSwipeRight) ? swipeWrap(n, drawn) : drawn;
+  const swiped = n.on && (n.on.onSwipeLeft || n.on.onSwipeRight) ? swipeWrap(n, drawn) : drawn;
+  return n.on && n.on.onLongPress ? holdWrap(n, swiped) : swiped;
+}
+
+/**
+ * A NODE THAT TAKES A HOLD (`on.onLongPress`, as the phone's Stack does): the mouse or a finger held down on it for HOLD_MS, or a
+ * right click, which is how a computer holds. The tap that ends a hold does not also run its onPress. The wrapper takes no space of
+ * its own (display: contents): the node lays out exactly as it did. bindHandlers wires it after the paint (bindHolds).
+ */
+const HOLD_MS = 500;
+function holdWrap(n, inner) {
+  const id = bind(n.on.onLongPress).match(/data-h="([^"]+)"/)[1];
+  return '<div class="tz-hold" data-hold="' + id + '" style="display:contents">' + inner + "</div>";
+}
+
+function bindHolds(root) {
+  const byId = new Map(handlers.map((h) => [h.id, h.action]));
+  root.querySelectorAll(".tz-hold").forEach((el) => {
+    const act = byId.get(el.getAttribute("data-hold"));
+    if (!act) return;
+    let timer = null, x0 = 0, y0 = 0, held = false;
+    const stop = () => { if (timer) { clearTimeout(timer); timer = null; } };
+    const fire = () => { held = true; stop(); void run(act); };
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      held = false; x0 = e.clientX; y0 = e.clientY;
+      stop();
+      timer = setTimeout(fire, K.num("desktop.hold.ms", HOLD_MS));
+    });
+    el.addEventListener("pointermove", (e) => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) stop(); });
+    el.addEventListener("pointerup", stop);
+    el.addEventListener("pointerleave", stop);
+    el.addEventListener("pointercancel", stop);
+    // The click that ends a hold is the hold's, not the node's: caught on the way down, before the node's own onPress.
+    el.addEventListener("click", (e) => { if (held) { held = false; e.stopPropagation(); e.preventDefault(); } }, true);
+    el.addEventListener("contextmenu", (e) => { e.preventDefault(); stop(); void run(act); });
+  });
 }
 
 /**
