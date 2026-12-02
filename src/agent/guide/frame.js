@@ -84,18 +84,21 @@ function drawWave(t) {
 }
 
 // ---- Blip, peeking from somewhere new -----------------------------------------
-// HE DOES NOT SIT IN ONE PLACE. Now and then he ducks behind the card, is gone a moment, and comes up somewhere else:
-// further along its top edge, or round one of its sides, leaning out sideways; sometimes only for a second before he
-// is off again. Never on a timetable. Pointing at what the answer is about, or watching the button the card waits on,
-// he stays where that is useful; reduced motion, he stays put. Knobs: desktop.guide.roam (on), roamMinS / roamMaxS
-// (how long he stays up), roamSides (how often a side, 0..1).
-const ROAM = { spot: null, phase: "up", at: 0, next: 0, away: 0, card: null };
-/** A place for him: the top edge at `f` of the way along it, or a side at `f` of the way down it. */
-const roamTop = (f) => ({ side: "top", f });
-/** Where he would be if he never roamed: the top edge, on the left, or on the right when the ring he points at is. */
-function roamHome(rc) {
+// HE DOES NOT SIT IN ONE PLACE. Every so often, at no set time, he goes somewhere else along the card's top edge, one
+// of two ways: he sinks until only his antenna shows and it glides along behind the edge like a periscope, or he ducks
+// out of sight altogether and is gone a moment. And he comes up again one of three ways: sneaking (his eye over the edge
+// first, a look one way and the other, then the rest of him), with a pop and a hop, or plainly. While he is up and
+// nothing else has his attention, his eye follows the pointer when it comes near the card.
+// Pointing at what the answer is about, or watching a button the card waits on, he goes back to where that is useful
+// and stays; reduced motion, he stays put. Knobs: desktop.guide.roam (on), roamMinS / roamMaxS (how long he stays).
+const ROAM = { f: 0, from: 0, to: 0, phase: "up", at: 0, next: 0, dur: 0, entry: "plain", card: null, placed: false, home: false };
+const rnd = (a, b) => a + Math.random() * (b - a);
+const easeInOut = (k) => (k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+function blipH() { return Math.max(24, K.num("desktop.guide.blipHeight", 84)); }
+/** Where he would be if he never roamed: on the left of the top edge, or on the right when the ring he points at is. */
+function roamHomeF(rc) {
   const right = S.ring && !S.ring.tentative && (S.ring.frame[0] + S.ring.frame[2] / 2) > rc.left + rc.width * .62;
-  return { side: "top", f: right ? 1 : 0, home: true };
+  return right ? 1 : 0;
 }
 /** Whether he may roam now: a card up and landed, nothing of his to point at or watch. */
 function roamFree() {
@@ -103,81 +106,96 @@ function roamFree() {
   if (S.ring && !S.ring.tentative) return false;
   return S.state === "listening" || S.state === "thinking" || S.state === "showing" || S.state === "doing" || S.state === "done" || S.state === "muted" || S.state === "paused";
 }
-/** A new place, not the one he is at: mostly the top edge, now and then a side with room beside it. */
-function roamPick(rc) {
-  const bh = blipH(), was = ROAM.spot || roamHome(rc);
-  const sides = [];
-  if (rc.height > bh * .9) {
-    if (rc.left > bh * .5) sides.push("left");
-    if (rc.right < W - bh * .5) sides.push("right");
-  }
-  for (let i = 0; i < 6; i++) {
-    let sp;
-    if (sides.length && Math.random() < clamp(K.num("desktop.guide.roamSides", 0.3))) sp = { side: sides[Math.floor(Math.random() * sides.length)], f: .2 + Math.random() * .6 };
-    else sp = roamTop(Math.random());
-    // Somewhere he can be seen to have moved to.
-    if (sp.side !== was.side || Math.abs(sp.f - was.f) > .35) return sp;
-  }
-  return roamTop(was.f > .5 ? .1 : .9);
+/** Somewhere along the top edge he can be seen to have moved to: at least a third of it away. */
+function roamPick(f) {
+  for (let i = 0; i < 8; i++) { const g = Math.random(); if (Math.abs(g - f) > .34) return g; }
+  return f > .5 ? .05 : .95;
 }
-function blipH() { return Math.max(24, K.num("desktop.guide.blipHeight", 84)); }
-/** The spot as a point on the card's edge and the way he faces: 0 up, leaning left (negative) or right out of a side. */
+/** The point on the top edge he stands at: `f` of the way along it, clear of the corners. */
 function roamPlace(rc) {
-  const sp = ROAM.spot || roamHome(rc), bh = blipH();
-  if (sp.side === "left" || sp.side === "right") {
-    // UPRIGHT, BEHIND THE CARD, LEANING OUT past its side, as someone looks round a door: his shoulders (the edge he
-    // is drawn standing on) a little inside the card, so the card hides them and all of him below, and his head tilted
-    // out past the edge. Turned a quarter instead, he read as lying on his side.
-    const left = sp.side === "left", lean = K.num("desktop.guide.roamLean", 0.78);
-    const inset = bh * K.num("desktop.guide.roamInset", 0.04);
-    const top = rc.top + bh * .62, bottom = rc.bottom - bh * .12;
-    const y = top + Math.max(0, bottom - top) * sp.f;
-    return { x: Math.round(left ? rc.left + inset : rc.right - inset), y: Math.round(y), angle: left ? -lean : lean };
+  const m = Math.max(34, blipH() * .48);
+  return { x: Math.round(rc.left + m + (rc.width - 2 * m) * clamp(ROAM.f)), y: rc.top };
+}
+/** How he is drawn this frame: how high he may rise, a hop, a tilt (blip.js tweak). */
+function roamTweak(t) {
+  const e = t - ROAM.at;
+  switch (ROAM.phase) {
+    case "sink": case "travel": return { rise: .3, tilt: Math.sin(t * 9) * .06 };   // the periscope: his antenna, gliding
+    case "duck": case "away": return { rise: 0 };
+    case "rise":
+      // Just his eye over the edge, his hands holding it, a look one way and the other; then the rest of him.
+      if (ROAM.entry === "sneak") return e < .85 ? { rise: .8, tilt: e < .45 ? -.1 : .1 } : { tilt: 0 };
+      if (ROAM.entry === "pop") return { hop: e < .32 ? .9 : 0 };
+      return {};
+    default: return {};
   }
-  // Along the top, clear of the corners: at f 0 where he always stood (54 in from the left at his old size).
-  const m = Math.max(34, bh * .48), x = rc.left + m + (rc.width - 2 * m) * clamp(sp.f);
-  return { x: Math.round(x), y: rc.top, angle: 0 };
 }
-/** A point on the screen in his own frame, turned with him. */
-function roamLocal(sp, p) {
-  if (!sp.angle) return p;
-  const dx = p[0] - sp.x, dy = p[1] - sp.y, c = Math.cos(-sp.angle), s = Math.sin(-sp.angle);
-  return [dx * c - dy * s, dx * s + dy * c];
+/** Where his eye goes while he sneaks up: one way, then the other. */
+function roamSneakLook(t, sp) {
+  if (ROAM.phase !== "rise" || ROAM.entry !== "sneak") return null;
+  const e = t - ROAM.at;
+  return e < .85 ? [sp.x + (e < .45 ? -220 : 220), sp.y - 30] : null;
 }
-/** He is ducked behind the card on his way somewhere else (card.js poseFor). */
-function roamHidden() { return ROAM.phase !== "up"; }
-const rnd = (a, b) => a + Math.random() * (b - a);
 function roamStep(t, rc) {
-  // A new card: he has not come up anywhere yet.
-  if (ROAM.card !== S.cardSeq) { ROAM.card = S.cardSeq; ROAM.phase = "up"; ROAM.spot = null; ROAM.placed = false; }
+  // A new card: he has not come up anywhere on it yet.
+  if (ROAM.card !== S.cardSeq) { ROAM.card = S.cardSeq; ROAM.phase = "up"; ROAM.placed = false; ROAM.f = roamHomeF(rc); ROAM.home = true; }
   const free = roamFree();
   const lo = Math.max(1, K.num("desktop.guide.roamMinS", 3.5)), hi = Math.max(lo, K.num("desktop.guide.roamMaxS", 8.5));
-  // The card has landed and he is about to come up for the first time: somewhere of his own choosing, not always the
-  // same corner.
-  if (free && !ROAM.placed && !blip.shown()) { ROAM.placed = true; ROAM.spot = roamPick(rc); ROAM.next = t + rnd(lo * .7, hi * .7); }
-  if (!free) {
-    // Something to point at or watch: back home, by way of a duck if he is elsewhere.
-    if (ROAM.spot && !ROAM.spot.home && ROAM.phase === "up") { ROAM.phase = "down"; ROAM.at = t; ROAM.goHome = true; }
-    if (ROAM.phase === "up") { ROAM.spot = null; ROAM.next = t + rnd(lo, hi); return; }
+  // The card has landed and he is about to come up for the first time on it: somewhere of his own choosing.
+  if (free && !ROAM.placed && !blip.shown()) {
+    ROAM.placed = true; ROAM.f = Math.random(); ROAM.home = false;
+    ROAM.phase = "rise"; ROAM.at = t; ROAM.entry = Math.random() < .5 ? "sneak" : "pop";
   }
-  if (ROAM.phase === "up") {
-    if (free && t >= ROAM.next) { ROAM.phase = "down"; ROAM.at = t; ROAM.goHome = false; }
+  const e = t - ROAM.at;
+  // Something to point at or watch: back home, ducking there if he is elsewhere, and he stays.
+  if (!free && !ROAM.home && (ROAM.phase === "up" || ROAM.phase === "rise")) {
+    ROAM.from = ROAM.f; ROAM.to = roamHomeF(rc); ROAM.home = true; ROAM.phase = "duck"; ROAM.at = t; ROAM.entry = "plain";
     return;
   }
-  if (ROAM.phase === "down") {
-    // Down behind the card before he moves: never seen sliding along it.
-    if (!blip.shown() || t - ROAM.at > .6) {
-      ROAM.spot = ROAM.goHome || !free ? null : roamPick(rc);
-      ROAM.phase = "away"; ROAM.at = t;
-      ROAM.away = ROAM.goHome ? .05 : rnd(.3, 1.6);
+  if (!free && ROAM.home && ROAM.phase === "up") { ROAM.f = roamHomeF(rc); ROAM.next = t + rnd(lo, hi); return; }
+  switch (ROAM.phase) {
+    case "up":
+      if (free && t >= ROAM.next) {
+        ROAM.from = ROAM.f; ROAM.to = roamPick(ROAM.f); ROAM.home = false; ROAM.at = t;
+        // The periscope more often than not; a duck out of sight the rest.
+        ROAM.phase = Math.random() < .6 ? "sink" : "duck";
+      }
+      return;
+    case "sink":
+      // Down to his antenna before he moves: never seen sliding along with his face up.
+      if (e > .28) { ROAM.phase = "travel"; ROAM.at = t; ROAM.dur = .45 + .7 * Math.abs(ROAM.to - ROAM.from); }
+      return;
+    case "travel": {
+      const k = clamp(e / ROAM.dur);
+      ROAM.f = ROAM.from + (ROAM.to - ROAM.from) * easeInOut(k);
+      if (k >= 1) roamUp(t);
+      return;
     }
-    return;
+    case "duck":
+      if (!blip.shown() || e > .55) { ROAM.f = ROAM.to; ROAM.phase = "away"; ROAM.at = t; ROAM.dur = ROAM.home ? .05 : rnd(.3, 1.4); }
+      return;
+    case "away":
+      if (e >= ROAM.dur) roamUp(t);
+      return;
+    case "rise":
+      if (e > (ROAM.entry === "sneak" ? 1.2 : .5)) { ROAM.phase = "up"; ROAM.at = t; }
+      return;
+    default: ROAM.phase = "up";
   }
-  // Away: a moment with no Blip, then up again; one time in six only for a second before he is off again.
-  if (t - ROAM.at >= ROAM.away) {
-    ROAM.phase = "up";
-    ROAM.next = t + (Math.random() < 1 / 6 ? rnd(.7, 1.3) : rnd(lo, hi));
+  function roamUp(now) {
+    ROAM.phase = "rise"; ROAM.at = now;
+    const r = Math.random();
+    ROAM.entry = ROAM.home ? "plain" : r < .38 ? "sneak" : r < .76 ? "pop" : "plain";
+    // One time in six he is only up for a second before he is off again.
+    ROAM.next = now + (ROAM.entry === "sneak" ? 1.2 : .5) + (Math.random() < 1 / 6 ? rnd(.7, 1.3) : rnd(lo, hi));
+    if (ROAM.entry === "pop" && typeof blip.nod === "function") blip.nod();
   }
+}
+/** The pointer, when it is near the card, for his eye to follow; null when it is not. */
+function pointerNear(rc) {
+  if (typeof PTR === "undefined" || PTR.x < 0) return null;
+  const dx = Math.max(rc.left - PTR.x, 0, PTR.x - rc.right), dy = Math.max(rc.top - PTR.y, 0, PTR.y - rc.bottom);
+  return Math.hypot(dx, dy) < K.num("desktop.guide.eyeFollowPx", 260) ? [PTR.x, PTR.y] : null;
 }
 
 // ---- the frame --------------------------------------------------------------
@@ -210,22 +228,20 @@ function frame() {
   blip.pose(poseFor());
   if (rc) {
     const sp = roamPlace(rc);
-    // Where he looks and points, in his own frame: round a side he is turned a quarter, and so is what he looks at.
-    const look = (p) => (p ? roamLocal(sp, p) : null);
-    if (S.state === "permission") { const y = $("once").getBoundingClientRect(); blip.lookAt(look([y.left + y.width / 2, y.top + y.height / 2])); blip.pointAt(null); }
+    if (typeof blip.tweak === "function") blip.tweak(roamTweak(t));
+    const sneak = roamSneakLook(t, sp), near = pointerNear(rc);
+    if (S.state === "permission") { const y = $("once").getBoundingClientRect(); blip.lookAt([y.left + y.width / 2, y.top + y.height / 2]); blip.pointAt(null); }
     // A tentative ring is looked at, not pointed at; so is one below the card's top.
-    else if (S.ring) { const c = [S.ring.frame[0] + S.ring.frame[2] / 2, S.ring.frame[1] + S.ring.frame[3] / 2]; blip.lookAt(look(c)); blip.pointAt(sp.angle || S.where === "above" || S.ring.tentative || lowRing(rc) ? null : c); }
-    else if (S.state === "confirm") { const y = $("yes").getBoundingClientRect(); blip.lookAt(look([y.left + y.width / 2, y.top + y.height / 2])); blip.pointAt(null); }
-    else if (S.state === "thinking" && !sp.angle) { blip.lookAt([sp.x - 40, rc.top - 160]); blip.pointAt(null); }
+    else if (S.ring) { const c = [S.ring.frame[0] + S.ring.frame[2] / 2, S.ring.frame[1] + S.ring.frame[3] / 2]; blip.lookAt(c); blip.pointAt(S.where === "above" || S.ring.tentative || lowRing(rc) ? null : c); }
+    else if (S.state === "confirm") { const y = $("yes").getBoundingClientRect(); blip.lookAt([y.left + y.width / 2, y.top + y.height / 2]); blip.pointAt(null); }
+    else if (sneak) { blip.lookAt(sneak); blip.pointAt(null); }
+    else if (near) { blip.lookAt(near); blip.pointAt(null); }
+    else if (S.state === "thinking") { blip.lookAt([sp.x - 40, rc.top - 160]); blip.pointAt(null); }
     else { blip.lookAt(null); blip.pointAt(null); }
     // It goes as the card starts to fold, not with the last of it: what
     // was still ducking would ride the shrinking card down like crumbs.
     ctx.save(); ctx.globalAlpha = clamp((Math.min(o.k, o.ky) - .85) / .15) * o.alpha;
-    // Leaning out of a side: no arms (no edge for his hands to hold there, and his far hand would hang in the air beside
-    // the card), and nothing of him below the top of his neck.
-    if (typeof blip.arms === "function") blip.arms(!sp.angle);
-    if (sp.angle) { ctx.beginPath(); ctx.rect(0, 0, W, sp.y + blipH() * K.num("desktop.guide.roamNeck", 0.14)); ctx.clip(); ctx.translate(sp.x, sp.y); ctx.rotate(sp.angle); blip.draw(ctx, 0, 0, t, dpr); }
-    else blip.draw(ctx, sp.x, sp.y, t, dpr);
+    blip.draw(ctx, sp.x, sp.y, t, dpr);
     ctx.restore();
   } else blip.step(t);
   if (!peeking) drawThread(t, rc);

@@ -74,7 +74,9 @@
     let live = false;
     let level = 0;            // the voice, 0..1: the lit antenna's glow breathes with it
     let still = false;        // reduced motion: no bob, no sway, no hop, no nod
-    let arms = true;          // his arms and mitts on the edge; off while he leans out of a card's side (guide/frame.js)
+    // A moment's change to the pose he is in, from the card's choreography (guide/frame.js ROAM): `rise` no higher than
+    // this (just his antenna over the edge as he travels along it, just his eye as he sneaks up), a `hop`, a `tilt` added.
+    const tw = { rise: null, hop: 0, tilt: 0 };
     let nodNext = false, nodAt = -1e9;
     let last = 0;
     let buf = null, cellPx = 0;
@@ -110,7 +112,8 @@
       const armTone = .4, armHi = .56;
       const drawArm = (s, hand) => {
         const sx = cx + s * .11 * H;
-        let mx = cx + s * .2 * H, my = EDGE * H - .035 * H + dy * .15;
+        // Down behind the edge, his hands go down with him: low (only his antenna showing) they are under it.
+        let mx = cx + s * .2 * H, my = EDGE * H - .035 * H + dy * .15 + clamp((.5 - p.rise) / .3) * .14 * H;
         let dir = null;
         if (hand > 0 && target) {
           // Toward the target, from the shoulder, a fixed reach.
@@ -143,7 +146,7 @@
           for (let i = -1; i <= 1; i++) { g.beginPath(); g.arc(mx + i * .028 * H, my + .03 * H, .017 * H, 0, TAU); g.fill(); }
         }
       };
-      if (arms) drawArm(-side, 0);
+      drawArm(-side, 0);
 
       // The neck, a little curved, too long.
       g.strokeStyle = grey(.72); g.lineWidth = .028 * H; g.lineCap = "round";
@@ -185,7 +188,7 @@
       g.restore();
 
       // The near arm last, over the face if it crosses it.
-      if (arms) drawArm(side, clamp(p.hands));
+      drawArm(side, clamp(p.hands));
       return { fingertip, face };
     }
 
@@ -254,7 +257,13 @@
       if (nodNext) { nodNext = false; nodAt = t; }
       const goal = POSES[poseName];
       const rate = 1 - Math.pow(.0009, dt);   // ~120 ms to most of the way
-      for (const k in cur) cur[k] += (goal[k] - cur[k]) * rate;
+      for (const k in cur) {
+        let g = goal[k];
+        if (k === "rise" && tw.rise !== null) g = Math.min(g, tw.rise);
+        else if (k === "hop" && tw.hop) g = Math.max(g, tw.hop);
+        else if (k === "tilt" && tw.tilt) g += tw.tilt;
+        cur[k] += (g - cur[k]) * rate;
+      }
     }
 
     /** One frame. `ax, ay`: the middle of its stretch of the card's top edge. */
@@ -338,8 +347,13 @@
       level(v) { level = typeof v === "number" && Number.isFinite(v) ? clamp(v) : 0; },
       /** A nod, once, from the next frame. */
       nod() { if (!still) nodNext = true; },
-      /** His arms drawn (the default) or not: leaning round a card's side there is no edge for his hands to hold. */
-      arms(on) { arms = on !== false; },
+      /** The pose, changed for a moment: { rise (a ceiling, or null), hop, tilt }. Anything left out is as the pose has it. */
+      tweak(o) {
+        const v = o || {};
+        tw.rise = typeof v.rise === "number" && Number.isFinite(v.rise) ? v.rise : null;
+        tw.hop = typeof v.hop === "number" && Number.isFinite(v.hop) ? v.hop : 0;
+        tw.tilt = typeof v.tilt === "number" && Number.isFinite(v.tilt) ? v.tilt : 0;
+      },
       /** Reduced motion: it holds still, faces and all (see snap). */
       still(on) { still = !!on; },
       /** The pose's face at once, not eased toward: it appears and goes, and
