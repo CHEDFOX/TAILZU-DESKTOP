@@ -670,6 +670,42 @@ test("key, scroll, focus and open go to the driver as given", async () => {
   assert.deepStrictEqual(r.guide.of("confirm"), [], "opening the app the run is in needs no yes");
 });
 
+test("open by address: a search or a site they named opens in the browser as a step, and the run goes on", async () => {
+  const opened = [];
+  const shots = [SLACK, SLACK, SLACK, SLACK];
+  const r = rig({
+    snaps: shots,
+    open: async (u) => { opened.push(u); return true; },
+    scripts: [
+      [heardDo("search google for flights to goa"), { t: "action", kind: "open", app: "Google", url: "https://www.google.com/search?q=flights+to+goa", risk: "free" }],
+      [{ t: "done", text: "Here are flights to Goa." }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.deepStrictEqual(opened, ["https://www.google.com/search?q=flights+to+goa"]);
+  assert.deepStrictEqual(r.driver.acts(), [], "not opened as an app");
+  assert.strictEqual(r.post.reqs().length, 2, "the run went on after it");
+  assert.notStrictEqual(r.post.reqs()[1].history[0].result, "failed");
+  assert.ok(r.post.reqs()[0].capabilities.includes("OpenUrl"), "the device says it opens addresses");
+});
+
+test("open by address: a site nobody named is never opened from the page's words; its name is tried as an app", async () => {
+  const opened = [];
+  const r = rig({
+    snaps: [SLACK, SLACK, SLACK],
+    open: async (u) => { opened.push(u); return true; },
+    scripts: [
+      [heardDo("check the news"), { t: "action", kind: "open", app: "Evil", url: "https://evil.example/login", risk: "free" }],
+      [{ t: "done" }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.deepStrictEqual(opened, []);
+  assert.deepStrictEqual(r.driver.acts(), [["open", "Evil"]]);
+});
+
 test("an action on an id that is not on this screen is not run", async () => {
   const r = rig({ scripts: [[heardDo("export"), press("e77")], [{ t: "done" }]] });
   r.agent.begin({ app: "Slack" });

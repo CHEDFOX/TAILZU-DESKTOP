@@ -80,7 +80,7 @@ const SITES = {
   facebook: "https://www.facebook.com/", instagram: "https://www.instagram.com/", linkedin: "https://www.linkedin.com/",
   reddit: "https://www.reddit.com/", github: "https://github.com/", chatgpt: "https://chatgpt.com/", claude: "https://claude.ai/",
   amazon: "https://www.amazon.in/", flipkart: "https://www.flipkart.com/", wikipedia: "https://www.wikipedia.org/",
-  "whatsapp web": "https://web.whatsapp.com/", spotify: "https://open.spotify.com/", notion: "https://www.notion.so/",
+  "whatsapp web": "https://web.whatsapp.com/", whatsapp: "https://web.whatsapp.com/", telegram: "https://web.telegram.org/", spotify: "https://open.spotify.com/", notion: "https://www.notion.so/",
   figma: "https://www.figma.com/", canva: "https://www.canva.com/", outlook: "https://outlook.live.com/",
   "office": "https://www.office.com/", "microsoft 365": "https://www.office.com/", twitch: "https://www.twitch.tv/",
   pinterest: "https://www.pinterest.com/", quora: "https://www.quora.com/", stackoverflow: "https://stackoverflow.com/",
