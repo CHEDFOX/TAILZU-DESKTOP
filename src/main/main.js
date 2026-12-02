@@ -25,6 +25,7 @@ const fs = require("fs");
 const crypto = require("crypto");
 const os = require("os");
 const { createTapDetector } = require("../dictation/tapDetector.js");
+const { createAskPair } = require("../dictation/askPair.js");
 // The one key (hold to talk, tap for hands-free) and where its words go (oneKey.js, router.js, routing.js).
 const oneKey = require("../dictation/oneKey.js");
 const { createRouting, undoCommand } = require("../dictation/routing.js");
@@ -989,6 +990,9 @@ let overlayWin = null;
 let recording = false;
 let holdActive = false;
 let tapActive = false;
+// Ask's own pair while the one key is on (makeAskPair, askPair.js); nothing until the hook is up.
+const NO_ASK_PAIR = Object.freeze({ active: false, keyDown() {}, keyUp() {}, other() {} });
+let askPair = NO_ASK_PAIR;
 let uiohookRef = null;
 // The one key as it is bound and working ("Fn", "Right Ctrl"), or "" while it
 // is not (the old keys, or the fallback chord after it could not be bound).
@@ -1966,7 +1970,7 @@ function buildMenu() {
     // One microphone: while a dictation records it is the dictation's, and
     // a question started now would throw its words away.
     ...(askOn() ? [{
-      label: cfg.tap && tapActive && !cfg.oneKey ? txt("desktop.tray.ask", "Ask about this screen (tap {key} twice)", { key: askKey() })
+      label: (cfg.oneKey ? askPair.active : cfg.tap && tapActive) ? txt("desktop.tray.ask", "Ask about this screen (tap {key} twice)", { key: askKey() })
         : txt("desktop.tray.askNoTap", "Ask about this screen"),
       enabled: signedIn() && !recording,
       click: () => { if (!recording) void ask.tap({ menu: true }); }, row: "ask",
@@ -2952,10 +2956,37 @@ function tzkeyPath() {
   return app.isPackaged ? path.join(process.resourcesPath, "tzkey") : path.join(__dirname, "..", "..", "build", "tzkey");
 }
 /** Bind cfg.oneKey (again): the last binding goes first. */
+/**
+ * ASK'S PAIR WHILE THE ONE KEY IS ON (askPair.js): Alt twice asks. Made again whenever the one key is bound, because the
+ * one key's own keycode is never half of it (Right Alt as the one key leaves Left Alt twice for Ask). Nothing while there
+ * is no hook, or with desktop.agent.pairWithOneKey off. Never mid-dictation, in talk mode or while the bot on X0's screen
+ * listens: one microphone. A card that is up is answered, and a run at work stopped, as the pair always did (ask.tap).
+ */
+function makeAskPair() {
+  askPair = NO_ASK_PAIR;
+  if (!oneKeyHook || !cfg.oneKey || !bool("desktop.agent.pairWithOneKey", true)) return;
+  askPair = createAskPair({
+    UiohookKey: oneKeyHook.UiohookKey, platform: process.platform, key: askKey(),
+    oneKeyCode: oneKey.hookCode(cfg.oneKey, oneKeyHook.UiohookKey),
+    onAsk: () => {
+      if (!askOn() || recording) return;
+      if ((talk && talk.active()) || (winVoice && winVoice.active())) return;
+      void ask.tap();
+    },
+    // The server's timings, read on every tap, as the dictation pairs' are.
+    timings: {
+      altGrMs: () => num("desktop.tap.altGrMs", 30), maxHoldMs: () => num("desktop.tap.maxHoldMs", 350),
+      gapMs: () => num("desktop.tap.gapMs", 400), minGapMs: () => num("desktop.tap.minGapMs", 70),
+      otherKeyTtlMs: () => num("desktop.tap.otherKeyTtlMs", 8000),
+    },
+  });
+}
+
 function bindOneKeyNow() {
   if (oneKeyWatch) { oneKeyWatch.stop(); oneKeyWatch = null; }
   oneKeyGesture.reset();
   oneKeyBound = "";
+  makeAskPair();
   if (!cfg.oneKey) { oneKeyState = "off"; return; }
   oneKeyState = "binding";
   const key = cfg.oneKey, label = oneKey.keyLabel(key, process.platform);
@@ -3024,10 +3055,17 @@ function setupKeyHook() {
     return;
   }
 
-  // THE ONE KEY, and nothing else: no hold key, no double-taps, no Ask pair.
+  // THE ONE KEY: no hold key and no pair that dictates. Ask's own pair stays beside it (askPair.js): "tap Alt twice" is
+  // what the site and Ask's cards say, and with the one key on (the default) it used to do nothing at all.
   if (cfg.oneKey) {
-    // Esc still stops a question, or what Ask is doing.
-    uIOhook.on("keydown", (e) => { if (e.keycode === UiohookKey.Escape) escPressed(); });
+    uIOhook.on("keydown", (e) => {
+      // Esc still stops a question, or what Ask is doing.
+      if (e.keycode === UiohookKey.Escape) escPressed();
+      askPair.keyDown(e.keycode);
+    });
+    uIOhook.on("keyup", (e) => askPair.keyUp(e.keycode));
+    uIOhook.on("mousedown", () => askPair.other());
+    uIOhook.on("wheel", () => askPair.other());
     try { uIOhook.start(); uiohookRef = uIOhook; oneKeyHook = { uIOhook, UiohookKey }; } catch { oneKeyHook = null; }
     bindOneKeyNow();
     return;
