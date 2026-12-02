@@ -3185,6 +3185,18 @@ function setupKeyHook() {
     return;
   }
 
+  // ASK'S CARD TAKES ITS CLICK THE MOMENT THE POINTER IS ON IT. The card's window lets clicks through except over the
+  // card, and it learned the pointer had arrived from a check every 30 ms (ask.js feedCursor), or a move the window
+  // was handed: a pointer that landed on Do it and clicked at once could still be in that gap, and the click went to
+  // the app under the card. Every move the hook sees is handed over too, as it happens.
+  uIOhook.on("mousemove", (e) => {
+    if (!ask || typeof ask.pointerAt !== "function" || !ask.cardUp()) return;
+    try {
+      const p = process.platform === "win32" && typeof screen.screenToDipPoint === "function" ? screen.screenToDipPoint({ x: e.x, y: e.y }) : { x: e.x, y: e.y };
+      ask.pointerAt(p.x, p.y);
+    } catch { /* the 30 ms check still runs */ }
+  });
+
   // THE ONE KEY: no hold key and no pair that dictates. Ask's own pair stays beside it (askPair.js): "tap Alt twice" is
   // what the site and Ask's cards say, and with the one key on (the default) it used to do nothing at all.
   if (cfg.oneKey) {

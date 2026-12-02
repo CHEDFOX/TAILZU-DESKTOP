@@ -1811,6 +1811,14 @@ function createAsk(ctx) {
     dictationStarts,
     /** A conversation is up: Ask stays on, turn after turn, until it is turned off. */
     conversation: () => !!convo,
+    /** A card is up and has said where it is: worth handing it the pointer's moves (main.js, the input hook). */
+    cardUp: () => !!box && shown && !!win && !win.isDestroyed(),
+    /** Where the pointer is now, in screen DIP, as the input hook saw it move: the card takes clicks at once. */
+    pointerAt(x, y) {
+      if (!box || !shown || !win || win.isDestroyed() || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      const b = win.getBounds();
+      boxTest(x - b.x, y - b.y);
+    },
     /** The card is taking clicks now (the pointer is on it): the pill, over its foot, takes none meanwhile. */
     takingClicks: () => !!win && !win.isDestroyed() && win.isVisible() && (pageInside || boxInside),
     /** The conversation's microphone muted (or not): the card's button and the mute key say the same. */

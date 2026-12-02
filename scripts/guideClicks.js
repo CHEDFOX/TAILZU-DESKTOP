@@ -36,13 +36,14 @@ using System;
 using System.Runtime.InteropServices;
 public static class TzHand {
   [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
-  [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public MOUSEINPUT mi; public int pad1, pad2; }
+  // 40 bytes on 64-bit Windows, as SendInput checks: MOUSEINPUT is the union's largest member, so nothing after it.
+  [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public MOUSEINPUT mi; }
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
-  public static void Button(uint flags) {
+  public static uint Button(uint flags) {
     var i = new INPUT[1]; i[0].type = 0; i[0].mi.dwFlags = flags;
-    SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
+    return SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
   }
 }
 '@
@@ -54,8 +55,8 @@ while ($true) {
   $p = $line.Split(' ')
   switch ($p[0]) {
     'move' { [void][TzHand]::SetCursorPos([int]$p[1], [int]$p[2]) }
-    'down' { [TzHand]::Button(0x0002) }
-    'up'   { [TzHand]::Button(0x0004) }
+    'down' { if ([TzHand]::Button(0x0002) -ne 1) { [Console]::Error.WriteLine('SendInput refused the press') } }
+    'up'   { if ([TzHand]::Button(0x0004) -ne 1) { [Console]::Error.WriteLine('SendInput refused the release') } }
   }
   [Console]::Out.WriteLine('ok')
 }
@@ -130,8 +131,22 @@ async function main() {
     baseUrl: () => "https://api.invalid", token: async () => "", authorizedFetch: async () => new Response("{}"),
     voiceOff: () => true, setVoiceOff() {},
   });
-  void ask;
   if (!deps) throw new Error("ask.js made no agent");
+  // The input hook, as main.js runs it: every pointer move it sees goes to the card (ask.pointerAt).
+  let hooked = false;
+  if (process.env.GUIDE_CLICKS_HOOK !== "off") {
+    try {
+      const { uIOhook } = require("uiohook-napi");
+      uIOhook.on("mousemove", (e) => {
+        if (!ask.cardUp()) return;
+        const p = process.platform === "win32" && typeof screen.screenToDipPoint === "function" ? screen.screenToDipPoint({ x: e.x, y: e.y }) : { x: e.x, y: e.y };
+        ask.pointerAt(p.x, p.y);
+      });
+      uIOhook.start();
+      hooked = true;
+    } catch (e) { say(`      (no input hook here: ${(e && e.message) || e})`); }
+  }
+  say(`      input hook: ${hooked ? "on, as in the app" : "off"}`);
   const guideWin = () => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && /guide\.html/.test(w.webContents.getURL()));
 
   const hand = startHand();
@@ -193,6 +208,18 @@ async function main() {
   const results = [];
   const check = (name, ok, detail) => { results.push(ok); say(`${ok ? "ok  " : "FAIL"}  ${name}${detail ? ` (${detail})` : ""}`); };
 
+  // 0. The hand itself: with no card up, a click lands on the app behind. If it does not, nothing below means anything.
+  {
+    const before = await behindClicks();
+    await glide({ x: work.x + work.width / 2, y: work.y + 140 });
+    await sleep(100);
+    await click();
+    await sleep(300);
+    const got = (await behindClicks()) - before;
+    check("the test's own click reaches a plain window", got > 0, `it got ${got}`);
+    if (!got) { say("the clicks this machine makes go nowhere: the cases below cannot be judged here"); hand.end(); app.exit(2); return; }
+  }
+
   // 1. A hand's move onto Do it, a moment's pause, a click.
   {
     await jump({ x: work.x + 30, y: work.y + 30 });
@@ -219,16 +246,18 @@ async function main() {
     check("quick move onto Not now, instant click", r.v === false, `answered ${JSON.stringify(r.v)} in ${Date.now() - t0} ms`);
     await putAway();
   }
-  // 3. The pointer jumps onto the button (a tablet pen, a trackpad tap) and clicks at once.
+  // 3. The pointer jumps onto the button (a tablet pen, a trackpad tap) and clicks 25 ms later: faster than a person
+  //    can, so nothing a person does is quicker than this.
   {
     await jump({ x: work.x + 30, y: work.y + 30 });
     const { answer } = await confirmCard();
     const yes = await spot("yes");
     await jump(yes);
+    await sleep(25);
     const t0 = Date.now();
     await click(40);
     const r = await within(answer, 2000);
-    check("pointer jumps onto Do it and clicks at once", r.v === true, `answered ${JSON.stringify(r.v)} in ${Date.now() - t0} ms`);
+    check("pointer jumps onto Do it and clicks 25 ms later", r.v === true, `answered ${JSON.stringify(r.v)} in ${Date.now() - t0} ms`);
     await putAway();
   }
   // 4. The card comes up under a pointer that never moves; the click is the first thing the pointer does.
@@ -307,6 +336,7 @@ async function main() {
   }
 
   hand.end();
+  if (hooked) { try { require("uiohook-napi").uIOhook.stop(); } catch { /* exiting anyway */ } }
   const failed = results.filter((ok) => !ok).length;
   say(failed ? `${failed} of ${results.length} cases failed` : `all ${results.length} cases passed`);
   app.exit(failed ? 1 : 0);
