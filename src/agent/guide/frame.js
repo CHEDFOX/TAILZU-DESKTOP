@@ -107,9 +107,9 @@ function roamFree() {
 function roamPick(rc) {
   const bh = blipH(), was = ROAM.spot || roamHome(rc);
   const sides = [];
-  if (rc.height > bh * 1.25 + 24) {
-    if (rc.left > bh * .75) sides.push("left");
-    if (rc.right < W - bh * .75) sides.push("right");
+  if (rc.height > bh * .9) {
+    if (rc.left > bh * .5) sides.push("left");
+    if (rc.right < W - bh * .5) sides.push("right");
   }
   for (let i = 0; i < 6; i++) {
     let sp;
@@ -121,12 +121,18 @@ function roamPick(rc) {
   return roamTop(was.f > .5 ? .1 : .9);
 }
 function blipH() { return Math.max(24, K.num("desktop.guide.blipHeight", 84)); }
-/** The spot as a point on the card's edge and the way he faces: 0 up, -π/2 out of the left side, π/2 out of the right. */
+/** The spot as a point on the card's edge and the way he faces: 0 up, leaning left (negative) or right out of a side. */
 function roamPlace(rc) {
   const sp = ROAM.spot || roamHome(rc), bh = blipH();
   if (sp.side === "left" || sp.side === "right") {
-    const m = bh * .55, y = rc.top + m + (rc.height - 2 * m) * sp.f;
-    return { x: Math.round(sp.side === "left" ? rc.left : rc.right), y: Math.round(y), angle: sp.side === "left" ? -Math.PI / 2 : Math.PI / 2 };
+    // UPRIGHT, BEHIND THE CARD, LEANING OUT past its side, as someone looks round a door: his shoulders (the edge he
+    // is drawn standing on) a little inside the card, so the card hides them and all of him below, and his head tilted
+    // out past the edge. Turned a quarter instead, he read as lying on his side.
+    const left = sp.side === "left", lean = K.num("desktop.guide.roamLean", 0.78);
+    const inset = bh * K.num("desktop.guide.roamInset", 0.04);
+    const top = rc.top + bh * .62, bottom = rc.bottom - bh * .12;
+    const y = top + Math.max(0, bottom - top) * sp.f;
+    return { x: Math.round(left ? rc.left + inset : rc.right - inset), y: Math.round(y), angle: left ? -lean : lean };
   }
   // Along the top, clear of the corners: at f 0 where he always stood (54 in from the left at his old size).
   const m = Math.max(34, bh * .48), x = rc.left + m + (rc.width - 2 * m) * clamp(sp.f);
@@ -215,7 +221,10 @@ function frame() {
     // It goes as the card starts to fold, not with the last of it: what
     // was still ducking would ride the shrinking card down like crumbs.
     ctx.save(); ctx.globalAlpha = clamp((Math.min(o.k, o.ky) - .85) / .15) * o.alpha;
-    if (sp.angle) { ctx.translate(sp.x, sp.y); ctx.rotate(sp.angle); blip.draw(ctx, 0, 0, t, dpr); }
+    // Leaning out of a side: no arms (no edge for his hands to hold there, and his far hand would hang in the air beside
+    // the card), and nothing of him below the top of his neck.
+    if (typeof blip.arms === "function") blip.arms(!sp.angle);
+    if (sp.angle) { ctx.beginPath(); ctx.rect(0, 0, W, sp.y + blipH() * K.num("desktop.guide.roamNeck", 0.14)); ctx.clip(); ctx.translate(sp.x, sp.y); ctx.rotate(sp.angle); blip.draw(ctx, 0, 0, t, dpr); }
     else blip.draw(ctx, sp.x, sp.y, t, dpr);
     ctx.restore();
   } else blip.step(t);

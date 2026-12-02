@@ -74,6 +74,7 @@
     let live = false;
     let level = 0;            // the voice, 0..1: the lit antenna's glow breathes with it
     let still = false;        // reduced motion: no bob, no sway, no hop, no nod
+    let arms = true;          // his arms and mitts on the edge; off while he leans out of a card's side (guide/frame.js)
     let nodNext = false, nodAt = -1e9;
     let last = 0;
     let buf = null, cellPx = 0;
@@ -142,7 +143,7 @@
           for (let i = -1; i <= 1; i++) { g.beginPath(); g.arc(mx + i * .028 * H, my + .03 * H, .017 * H, 0, TAU); g.fill(); }
         }
       };
-      drawArm(-side, 0);
+      if (arms) drawArm(-side, 0);
 
       // The neck, a little curved, too long.
       g.strokeStyle = grey(.72); g.lineWidth = .028 * H; g.lineCap = "round";
@@ -184,7 +185,7 @@
       g.restore();
 
       // The near arm last, over the face if it crosses it.
-      drawArm(side, clamp(p.hands));
+      if (arms) drawArm(side, clamp(p.hands));
       return { fingertip, face };
     }
 
@@ -337,6 +338,8 @@
       level(v) { level = typeof v === "number" && Number.isFinite(v) ? clamp(v) : 0; },
       /** A nod, once, from the next frame. */
       nod() { if (!still) nodNext = true; },
+      /** His arms drawn (the default) or not: leaning round a card's side there is no edge for his hands to hold. */
+      arms(on) { arms = on !== false; },
       /** Reduced motion: it holds still, faces and all (see snap). */
       still(on) { still = !!on; },
       /** The pose's face at once, not eased toward: it appears and goes, and
