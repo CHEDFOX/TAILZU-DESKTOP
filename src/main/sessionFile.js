@@ -5,6 +5,10 @@
 // person that reads the file gets ciphertext. Where it cannot (Linux without a keyring, or the "basic_text" store that only hides the
 // text), the file is the JSON as before, 0600.
 //
+// WRITTEN WHOLE OR NOT AT ALL. The new contents go to session.json.tmp first and are then renamed over session.json, which the system
+// does in one step. An app killed half way through a write (an update's installer closes it by force) leaves the old file or the new
+// one, never half of one: half a file reads as nobody signed in.
+//
 // A file an older build wrote is JSON (its first byte is "{"): it is read as it is, and sealed the next time it is written, which
 // main.js does as soon as the app is ready. safeStorage works only after `ready`, so a sealed file read before then is "locked":
 // read again once ready.
@@ -65,12 +69,20 @@ function createSessionFile(o) {
         const sealed = canSeal();
         const body = sealed ? o.safeStorage.encryptString(text) : text;
         fs.mkdirSync(require("path").dirname(file), { recursive: true });
-        fs.writeFileSync(file, body, { mode: 0o600 });
-        // `mode` only applies to a file being created; one an older build wrote keeps whatever it had, so it is narrowed every time.
-        try { fs.chmodSync(file, 0o600); } catch { /* Windows: no modes */ }
+        const tmp = file + ".tmp";
+        const fd = fs.openSync(tmp, "w", 0o600);
+        try {
+          fs.writeSync(fd, body);
+          // On the disk before the rename, so a power cut cannot leave a renamed file whose bytes never landed.
+          try { fs.fsyncSync(fd); } catch { /* a file system without it */ }
+        } finally { fs.closeSync(fd); }
+        // `mode` only applies to a file being created; the temporary one is narrowed too, in case one was left by a run that died.
+        try { fs.chmodSync(tmp, 0o600); } catch { /* Windows: no modes */ }
+        fs.renameSync(tmp, file);
         kind = sealed ? "sealed" : "plain";
-      } else if (fs.existsSync(file)) {
-        fs.unlinkSync(file);
+      } else {
+        if (fs.existsSync(file)) fs.unlinkSync(file);
+        try { fs.unlinkSync(file + ".tmp"); } catch { /* none */ }
         kind = "none";
       }
     } catch { /* a session that will not persist still works for this run */ }

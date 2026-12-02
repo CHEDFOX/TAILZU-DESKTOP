@@ -71,7 +71,8 @@ src/
     shell.js            the tray's and notifications' built-in words, and their merge with the server's
     oauth.js            Apple/Google sign-in without a window: authorize URL, loopback page, code exchange
     links.js            which screen a tulmi:// link may open
-    sessionFile.js      session.json (the account's tokens): sealed with safeStorage where it can be, else the plain 0600 file
+    sessionFile.js      session.json (the account's tokens): sealed with safeStorage where it can be, else the plain 0600 file; written whole (a temporary file renamed over it)
+    sessionRefresh.js   renewing the sign-in: one at a time, none while quitting or an update goes in, a spent token checked against the file, signed out only on Supabase's own no
     notices.js          the server's notifications on this computer (Plan Ease's reminders and day notes): a /v1/live socket of
                         its own, "notices" and "here" said on it, a notice shown with its buttons on a Mac, a press answered at
                         the act door and kept until it lands

@@ -87,3 +87,22 @@ test("signed out removes the file; a file nobody can open is no session", () => 
   assert.strictEqual(r.store.load(), null);
   r.remove();
 });
+
+test("written whole or not at all: a write cut off half way leaves the last session, and no temporary file stays", () => {
+  const r = rig();
+  r.store.save(SESSION);
+  // A run killed while writing left a half-written temporary file: the real one is untouched and still opens.
+  fs.writeFileSync(r.file + ".tmp", "v10{half");
+  assert.deepStrictEqual(r.store.load(), SESSION);
+  // The next save replaces both, in one step.
+  r.store.save({ ...SESSION, refresh_token: "rt-2" });
+  assert.strictEqual(r.store.load().refresh_token, "rt-2");
+  assert.strictEqual(fs.existsSync(r.file + ".tmp"), false);
+  if (process.platform !== "win32") assert.strictEqual(fs.statSync(r.file).mode & 0o777, 0o600);
+  // Signing out removes both.
+  fs.writeFileSync(r.file + ".tmp", "x");
+  r.store.save(null);
+  assert.strictEqual(fs.existsSync(r.file), false);
+  assert.strictEqual(fs.existsSync(r.file + ".tmp"), false);
+  r.remove();
+});

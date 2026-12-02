@@ -50,6 +50,7 @@ const { createLocalFiles } = require("../agent/localfiles.js");
 // Tailzu Code on this computer: the person's own computer as a runner for Xode (runner/).
 const { createRunner } = require("../runner/index.js");
 const { createSessionFile } = require("./sessionFile.js");
+const { createRefresher } = require("./sessionRefresh.js");
 const { createBlipSync } = require("./blipSync.js");
 // The overlay windows' pages (the pill, Ask's card, Blip at rest), from the server's UI bundle when it has one (uiBundle.js).
 const { createUiBundle, SCHEME: UI_SCHEME, SCHEME_PRIVILEGES: UI_SCHEME_PRIVILEGES } = require("./uiBundle.js");
@@ -434,7 +435,12 @@ function silentUpdate() {
     isStore: () => !!process.windowsStore,
     get: (url, o) => updater.netGet(url, o),
     prepare: (file, version) => updater.prepare(file, undefined, version),
-    commit: (h, o) => updater.commit(h, o),
+    // The sign-in first: a renewal under way finishes and is saved, and none starts, before the installer can close this app
+    // (sessionRefresh.js). If the installer does not start after all, renewing goes on.
+    commit: async (h, o) => {
+      await refresher.settle();
+      try { return await updater.commit(h, o); } catch (err) { refresher.release(); throw err; }
+    },
     discard: (h) => updater.discard(h),
     claim: () => (updater.claim ? updater.claim() : true),
     release: () => { if (updater.release) updater.release(); },
@@ -714,7 +720,6 @@ app.whenReady().then(() => {
 let accountTone = null;            // last value read from the account
 let accountPreset = null;          // the voice it belongs to (personality.activePresetId), when one was read
 let accountNickname = "";          // their own name for the assistant ("Jarvis"), "" when none
-let refreshing = null;             // in-flight refresh, so N callers make 1 POST
 
 /** True when the stored access token is spent (or about to be). An expiry we
  *  do not have counts as spent: guessing it is still good is how a tray ends
@@ -781,29 +786,25 @@ const forWindow = (s) => (s ? { access_token: s.access_token, expires_at: s.expi
  * laptop waking before its Wi-Fi, a 5xx — leaves the session as it was, to be
  * tried again; it used to sign the account out as well.
  */
+// One renewal at a time, none while the app quits or an update goes in, a spent token checked against the file before giving up, and
+// signed out only when Supabase itself says so (sessionRefresh.js: how an update used to sign people out).
+const refresher = createRefresher({
+  fetch: (url, init) => fetch(url, init),
+  url: SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token",
+  anonKey: SUPABASE_ANON_KEY,
+  get: () => authSession,
+  adopt: (raw) => adoptSession(raw),
+  reload: () => loadSession(),
+  stale: () => tokenStale(),
+  // Signed out for real: fall back to the device tone rather than keep showing an account this process can no longer reach.
+  signedOut: () => { signedOut(); refreshTray(); },
+});
 async function refreshSession() {
-  if (!tokenStale() || !authSession.refresh_token) return;
-  if (refreshing) return refreshing;
-  refreshing = (async () => {
-    try {
-      const res = await fetch(SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY },
-        body: JSON.stringify({ refresh_token: authSession.refresh_token }),
-      });
-      if (res.ok) adoptSession(await res.json());
-      else if (res.status >= 400 && res.status < 500 && res.status !== 429) {
-        // Signed out for real: fall back to the device tone rather than keep
-        // showing an account this process can no longer reach.
-        adoptSession(null);
-        signedOut();
-        refreshTray();
-      }
-    } catch { /* unreachable, not refused: keep the session and try again */ }
-    finally { refreshing = null; }
-  })();
-  return refreshing;
+  if (!authSession || !authSession.refresh_token) return;
+  return refresher.refresh();
 }
+// Really quitting (no handler held the quit back): nothing renews on the way out, so nothing is renewed and then lost.
+app.on("will-quit", () => { refresher.hold(); });
 
 async function apiJson(path, init) {
   await refreshSession();
@@ -2537,8 +2538,12 @@ ipcMain.handle("app:installUpdate", async (e, u) => {
     if (r.ok || r.reason === "busy") return r;
   }
   const send = (p) => { try { if (!e.sender.isDestroyed()) e.sender.send("app:updateProgress", p); } catch { /* window gone */ } };
-  const r = await updater.update({ url: u && u.url, version, sha512: u && u.sha512 }, send);
+  // The sign-in settled first, as on a silent update (sessionRefresh.js); renewing goes on if the update does not go in.
+  await refresher.settle();
+  let r;
+  try { r = await updater.update({ url: u && u.url, version, sha512: u && u.sha512 }, send); } catch (err) { refresher.release(); throw err; }
   if (r.ok) setTimeout(() => { quitting = true; app.quit(); }, 300);
+  else refresher.release();
   return r;
 });
 // Apple / Google. The window asks; the main process owns the browser window,

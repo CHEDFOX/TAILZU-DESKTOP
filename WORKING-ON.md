@@ -1,5 +1,15 @@
 # Being built right now (read before you start)
 
+## 2 Dec: AN UPDATE NO LONGER SIGNS ANYONE OUT
+
+An update could leave the app signed out. The installer closes the app by force, and after a quiet spell (when updates go in) the
+access token has run out, so whatever the app did on its way out renewed it first: Supabase rotated the refresh token and the app was
+gone before it saved the new one, so the next launch sent a spent token and was refused. And session.json was written in place, so a
+kill half way through left half a file, which reads as nobody signed in. Now (src/main/sessionRefresh.js, sessionFile.js): no renewal
+starts while the app quits or an update goes in, one under way is waited for and saved before the installer starts; the file is
+written whole (a temporary file renamed over it); a refused renewal reads the file again in case another copy saved a newer token; and
+only Supabase's own "the sign-in is gone" signs out, never a proxy's 403 or a captive portal's page.
+
 ## 23 Nov: ASK IS A CONVERSATION — the card stays, listens again, and is a chat
 
 Asked for in so many words: "it should keep listening after responding and work like a thread of conversation". Alt
