@@ -228,7 +228,16 @@ function frame() {
   blip.pose(poseFor());
   if (rc) {
     const sp = roamPlace(rc);
-    if (typeof blip.tweak === "function") blip.tweak(roamTweak(t));
+    // LISTENING: sound coming in to his antenna (once he is up), the antenna glowing with the voice, his head leaning in,
+    // and a small nod, "uh-huh", each time they pause after saying something.
+    const listening = S.state === "listening" && ROAM.phase === "up";
+    const lean = listening && !reduced ? { tilt: -0.12 + 0.05 * Math.sin(t * 2.2) } : {};
+    if (typeof blip.tweak === "function") blip.tweak(Object.assign(lean, roamTweak(t), listening && K.bool("desktop.guide.listenWaves", true) ? { waves: 1 } : {}));
+    if (typeof blip.level === "function") blip.level(S.state === "listening" ? S.level : 0);
+    if (listening) {
+      if (S.level > .32) ROAM.spoke = t;
+      else if (ROAM.spoke && S.level < .1 && t - ROAM.spoke < .6 && t - (ROAM.nodAt || 0) > 1.4) { ROAM.nodAt = t; ROAM.spoke = 0; blip.nod(); }
+    }
     const sneak = roamSneakLook(t, sp), near = pointerNear(rc);
     if (S.state === "permission") { const y = $("once").getBoundingClientRect(); blip.lookAt([y.left + y.width / 2, y.top + y.height / 2]); blip.pointAt(null); }
     // A tentative ring is looked at, not pointed at; so is one below the card's top.

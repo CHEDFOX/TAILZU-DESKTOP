@@ -76,7 +76,9 @@
     let still = false;        // reduced motion: no bob, no sway, no hop, no nod
     // A moment's change to the pose he is in, from the card's choreography (guide/frame.js ROAM): `rise` no higher than
     // this (just his antenna over the edge as he travels along it, just his eye as he sneaks up), a `hop`, a `tilt` added.
-    const tw = { rise: null, hop: 0, tilt: 0 };
+    const tw = { rise: null, hop: 0, tilt: 0, waves: 0 };
+    // Sound coming in to his antenna while he listens (tweak's waves), eased in and out like the pose.
+    let waveK = 0;
     let nodNext = false, nodAt = -1e9;
     let last = 0;
     let buf = null, cellPx = 0;
@@ -221,6 +223,19 @@
       }
       c.fillStyle = ink; c.beginPath(); c.arc(kx, ky, br + .012 * H, 0, TAU); c.fill();
       c.fillStyle = live ? o.live : pale; c.beginPath(); c.arc(kx, ky, br, 0, TAU); c.fill();
+      // HEARING YOU: three arcs over the antenna's ball, coming in to it, brighter the louder the voice. His antenna is
+      // his ear; at the size he peeks at, a hand held to an ear is only a lump, and this reads at any size.
+      if (waveK > .01) {
+        const a0 = c.globalAlpha, lv = clamp(level);
+        c.strokeStyle = o.live; c.lineWidth = Math.max(1.2, .02 * H); c.lineCap = "round";
+        for (let i = 0; i < 3; i++) {
+          const ph = still ? (i + .5) / 3 : (t * 1.3 + i / 3) % 1;
+          const rr = br * (5.4 - 3.6 * ph);
+          c.globalAlpha = a0 * waveK * (.3 + .7 * lv) * Math.sin(Math.PI * ph);
+          c.beginPath(); c.arc(kx, ky, rr, -Math.PI * .82, -Math.PI * .18); c.stroke();
+        }
+        c.globalAlpha = a0;
+      }
       c.fillStyle = ink; c.beginPath(); c.arc(ex, ey, er + .016 * H, 0, TAU); c.fill();
       c.fillStyle = pale; c.beginPath(); c.arc(ex, ey, er, 0, TAU); c.fill();
       const pr2 = .042 * H;
@@ -264,6 +279,7 @@
         else if (k === "tilt" && tw.tilt) g += tw.tilt;
         cur[k] += (g - cur[k]) * rate;
       }
+      waveK += (tw.waves - waveK) * (1 - Math.pow(.004, dt));
     }
 
     /** One frame. `ax, ay`: the middle of its stretch of the card's top edge. */
@@ -353,6 +369,7 @@
         tw.rise = typeof v.rise === "number" && Number.isFinite(v.rise) ? v.rise : null;
         tw.hop = typeof v.hop === "number" && Number.isFinite(v.hop) ? v.hop : 0;
         tw.tilt = typeof v.tilt === "number" && Number.isFinite(v.tilt) ? v.tilt : 0;
+        tw.waves = typeof v.waves === "number" && Number.isFinite(v.waves) ? clamp(v.waves) : 0;
       },
       /** Reduced motion: it holds still, faces and all (see snap). */
       still(on) { still = !!on; },
