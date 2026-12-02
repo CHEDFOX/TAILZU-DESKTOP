@@ -7,6 +7,17 @@
 > (`desktop.update.idleMinutes`, 0). A failing test publishes nothing. Merge to `main` only what every user should
 > have in the next few minutes; what follows about manual runs still holds for publishing from another branch.
 
+### The Microsoft Store copy updates itself
+
+A Store install cannot be replaced by the site's installer, and the Store's own background updates wait for a running
+app to close, which a tray app never does. So the Store copy puts its own updates in (`src/main/storeUpdate.js`):
+when the server names a newer build it asks the Store (Windows PowerShell, `Windows.Services.Store.StoreContext`),
+downloads silently, and installs at a quiet moment or a quit; a helper started outside the package opens the app again.
+It works when "Update apps automatically" is on in the Store and the network is not metered (otherwise a notice opens
+the Store's Library); at most one check per 30 minutes and 8 a day (Microsoft's limit is 10). What happens is written to
+`store-update.log` in the app's data folder (`%APPDATA%\Tailzu Store`). Knobs: `desktop.storeUpdate.enabled`,
+`retryMinutes`, `periodicHours`, `maxChecksPerDay`.
+
 ### The Microsoft Store copy, submitted by the same run
 
 A Store install does not update itself (the Store does), so the same run also submits each build to the Store with
