@@ -13,10 +13,13 @@ A Store install cannot be replaced by the site's installer, and the Store's own 
 app to close, which a tray app never does. So the Store copy puts its own updates in (`src/main/storeUpdate.js`):
 when the server names a newer build it asks the Store (Windows PowerShell, `Windows.Services.Store.StoreContext`),
 downloads silently, and installs at a quiet moment or a quit; a helper started outside the package opens the app again.
-It works when "Update apps automatically" is on in the Store and the network is not metered (otherwise a notice opens
-the Store's Library); at most one check per 30 minutes and 8 a day (Microsoft's limit is 10). What happens is written to
+It works when "Update apps automatically" is on in the Store and the network is not metered. Otherwise the window shows
+the update card (the server draws it when the window says which version the Store has waiting); its **Update now**
+asks the Store in the Store's own small window, and the app opens again on the new version. Where the Store cannot be
+asked from the app, the button opens X0 Bot's page in the Store, at its Update button. At most one check per 30 minutes
+and 8 a day (Microsoft's limit is 10). What happens is written to
 `store-update.log` in the app's data folder (`%APPDATA%\Tailzu Store`). Knobs: `desktop.storeUpdate.enabled`,
-`retryMinutes`, `periodicHours`, `maxChecksPerDay`.
+`retryMinutes`, `periodicHours`, `maxChecksPerDay`, `productUrl` (the Store page the card falls back to).
 
 ### The Microsoft Store copy, submitted by the same run
 

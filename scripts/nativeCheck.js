@@ -9,7 +9,8 @@
 //                                         a CI Mac lacks); the OCR and Ask
 //                                         helpers build and answer, the caret
 //                                         question too
-//   node scripts/nativeCheck.js winstore  the Store copy's self-update script parses, loads
+//   node scripts/nativeCheck.js winstore  the Store copy's self-update script (and the update
+//                                         card's Store request) parses, loads
 //                                         the Store's WinRT types and answers in JSON
 //   node scripts/nativeCheck.js winagent  Ask's Windows UIA helper answers a ping
 //                                         (its look, OCR, pool and caret all
@@ -169,7 +170,8 @@ if (which === "mac") {
   const script = su.scriptFor("check", { hwnd: 0, timeoutMs: 30000 });
   const helper = su.helperTemplate().replace(/__PID__/g, "1234").replace(/__FAMILY__/g, "X0Bot_abc").replace(/__VERSION__/g, "0.4.1.0").replace(/__EXE__/g, "X0 Bot").replace(/__APP__/g, "Tailzu");
   if (!helper) { console.error("the relaunch helper was not found in the script"); process.exit(1); }
-  for (const [name, code] of [["store-update script", su.scriptFor("install", { hwnd: 1, appPid: 1, relaunch: true })], ["relaunch helper", helper]]) {
+  for (const [name, code] of [["store-update script", su.scriptFor("install", { hwnd: 1, appPid: 1, relaunch: true })],
+    ["update card's Store request", su.scriptFor("request", { hwnd: 1, appPid: 1, relaunch: true })], ["relaunch helper", helper]]) {
     const r = parseErrors(code);
     if (r.split(/\r?\n/)[0] !== "0") { console.error(`the ${name} does not parse:\n${r}`); process.exit(1); }
     console.log(`the ${name} parses`);

@@ -98,6 +98,10 @@ async function installUpdate(action) {
     show(false, say("manual"));
     return;
   }
+  // A Store copy (action.store): the main process opened the Store on X0 Bot's page, or the person said no in the
+  // Store's own window.
+  if (r && r.reason === "opened") { show(false, say("manual")); return; }
+  if (r && r.reason === "canceled") { show(false, say("canceled") || say("failed")); return; }
   show(false, say("failed"));
 }
 

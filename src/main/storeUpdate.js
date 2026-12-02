@@ -19,6 +19,12 @@
 //             outside the package (so the install does not close it too) waits for the new version and opens the app
 //             again, as the site's build comes back after its own update.
 //
+// WHEN THE STORE WILL NOT DO IT SILENTLY (its automatic updates are off, or the network is metered) the check still
+// says an update is waiting and which version: that is `ready()`, and the window shows the update card for it (the
+// server draws it, told by the window). Its button is `request()`: RequestDownloadAndInstallStorePackageUpdatesAsync,
+// the Store's own small window over ours to confirm, download and install, and the same helper brings the app back.
+// When the Store cannot be asked from here, main.js opens the Store on X0 Bot's page instead, at its Update button.
+//
 // The calls are made by Windows PowerShell (always there on Windows 10 and 11), which runs inside the package and so
 // speaks for it to the Store. What it answers is JSON on one line; anything else, or nothing, is a failure, and every
 // failure leaves the app as it is: nothing is installed, and the next attempt is the next check. What happens is
@@ -52,12 +58,12 @@ function compareVersions(a, b) {
 // ---- the PowerShell ---------------------------------------------------------------------------------------------
 
 /**
- * The script for one step: "check", "download" or "install". Built here and run with -EncodedCommand, as the UI
+ * The script for one step: "check", "download", "install" or "request" (the card's: the Store's own window). Built here and run with -EncodedCommand, as the UI
  * Automation helper is (uiaDriver.js): command text is not subject to an execution policy that refuses unsigned
  * scripts. Only numbers and fixed words are put into it.
  */
 function scriptFor(action, o = {}) {
-  if (!["check", "download", "install"].includes(action)) throw new Error("no such step: " + action);
+  if (!["check", "download", "install", "request"].includes(action)) throw new Error("no such step: " + action);
   const int = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.trunc(Number(v))) : 0);
   const word = (v) => String(v || "").replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 64);
   return `$Action = '${action}'
@@ -126,21 +132,16 @@ public static class TzStoreWindow { public static void Init(object o, long h) { 
   $updates = Wait-Op ($ctx.GetAppAndOptionalStorePackageUpdatesAsync()) $listType
   $out.updates = @($updates).Count
   $out.canSilent = [bool]$ctx.CanSilentlyDownloadStorePackageUpdates
+  # The version waiting, as the app's own three numbers (the package's fourth is always 0): the card names it.
+  if ($out.updates -gt 0) {
+    try { $nv = @($updates)[0].Package.Id.Version; $out.next = '{0}.{1}.{2}' -f $nv.Major, $nv.Minor, $nv.Build } catch { }
+  }
 
-  if ($Action -eq 'check' -or $out.updates -eq 0) {
-    $out.ok = $true
-  } elseif (-not $out.canSilent) {
-    $out.ok = $true
-    $out.state = 'NotAllowed'
-  } elseif ($Action -eq 'download') {
-    $r = Wait-Progress ($ctx.TrySilentDownloadStorePackageUpdatesAsync($updates)) ([Windows.Services.Store.StorePackageUpdateResult]) ([Windows.Services.Store.StorePackageUpdateStatus])
-    $out.state = [string]$r.OverallState
-    $out.ok = $true
-  } elseif ($Action -eq 'install') {
-    if ($Relaunch -and $AppPid -gt 0) {
-      # Outside the package (started by WMI, not by this process), so installing does not close it too: it waits for
-      # the app to go, then for the new version, and opens the app again unless something already has.
-      $helper = @'
+  # Outside the package (started by WMI, not by this process), so installing does not close it too: it waits for the
+  # app to go, then for the new version, and opens the app again unless something already has.
+  function Start-Relauncher {
+    if (-not $Relaunch -or $AppPid -le 0) { return }
+    $helper = @'
 $deadline = (Get-Date).AddMinutes(25)
 while ((Get-Process -Id __PID__ -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
 if (Get-Process -Id __PID__ -ErrorAction SilentlyContinue) { exit }
@@ -153,15 +154,35 @@ Start-Sleep -Seconds 2
 if ('__EXE__' -and (Get-Process -Name '__EXE__' -ErrorAction SilentlyContinue)) { exit }
 Start-Process 'shell:AppsFolder\__FAMILY__!__APP__'
 '@
-      $helper = $helper.Replace('__PID__', [string]$AppPid).Replace('__FAMILY__', $out.family).Replace('__VERSION__', $out.version).Replace('__EXE__', $ExeName).Replace('__APP__', $AppId)
-      $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($helper))
-      $si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
-      $made = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
-        CommandLine = 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' + $enc
-        ProcessStartupInformation = $si
-      }
-      $out.helper = [int]$made.ReturnValue
+    $helper = $helper.Replace('__PID__', [string]$AppPid).Replace('__FAMILY__', $out.family).Replace('__VERSION__', $out.version).Replace('__EXE__', $ExeName).Replace('__APP__', $AppId)
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($helper))
+    $si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
+    $made = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+      CommandLine = 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' + $enc
+      ProcessStartupInformation = $si
     }
+    $out.helper = [int]$made.ReturnValue
+  }
+
+  if ($Action -eq 'check' -or $out.updates -eq 0) {
+    $out.ok = $true
+  } elseif ($Action -eq 'request') {
+    # The card's button: the Store's own window, over ours, asks to confirm, downloads and installs. It needs ours as
+    # its owner; without one it is not tried, and main.js opens the Store's page instead.
+    if ($Hwnd -eq 0 -or $out.window) { throw 'no window of ours to show the Store over' }
+    Start-Relauncher
+    $r = Wait-Progress ($ctx.RequestDownloadAndInstallStorePackageUpdatesAsync($updates)) ([Windows.Services.Store.StorePackageUpdateResult]) ([Windows.Services.Store.StorePackageUpdateStatus])
+    $out.state = [string]$r.OverallState
+    $out.ok = $true
+  } elseif (-not $out.canSilent) {
+    $out.ok = $true
+    $out.state = 'NotAllowed'
+  } elseif ($Action -eq 'download') {
+    $r = Wait-Progress ($ctx.TrySilentDownloadStorePackageUpdatesAsync($updates)) ([Windows.Services.Store.StorePackageUpdateResult]) ([Windows.Services.Store.StorePackageUpdateStatus])
+    $out.state = [string]$r.OverallState
+    $out.ok = $true
+  } elseif ($Action -eq 'install') {
+    Start-Relauncher
     $r = Wait-Progress ($ctx.TrySilentDownloadAndInstallStorePackageUpdatesAsync($updates)) ([Windows.Services.Store.StorePackageUpdateResult]) ([Windows.Services.Store.StorePackageUpdateStatus])
     $out.state = [string]$r.OverallState
     $out.ok = $true
@@ -194,6 +215,7 @@ function readAnswer(stdout) {
  * @param {(o: {relaunch: boolean}) => void} o.restart   the app quits (and comes back with relaunch) after an install
  *                                                       that finished with the app still running
  * @param {(version: string) => void} [o.notAllowed]  an update is there but the Store will not let it in silently
+ * @param {(version: string) => void} [o.onReady]     the version waiting for the card changed ("" when none is)
  * @param {(line: string) => void} [o.log]
  * @param {() => number} [o.now] / [o.later] / [o.cancel]   clock and timers, for the tests
  */
@@ -204,10 +226,22 @@ function createStoreUpdate(o) {
   const log = (line) => { try { if (o.log) o.log(line); } catch { /* the log is no reason to stop */ } };
   const settings = () => Object.assign({}, DEFAULTS, (() => { try { return o.settings() || {}; } catch { return {}; } })());
 
-  let st = { checks: [], wanted: "", staged: false, toldNotAllowed: "" };
+  let st = { checks: [], wanted: "", staged: false, toldNotAllowed: "", ready: "" };
   try { st = Object.assign(st, o.loadState() || {}); } catch { /* fresh */ }
   if (!Array.isArray(st.checks)) st.checks = [];
   const save = () => { try { o.saveState(st); } catch { /* kept in memory */ } };
+  // A card's version this build already is (or is past): it was put in, by the card, the Store or a reinstall.
+  if (st.ready && compareVersions(o.version(), st.ready) >= 0) { st.ready = ""; save(); }
+
+  /** The version the card offers: there, but the Store will not put it in by itself. "" when none is. */
+  function setReady(v) {
+    const next = v && compareVersions(o.version(), v) < 0 ? String(v) : "";
+    if (next === (st.ready || "")) return;
+    st.ready = next;
+    save();
+    log(next ? `the card offers ${next}` : "the card is gone");
+    try { if (o.onReady) o.onReady(next); } catch { /* best effort */ }
+  }
 
   let timer = null, busyStep = false, installing = false;
 
@@ -252,11 +286,14 @@ function createStoreUpdate(o) {
     }
     log(`checked: ${r.updates || 0} update(s), silent ${r.canSilent ? "allowed" : "not allowed"}${r.state ? `, ${r.state}` : ""} (this is ${r.version || o.version()})`);
     if (!r.updates) {
+      setReady("");
       // The Store does not have it yet: again later while the server says there is one, else at the periodic time.
       const wanted = st.wanted && compareVersions(o.version(), st.wanted) < 0;
       return schedule(wanted ? s.retryMinutes * 60_000 : s.periodicHours * 3_600_000);
     }
     if (r.state === "NotAllowed" || !r.canSilent) {
+      // The card, in the window: its button asks the Store (request()).
+      setReady(r.next || st.wanted);
       if (st.toldNotAllowed !== st.wanted && o.notAllowed) {
         st.toldNotAllowed = st.wanted;
         save();
@@ -264,6 +301,7 @@ function createStoreUpdate(o) {
       }
       return schedule(s.periodicHours * 3_600_000);
     }
+    setReady("");
     if (r.state === "Completed") {
       st.staged = true;
       save();
@@ -340,16 +378,59 @@ function createStoreUpdate(o) {
      */
     afterLaunch() {
       if (!st.from) return null;
-      const from = st.from, relaunched = !!st.relaunch;
+      const from = st.from, relaunched = !!st.relaunch, fromCard = !!st.fromCard;
       const cur = o.version();
-      delete st.from; delete st.at; delete st.relaunch;
+      delete st.from; delete st.at; delete st.relaunch; delete st.fromCard;
       st.staged = false;
       save();
       if (compareVersions(cur, from) <= 0) { log(`still ${cur} after an install from ${from}`); return null; }
       log(`updated from ${from} to ${cur}`);
-      return { updated: cur, from, relaunched };
+      return { updated: cur, from, relaunched, ...(fromCard ? { fromCard } : {}) };
     },
     staged: () => !!st.staged,
+    /** The version the window's card offers ("" when none): there, but the Store will not put it in by itself. */
+    ready: () => (on() && st.ready) || "",
+    /**
+     * The card's button: the Store's own window over ours, to confirm, download and install; the app comes back on the
+     * new version. { ok: true } when it went in (the app restarts); else { ok: false, reason }: "canceled" (no, in the
+     * Store's window), "none" (the Store has nothing waiting now), "busy" (a step of ours is running), "failed".
+     */
+    async request() {
+      if (!on()) return { ok: false, reason: "unsupported" };
+      if (installing || busyStep) return { ok: false, reason: "busy" };
+      installing = true;
+      st.checks.push(now());
+      st.from = o.version();
+      st.at = now();
+      st.relaunch = true;
+      st.fromCard = true;
+      save();
+      log("asked from the card: the Store's own window");
+      let r = null;
+      try { r = await o.run("request", { relaunch: true }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      installing = false;
+      if (r && r.ok && r.state === "Completed") {
+        log("installed from the card with the app still running; restarting on the new version");
+        st.staged = false;
+        save();
+        setReady("");
+        try { o.restart({ relaunch: true }); } catch { /* the next launch is the new version anyway */ }
+        return { ok: true };
+      }
+      delete st.from; delete st.at; delete st.relaunch; delete st.fromCard;
+      save();
+      if (r && r.ok && !r.updates) {
+        log("asked from the card, but the Store has nothing waiting now");
+        setReady("");
+        return { ok: false, reason: "none" };
+      }
+      if (r && r.ok && r.state === "Canceled") {
+        log("asked from the card: not now, in the Store's window");
+        return { ok: false, reason: "canceled" };
+      }
+      log(`asked from the card: did not finish: ${(r && (r.state || r.error || r.hresult)) || "no answer"}`);
+      return { ok: false, reason: "failed" };
+    },
   };
 }
 

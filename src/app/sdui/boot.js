@@ -85,6 +85,16 @@ async function render() {
       if (onLiveTab()) setTimeout(() => { lastLiveRefresh = Date.now(); void paint(true); }, K.num("desktop.desk.refreshMs", 1500));
     });
   } catch { /* an older main process */ }
+  // A Store copy: an update the Store will not put in by itself came (or went). The page is drawn again, with the
+  // update card (or without it), when it is one that carries it.
+  try {
+    window.tailzuApp.onStoreUpdate((v) => {
+      if (!ENV || (ENV.storeUpdate || "") === v) return;
+      ENV.storeUpdate = v;
+      const top = STACK[STACK.length - 1];
+      if (top && (/^bots\.(home|talk|activities|you)$/.test(top.screenId) || (DESK && /^desk_/.test(top.screenId)))) void paint(true);
+    });
+  } catch { /* an older main process */ }
   // A note was organised: the Notes pages redraw to show it (in the Bots app, Notes' pages and Home's Notes tile).
   try {
     window.tailzuApp.onNotes(() => {

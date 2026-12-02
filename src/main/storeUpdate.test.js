@@ -9,7 +9,7 @@ const flush = () => new Promise((r) => setImmediate(r));
 function rig(o = {}) {
   let t = 1_000_000_000, version = o.version || "0.4.1347";
   const timers = [];
-  const runs = [], logs = [], restarts = [], told = [];
+  const runs = [], logs = [], restarts = [], told = [], readies = [];
   let state = o.state || {};
   const r = {
     store: o.store || { updates: 0, canSilent: true, download: "Completed", install: "Completed" },
@@ -22,7 +22,9 @@ function rig(o = {}) {
       runs.push([action, opts]);
       if (r.store.fail) return { ok: false, action, error: r.store.fail, hresult: "0x80073D54" };
       const base = { ok: true, action, updates: r.store.updates, canSilent: r.store.canSilent, version: version + ".0" };
+      if (r.store.updates && r.store.next) base.next = r.store.next;
       if (!r.store.updates) return base;
+      if (action === "request") return Object.assign(base, { state: r.store.request || "Completed" });
       if (!r.store.canSilent) return Object.assign(base, { state: "NotAllowed" });
       return Object.assign(base, { state: action === "install" ? r.store.install : r.store.download });
     },
@@ -33,6 +35,7 @@ function rig(o = {}) {
     saveState: (s) => { state = JSON.parse(JSON.stringify(s)); },
     restart: (x) => restarts.push(x),
     notAllowed: (v) => told.push(v),
+    onReady: (v) => readies.push(v),
     log: (l) => logs.push(l),
     now: () => t,
     later: (f, ms) => { const h = { at: t + ms, f, done: false }; timers.push(h); return h; },
@@ -54,7 +57,7 @@ function rig(o = {}) {
     }
     t = end;
   };
-  Object.assign(r, { runs, logs, restarts, told, state: () => state, setVersion: (v) => { version = v; } });
+  Object.assign(r, { runs, logs, restarts, told, readies, state: () => state, setVersion: (v) => { version = v; } });
   return r;
 }
 
@@ -176,4 +179,69 @@ test("the script carries only numbers and fixed words; its answer is read from t
   assert.deepStrictEqual(readAnswer('WARNING: something\r\n{"ok":true,"updates":1}\r\n'), { ok: true, updates: 1 });
   assert.strictEqual(readAnswer("not json"), null);
   assert.match(helperTemplate(), /Start-Process 'shell:AppsFolder\\__FAMILY__!__APP__'/);
+  assert.match(scriptFor("request", { hwnd: 1234 }), /^\$Action = 'request'$/m);
+  assert.match(scriptFor("request", {}), /RequestDownloadAndInstallStorePackageUpdatesAsync/);
+});
+
+test("the Store will not put it in by itself: the card offers the version the Store has, and the window is told", async () => {
+  const r = rig();
+  r.store.updates = 1; r.store.canSilent = false; r.store.next = "0.4.1349";
+  r.s.offer({ latest: "0.4.1350" });
+  await r.advance(2000);
+  // What the Store really has, not the site's latest: the Store certifies each build later.
+  assert.strictEqual(r.s.ready(), "0.4.1349");
+  assert.deepStrictEqual(r.readies, ["0.4.1349"]);
+  // Across a restart too.
+  assert.strictEqual(r.make().ready(), "0.4.1349");
+  // The Store then has nothing (put in from the Store app itself): the card goes.
+  r.store.updates = 0;
+  r.s.offer({ latest: "0.4.1350" });
+  await r.advance(7 * HOUR);
+  assert.strictEqual(r.s.ready(), "");
+  assert.deepStrictEqual(r.readies, ["0.4.1349", ""]);
+});
+
+test("without the Store's own number the card names the server's latest; a build already there offers nothing", async () => {
+  const r = rig();
+  r.store.updates = 1; r.store.canSilent = false;
+  r.s.offer({ latest: "0.4.1350" });
+  await r.advance(2000);
+  assert.strictEqual(r.s.ready(), "0.4.1350");
+  r.setVersion("0.4.1350");
+  assert.strictEqual(r.make().ready(), "", "this build is the card's version: no card");
+});
+
+test("the card's button: the Store's window puts it in and the app comes back, opening its window", async () => {
+  const r = rig();
+  r.store.updates = 1; r.store.canSilent = false; r.store.next = "0.4.1350";
+  r.s.offer({ latest: "0.4.1350" });
+  await r.advance(2000);
+  const res = await r.s.request();
+  assert.deepStrictEqual(res, { ok: true });
+  assert.deepStrictEqual(r.runs.filter((x) => x[0] === "request")[0][1], { relaunch: true });
+  assert.deepStrictEqual(r.restarts, [{ relaunch: true }]);
+  assert.strictEqual(r.s.ready(), "");
+  r.setVersion("0.4.1350");
+  assert.deepStrictEqual(r.make().afterLaunch(), { updated: "0.4.1350", from: "0.4.1347", relaunched: true, fromCard: true });
+});
+
+test("the card's button: no in the Store's window, nothing waiting, or a failure all leave the app as it was", async () => {
+  const r = rig();
+  r.store.updates = 1; r.store.canSilent = false; r.store.next = "0.4.1350";
+  r.s.offer({ latest: "0.4.1350" });
+  await r.advance(2000);
+  r.store.request = "Canceled";
+  assert.deepStrictEqual(await r.s.request(), { ok: false, reason: "canceled" });
+  assert.strictEqual(r.s.ready(), "0.4.1350", "still offered");
+  r.store.request = "OtherError";
+  assert.deepStrictEqual(await r.s.request(), { ok: false, reason: "failed" });
+  r.store.fail = "no window of ours to show the Store over";
+  assert.deepStrictEqual(await r.s.request(), { ok: false, reason: "failed" });
+  delete r.store.fail;
+  r.store.updates = 0;
+  assert.deepStrictEqual(await r.s.request(), { ok: false, reason: "none" });
+  assert.strictEqual(r.s.ready(), "");
+  assert.deepStrictEqual(r.restarts, []);
+  assert.strictEqual(r.make().afterLaunch(), null, "nothing was put in");
+  assert.deepStrictEqual(await rig({ isStore: false }).s.request(), { ok: false, reason: "unsupported" });
 });
