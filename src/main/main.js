@@ -3456,8 +3456,28 @@ function forgetPictures(app) {
 // Documents, plus Pictures, Videos and Music, where the system keeps them). There is no setting for them: nothing is asked before Ask may
 // work there, it is said in the privacy policy (x0bot.com/privacy section 10).
 // The kinds of change they said yes to once are kept here, on this computer.
+/**
+ * OPENED, AND IN FRONT. A page opened in the browser or a document opened in its app came up behind the app they were
+ * in, or only flashed in the taskbar, on Windows: the system lets only the program with the user's last input put a
+ * window in front, and that was not us. So on Windows the app windows are noted first, and after the opening the
+ * helper brings the new one (or the one answering to `hint`: "browser", a file's name) forward (uia-agent.ps1
+ * TzBringForward). Elsewhere, and if the helper cannot, it is only opened, as before.
+ */
+async function openInFront(open, hint) {
+  const d = process.platform === "win32" ? driver : null;
+  let before = null;
+  if (d && typeof d.windows === "function" && typeof d.front === "function" && bool("desktop.agent.bringToFront", true)) {
+    try { const w = await d.windows(); before = w && w.ok && Array.isArray(w.windows) ? w.windows : null; } catch { before = null; }
+  }
+  const r = await open();
+  if (before) void Promise.resolve(d.front(before, hint, num("desktop.agent.frontWaitMs", 4000))).catch(() => {});
+  return r;
+}
+
 const localFiles = createLocalFiles({
   shell, userData: app.getPath("userData"), home: app.getPath("home"),
+  // A file opened from here comes to the front in its app (openInFront), by its name in the window's title.
+  inFront: (open, name) => openInFront(open, name),
   // This program and where it lives are never touched, wherever it was put (a Downloads folder, say).
   protect: [process.execPath, path.dirname(process.execPath), typeof app.getAppPath === "function" ? app.getAppPath() : ""],
   // The usual folders, always (null): no list of the person's own is kept any more.
@@ -3627,7 +3647,9 @@ function setupAsk() {
     // The server's hand-off: ask.js has already checked that this is a link
     // run/openLink.js safeOpenUrl allows (an email, a message, a search or a route)
     // and nothing else.
-    openExternal: (url) => shell.openExternal(url).then(() => true, () => false),
+    // In the browser, and the browser in front (openInFront): a page that opened behind the app they were in was a
+    // page they never saw.
+    openExternal: (url) => openInFront(() => shell.openExternal(url).then(() => true, () => false), "browser"),
     // A question's picture is cropped here, from the window the driver
     // captured at Alt twice, before anything of it leaves (ask.js crop).
     nativeImage,
