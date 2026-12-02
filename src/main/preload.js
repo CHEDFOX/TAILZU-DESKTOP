@@ -143,6 +143,8 @@ contextBridge.exposeInMainWorld("tailzuApp", {
   // main process checks the address and the checksum; progress comes back.
   installUpdate: (u) => ipcRenderer.invoke("app:installUpdate", u),
   onUpdateProgress: (cb) => ipcRenderer.on("app:updateProgress", (_e, p) => cb(p)),
+  // A Store copy: the version the Store has waiting for the update card, "" when none (main.js storeUpdate onReady).
+  onStoreUpdate: (cb) => ipcRenderer.on("app:storeUpdate", (_e, v) => cb(typeof v === "string" ? v : "")),
 });
 
 // The guide's window (guide.html): what to show, and what the person did

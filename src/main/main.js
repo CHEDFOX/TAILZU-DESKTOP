@@ -38,6 +38,7 @@ const updater = require("./updater.js");
 // The new build fetched in the background and put in at a quiet moment (silentUpdate.js).
 const { createSilentUpdate } = require("./silentUpdate.js");
 const { compareVersions } = require("./updateRules.js");
+const { createStoreUpdate, scriptFor: storeUpdateScript, readAnswer: readStoreAnswer } = require("./storeUpdate.js");
 const frontApp = require("../context/frontApp.js");
 const screenRead = require("../context/screenRead.js");
 const driver = require("../agent/driver/driver.js");
@@ -402,6 +403,18 @@ function checkForUpdate() {
   let quiet = false;
   try { quiet = silentUpdate().offer(u); } catch { quiet = false; }
   if (quiet) return;
+  // THE STORE'S COPY puts its own updates in (storeUpdate.js). Never the site's installer: over a Store install it
+  // would leave two copies. Only a build the server requires is said, and it opens the Store's own Library.
+  if (process.windowsStore) {
+    let taken = false;
+    try { taken = storeUpdate().offer(u); } catch { taken = false; }
+    if (min && compareVersions(current, min) < 0 && requiredAnnounced !== min) {
+      requiredAnnounced = min;
+      notify(txt("desktop.notify.storeUpdateRequired", "This version of X0 Bot ({current}) is no longer supported. Click to update it in the Microsoft Store.", vars),
+        () => { shell.openExternal(STORE_UPDATES_LINK).catch(() => {}); });
+    }
+    if (taken || !min) return;
+  }
   if (min && compareVersions(current, min) < 0) {
     if (requiredAnnounced === min) return;
     requiredAnnounced = min;
@@ -473,6 +486,90 @@ function silentUpdate() {
   }));
 }
 
+// ---- The Microsoft Store copy's own updates (storeUpdate.js) ---------------------------------------------------
+// The Store's Library (Downloads and updates), for a notice that sends the person there.
+const STORE_UPDATES_LINK = "ms-windows-store://downloadsandupdates";
+/** X0 Bot's own page in the Store app, at its Update button: where the card sends someone the Store cannot be asked for. */
+function storeProductLink() {
+  const v = str("desktop.storeUpdate.productUrl", "ms-windows-store://pdp/?ProductId=9N3GX0XHQ7MX");
+  return /^ms-windows-store:\/\/[\w/?=&.-]+$/i.test(v) ? v : "ms-windows-store://pdp/?ProductId=9N3GX0XHQ7MX";
+}
+const storeLogPath = path.join(app.getPath("userData"), "store-update.log");
+/** One line to store-update.log, the last 300 kept: what a Store copy that does not update says about why. */
+function storeLog(line) {
+  const row = new Date().toISOString() + " " + String(line).replace(/[\r\n]+/g, " ").slice(0, 600);
+  console.warn("[store-update] " + line);
+  try {
+    let old = [];
+    try { old = fs.readFileSync(storeLogPath, "utf8").split("\n").filter(Boolean); } catch { old = []; }
+    fs.writeFileSync(storeLogPath, old.slice(-299).concat(row).join("\n") + "\n");
+  } catch { /* the log is no reason to stop */ }
+}
+/** A window of ours, as the number Windows knows it by: the owner the Store asks for (IInitializeWithWindow). */
+function ownWindowHandle() {
+  for (const w of [pillWin, appWin, overlayWin]) {
+    try {
+      if (!w || w.isDestroyed()) continue;
+      const b = w.getNativeWindowHandle();
+      return b.length >= 8 ? b.readBigUInt64LE(0).toString() : String(b.readUInt32LE(0));
+    } catch { /* the next one */ }
+  }
+  return "0";
+}
+/** One step of the Store's update in Windows PowerShell, which runs inside the package: its one JSON line, or null. */
+function runStoreStep(action, o = {}) {
+  const timeoutMs = action === "check" ? 120_000 : 30 * 60_000;
+  const script = storeUpdateScript(action, {
+    hwnd: ownWindowHandle(), appPid: process.pid, appId: "Tailzu", exeName: path.basename(process.execPath, ".exe"),
+    relaunch: !!o.relaunch, timeoutMs: timeoutMs - 30_000,
+  });
+  return new Promise((resolve) => {
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+      "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+    { timeout: timeoutMs, windowsHide: true, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
+      const answer = readStoreAnswer(stdout);
+      if (!answer) storeLog(`${action}: no answer${err ? ` (${(err && err.message) || err})` : ""}${stderr ? `: ${String(stderr).slice(0, 300)}` : ""}`);
+      else if (answer.window) storeLog(`${action}: the owner window was not set: ${answer.window}`);
+      resolve(answer);
+    });
+  });
+}
+let storeUpdater = null;
+function storeUpdate() {
+  return storeUpdater || (storeUpdater = createStoreUpdate({
+    isStore: () => !!process.windowsStore,
+    version: () => app.getVersion(),
+    run: runStoreStep,
+    settings: () => ({
+      enabled: bool("desktop.storeUpdate.enabled", true),
+      retryMinutes: num("desktop.storeUpdate.retryMinutes", 45),
+      periodicHours: num("desktop.storeUpdate.periodicHours", 6),
+      maxChecksPerDay: num("desktop.storeUpdate.maxChecksPerDay", 8),
+      // The site's build's quiet moment, the same knob: an update never lands on top of anything of ours.
+      idleMinutes: num("desktop.update.idleMinutes", 0),
+      pollMs: num("desktop.update.pollMs", 60000),
+    }),
+    idleSeconds: () => powerMonitor.getSystemIdleTime(),
+    busy: updateBusy,
+    loadState: () => localState.storeUpdate,
+    saveState: (st) => { localState.storeUpdate = st; saveLocalState(); },
+    restart: ({ relaunch }) => {
+      if (relaunch) { relaunchAsked = true; app.relaunch(); }
+      quitting = true;
+      app.quit();
+    },
+    // "Update apps automatically" off in the Store, or a metered network: said once per version, and the click opens
+    // the window, where the update card is (its button asks the Store: app:installUpdate).
+    notAllowed: (version) => notify(txt("desktop.notify.storeUpdateReady", "X0 Bot {latest} is ready. Click to update.", { latest: version || "" }),
+      () => openAppWindow()),
+    // The card comes and goes with it: the window, when it is open, draws its page again with the version in.
+    onReady: (version) => {
+      try { if (appWin && !appWin.isDestroyed()) appWin.webContents.send("app:storeUpdate", version || ""); } catch { /* window gone */ }
+    },
+    log: storeLog,
+  }));
+}
+
 /** What of ours is running ("" when nothing): an update never lands on top of it. */
 async function updateBusy() {
   if (recording || holdActive || tapActive) return "dictation";
@@ -524,12 +621,30 @@ app.on("before-quit", (e) => {
   const cap = new Promise((res) => setTimeout(res, num("desktop.update.quitWaitMs", 90000)));
   quitInstall = Promise.race([job, cap]).catch(() => {}).finally(() => { quitInstall = "done"; app.quit(); });
 });
+// And the Store's copy, the same way: a staged update goes in at a quit (installing closes the app anyway).
+app.on("before-quit", (e) => {
+  if (!process.windowsStore || !storeUpdater || quitInstall || systemEnding || relaunchAsked) return;
+  let job = null;
+  try { job = storeUpdater.atQuit(); } catch { job = null; }
+  if (!job) return;
+  e.preventDefault();
+  try { if (tray) { tray.destroy(); tray = null; } } catch { /* going anyway */ }
+  for (const w of [appWin, pillWin, overlayWin, notesWin, runnerWin]) { try { if (w && !w.isDestroyed()) w.hide(); } catch { /* going */ } }
+  const cap = new Promise((res) => setTimeout(res, num("desktop.update.quitWaitMs", 90000)));
+  quitInstall = Promise.race([job, cap]).catch(() => {}).finally(() => { quitInstall = "done"; app.quit(); });
+});
 app.on("session-end", () => { systemEnding = true; });   // Windows: logging off or shutting down
 
 /** Once at launch: the build we just put in, said quietly. Whether the window stays hidden. */
 function afterUpdateLaunch() {
   let r = null;
   try { r = silentUpdate().afterLaunch(); } catch { r = null; }
+  // The Store's copy, back on the version it just put in (storeUpdate.js): the same quiet notice, the window as it was.
+  if ((!r || !r.updated) && process.windowsStore) {
+    try { r = storeUpdate().afterLaunch(); } catch { r = null; }
+    // Put in from the card: the window it was asked from comes back with it.
+    if (r && r.updated) r.reopenWindow = !!r.fromCard;
+  }
   if (!r || !r.updated) return { hidden: false };
   if (bool("desktop.update.notice", true)) {
     try { notify(txt("desktop.notify.updated", "Updated to {version}.", { version: r.updated }), null, { silent: true }); } catch { /* best effort */ }
@@ -2393,6 +2508,10 @@ ipcMain.handle("app:env", (e) => {
     selfUpdate: updater.canSelfUpdate(),
     // Installed from the Microsoft Store, which keeps it up to date itself.
     store: !!process.windowsStore,
+    // A Store copy's update the Store will not put in by itself: the version waiting ("" when none). The window tells
+    // the server, which draws the update card; its button asks the Store (app:installUpdate). Present at all only from a
+    // main process that can ask.
+    ...(process.windowsStore ? { storeUpdate: (() => { try { return storeUpdate().ready(); } catch { return ""; } })() } : {}),
     // The cached knobs, so the first paint is already the server's.
     knobs: knobsPayload(),
     // A screen the main process asked for before the page could hear it.
@@ -2535,6 +2654,17 @@ ipcMain.handle("app:installUpdate", async (e, u) => {
   if (!fromApp(e)) return { ok: false, reason: "refused" };
   const version = String((u && u.version) || "");
   if (compareVersions(app.getVersion(), version) >= 0) return { ok: false, reason: "current" };
+  // THE STORE'S COPY: never a file of ours over it. The Store is asked, in its own window over ours, and the app comes
+  // back on the new version. A "no" there is the person's; anything else opens the Store on X0 Bot's page, at its
+  // Update button, so the click always ends somewhere it can be done.
+  if (process.windowsStore) {
+    let r;
+    try { r = await storeUpdate().request(); } catch (err) { r = { ok: false, reason: "failed" }; storeLog(`asked from the card: ${(err && err.message) || err}`); }
+    if (r.ok || r.reason === "canceled") return r;
+    shell.openExternal(storeProductLink()).catch(() => {});
+    storeLog(`the Store's page opened instead (${r.reason})`);
+    return { ok: false, reason: "opened" };
+  }
   // Already fetched and checked in the background: put in now, no second download.
   if (silentUpdater && silentUpdater.staged() === version) {
     const r = await silentUpdater.installNow();

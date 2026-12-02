@@ -232,6 +232,8 @@ jobs:
         run: node scripts/nativeCheck.js win
       - name: Check the Ask UIA helper
         run: node scripts/nativeCheck.js winagent
+      - name: Check the Store copy's self-update script
+        run: node scripts/nativeCheck.js winstore
       - name: Build installer
         run: |
           npm ci

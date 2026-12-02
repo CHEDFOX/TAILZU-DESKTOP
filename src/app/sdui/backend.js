@@ -27,12 +27,17 @@ function capabilities() {
       // well as in its bootstrap, because this window's bootstrap is the one relayed to it (received, below).
       ENV && ENV.notices ? [NOTICES] : [], ENV && ENV.addThis ? [ADD_THIS] : [],
       ENV && ENV.systemAudioSettings ? [SYSTEM_AUDIO] : [], ENV && ENV.store ? ["DeskStore"] : [],
+      // A Store copy whose main process can ask the Store from the update card (it says which version is waiting).
+      ENV && ENV.store && typeof ENV.storeUpdate === "string" ? ["DeskStoreUpdate"] : [],
       ENV && ENV.askSetup ? [ASK_SETUP_CARD] : [], [CONNECTORS_CAN], micAskOn() ? [MIC_ASK] : [], camAskOn() ? [CAM_ASK] : [], axAskOn() ? [AX_STATE] : [], seeAskOn() ? [SEE_STATE] : [],
       // A live page (liveView.js, where this window can make a webview) and the outbox (outbox.js), loaded after this file.
       typeof liveViewOn === "function" && liveViewOn() ? ["LiveView"] : [], typeof outboxRun === "function" ? ["Outbox"] : [],
       // The bot on the screen listens, and the one key talks to him with X0 in front: only with a main process that records for him.
       VOICE_ON() ? ["VoiceLive", "DeskTalkTo"] : []),
     actions: ACTIONS.concat(typeof outboxRun === "function" ? ["outbox"] : []),
+    // The version the Store has waiting for this Store copy, when the Store will not put it in by itself: the server
+    // draws the update card for it (its button asks the Store). Absent when none is.
+    ...(ENV && ENV.store && ENV.storeUpdate ? { storeUpdate: String(ENV.storeUpdate) } : {}),
     // The bots' catalog as this window really has it (sdui/bots.js): its version and format, whether it compiled,
     // and any scene that went wrong or was slowed. No person data.
     ...(typeof btLooksReport === "function" ? { looks: btLooksReport() } : {}),

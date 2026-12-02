@@ -9,6 +9,9 @@
 //                                         a CI Mac lacks); the OCR and Ask
 //                                         helpers build and answer, the caret
 //                                         question too
+//   node scripts/nativeCheck.js winstore  the Store copy's self-update script (and the update
+//                                         card's Store request) parses, loads
+//                                         the Store's WinRT types and answers in JSON
 //   node scripts/nativeCheck.js winagent  Ask's Windows UIA helper answers a ping
 //                                         (its look, OCR, pool and caret all
 //                                         ready), a snapshot, a look at the
@@ -151,6 +154,34 @@ if (which === "mac") {
   const img = path.join(__dirname, "..", "native", "ocr-test.png");
   ps.stdin.write("q\nf500\ns1000\no" + img + "\n");
   ps.stdin.end();
+} else if (which === "winstore") {
+  // The Microsoft Store copy's self-update (src/main/storeUpdate.js), as far as a CI runner can take it: the runner's
+  // node is no packaged app, so the Store itself cannot be asked. What is checked is everything before that: the
+  // script and the relaunch helper it builds parse, the Store's WinRT types load, the bridge to their async calls is
+  // found, and the answer comes back as one JSON line saying why it stopped (no package identity, here).
+  const su = require("../src/main/storeUpdate.js");
+  const ps = (text) => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    "-EncodedCommand", Buffer.from(text, "utf16le").toString("base64")], { encoding: "utf8", timeout: 120000 });
+  const parseErrors = (code) => {
+    const b64 = Buffer.from(code, "utf8").toString("base64");
+    const out = ps(`$t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')); $e = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($t, [ref]$null, [ref]$e); $e.Count; foreach ($x in $e) { $x.ToString() }`);
+    return out.trim();
+  };
+  const script = su.scriptFor("check", { hwnd: 0, timeoutMs: 30000 });
+  const helper = su.helperTemplate().replace(/__PID__/g, "1234").replace(/__FAMILY__/g, "X0Bot_abc").replace(/__VERSION__/g, "0.4.1.0").replace(/__EXE__/g, "X0 Bot").replace(/__APP__/g, "Tailzu");
+  if (!helper) { console.error("the relaunch helper was not found in the script"); process.exit(1); }
+  for (const [name, code] of [["store-update script", su.scriptFor("install", { hwnd: 1, appPid: 1, relaunch: true })],
+    ["update card's Store request", su.scriptFor("request", { hwnd: 1, appPid: 1, relaunch: true })], ["relaunch helper", helper]]) {
+    const r = parseErrors(code);
+    if (r.split(/\r?\n/)[0] !== "0") { console.error(`the ${name} does not parse:\n${r}`); process.exit(1); }
+    console.log(`the ${name} parses`);
+  }
+  const answer = su.readAnswer(ps(script));
+  console.log("the check answered:", JSON.stringify(answer));
+  if (!answer || answer.action !== "check") { console.error("no JSON answer from the store-update script"); process.exit(1); }
+  if (answer.bridge !== true) { console.error("the bridge to WinRT's async calls was not found"); process.exit(1); }
+  if (answer.ok !== false || !answer.error) { console.error("outside a package the check should fail with a reason"); process.exit(1); }
+  console.log("the store-update script runs, loads the Store's types and says why it stopped");
 } else if (which === "winagent") {
   // Ask's Windows accessibility/action helper (native/uia-agent.ps1,
   // uiaDriver.js), run for real on the Windows runner: it must answer a ping,
