@@ -113,7 +113,7 @@ function roamPick(rc) {
   }
   for (let i = 0; i < 6; i++) {
     let sp;
-    if (sides.length && Math.random() < clamp(K.num("desktop.guide.roamSides", .3))) sp = { side: sides[Math.floor(Math.random() * sides.length)], f: .2 + Math.random() * .6 };
+    if (sides.length && Math.random() < clamp(K.num("desktop.guide.roamSides", 0.3))) sp = { side: sides[Math.floor(Math.random() * sides.length)], f: .2 + Math.random() * .6 };
     else sp = roamTop(Math.random());
     // Somewhere he can be seen to have moved to.
     if (sp.side !== was.side || Math.abs(sp.f - was.f) > .35) return sp;
