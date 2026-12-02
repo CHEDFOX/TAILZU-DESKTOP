@@ -119,6 +119,15 @@ async function main() {
   pill.showInactive();
   try { pill.setAlwaysOnTop(true, "screen-saver", 1); } catch { /* default level */ }
 
+  // Every switch of a window between letting clicks through and taking them, to say why a click went astray.
+  const switches = [];
+  const origIgnore = BrowserWindow.prototype.setIgnoreMouseEvents;
+  BrowserWindow.prototype.setIgnoreMouseEvents = function (ignore, o) {
+    let kind = "other";
+    try { kind = this === pill ? "pill" : /guide\.html/.test(this.webContents.getURL()) ? "card" : "other"; } catch { /* gone */ }
+    if (kind === "card") switches.push(`${Date.now() % 100000} ${ignore ? "through" : "TAKES"}${o && o.forward ? "+fwd" : ""}`);
+    return origIgnore.call(this, ignore, o);
+  };
   let deps = null;
   const cancels = [];
   let active = false;
@@ -173,7 +182,13 @@ async function main() {
     at = p;
   };
   const jump = async (p) => { await moveTo(p); at = p; };
-  const click = async (holdMs = 60) => { await hand.say("down"); await sleep(holdMs); await hand.say("up"); };
+  // At each press: whether ask.js said the card takes clicks, the window's last switches, and whether it is visible.
+  let pressNote = "";
+  const click = async (holdMs = 60) => {
+    const w = guideWin();
+    pressNote = `card takes clicks: ${ask.takingClicks() ? "yes" : "no"}; visible ${w ? w.isVisible() : "-"}; last switches: ${switches.slice(-4).join(", ") || "none"}`;
+    await hand.say("down"); await sleep(holdMs); await hand.say("up");
+  };
 
   /** Where an element of the card is on the screen (DIP), once the card has stopped growing. */
   async function spot(id) {
@@ -214,7 +229,7 @@ async function main() {
   }
 
   const results = [];
-  const check = (name, ok, detail) => { results.push(ok); say(`${ok ? "ok  " : "FAIL"}  ${name}${detail ? ` (${detail})` : ""}`); };
+  const check = (name, ok, detail) => { results.push(ok); say(`${ok ? "ok  " : "FAIL"}  ${name}${detail ? ` (${detail})` : ""}`); if (!ok && pressNote) say(`        at the press: ${pressNote}`); };
 
   // 0. The hand itself: with no card up, a click lands on the app behind. If it does not, nothing below means anything.
   {
