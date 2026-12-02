@@ -258,6 +258,8 @@ function poseFor() {
   // Blip peeks up once the card has bloomed, not before: the card is what
   // it stands on.
   if (!S.shown || !LIFE.landed) return "hidden";
+  // Ducked behind the card on his way to somewhere else to peek from (frame.js ROAM).
+  if (typeof roamHidden === "function" && roamHidden()) return "hidden";
   switch (S.state) {
     case "listening": return "listening";
     case "thinking": return "thinking";

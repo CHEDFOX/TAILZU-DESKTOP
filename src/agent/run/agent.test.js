@@ -15,6 +15,9 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
+// A request without its run id: the id is random hex, and can hold any number by chance, so a test that checks no
+// coordinate went looks at everything else.
+const noId = ({ runId: _id, ...rest }) => rest;
 const { createAgent, safeOpenUrl, isTaskRoute, makePost } = require("./agent.js");
 const { approvalOf } = require("./approval.js");
 const { classifyRisk, maxRisk } = require("./risk.js");
@@ -317,7 +320,7 @@ test("the request carries roles, labels and regions — never a frame", async ()
   ]);
   assert.deepStrictEqual(req.screen.field, { kind: "message", label: "Message #design" });
   assert.ok(!JSON.stringify(req).includes("frame"), "no frame anywhere in the request");
-  assert.ok(!JSON.stringify(req).includes("700"), "no coordinate anywhere in the request");
+  assert.ok(!JSON.stringify(noId(req)).includes("700"), "no coordinate anywhere in the request");
 });
 
 test("an action in a show run is refused and the run ends as done", async () => {
@@ -2142,7 +2145,7 @@ test("picture: a question about a drawing sends ONE crop of the image under the 
   assert.deepStrictEqual(image, { mime: "image/jpeg", data: CROPPED.data });
   assert.strictEqual(req.utterance, "explain this equation");
   assert.deepStrictEqual(req.picture, { region: "element" });
-  assert.ok(!JSON.stringify(req).includes("250"), "where the picture is stays here");
+  assert.ok(!JSON.stringify(noId(req)).includes("250"), "where the picture is stays here");
 
   assert.deepStrictEqual(r.guide.of("point")[0], ["point", [250, 150, 400, 300], "Looking", { tentative: true }]);
   assert.deepStrictEqual(r.guide.of("badge"), [["badge", "1 picture sent"]]);
@@ -2831,10 +2834,8 @@ test("picture: the answer's marks in the picture land on the region it was cropp
     { kind: "path", points: [[322, 396], [322, 276], [538, 396]], closed: true },
     { kind: "underline", frame: [300, 200, 200, 20] },
   ]);
-  // Where the picture is never went: not in the request, not on the side. (The run's id is random hex, and can hold
-  // "250" by chance; it is no place.)
-  const { runId: _id, ...sent } = r.post.reqs()[0];
-  assert.ok(!JSON.stringify(sent).includes("250"));
+  // Where the picture is never went: not in the request, not on the side.
+  assert.ok(!JSON.stringify(noId(r.post.reqs()[0])).includes("250"));
   assert.strictEqual(r.post.reqs()[0].pictureFrame, undefined);
 });
 

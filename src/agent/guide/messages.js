@@ -25,6 +25,8 @@ function show(m) {
   const more = m.thread === true && !first;
   if (!more) {
     S.slid = false; clearTurns();
+    // A new card: Blip picks where he first peeks from (frame.js roamStep).
+    S.cardSeq = (S.cardSeq || 0) + 1;
     // A conversation says so itself, right after (mute): until then this is
     // a question's card, with no microphone button and no chat.
     delete card.dataset.convo; $("mute").hidden = true; S.muteKey = "";
