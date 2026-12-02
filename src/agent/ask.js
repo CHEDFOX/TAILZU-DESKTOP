@@ -303,6 +303,18 @@ function createAsk(ctx) {
     // pill takes none (main.js pill:hover asks takingClicks).
     if (typeof ctx.cardTakesClicks === "function") { try { ctx.cardTakesClicks(take); } catch { /* the pill keeps its own */ } }
   }
+  /**
+   * NOTHING ON IT ANY MORE: the window is hidden, except on Windows, where it stays shown with nothing drawn and every
+   * click let through. A click-through window that Windows had hidden and shown again took no clicks at all after it:
+   * the card asked for its clicks (setIgnoreMouseEvents(false)) and was visible, and every press on Do it, Not now or
+   * the X went nowhere, on every card but the first (scripts/guideClicks.js, on CI's Windows desktop). Drawn empty it
+   * costs nothing, and the 30 ms pointer check stops with the card (feedCursor).
+   */
+  function putWindowAway() {
+    if (!win || win.isDestroyed()) return;
+    if (platform === "win32" && !bool("desktop.guide.hideWindowOnWindows", false)) return;
+    win.hide();
+  }
   /** The window going: nothing of it takes clicks, and the pill has its own back. */
   function letClicksGo() {
     pageInside = false; boxInside = false; box = null;
@@ -317,7 +329,8 @@ function createAsk(ctx) {
     if (cursorTimer) return;
     cursorTimer = setInterval(() => {
       try {
-        if (!win || win.isDestroyed() || !win.isVisible()) { clearInterval(cursorTimer); cursorTimer = null; cursorLast = ""; return; }
+        // Hidden, gone, or (kept shown on Windows) with nothing on it: no card, no peek, nothing that takes a click.
+        if (!win || win.isDestroyed() || !win.isVisible() || (!shown && !peeking && !box)) { clearInterval(cursorTimer); cursorTimer = null; cursorLast = ""; return; }
         const p = screen.getCursorScreenPoint();
         const b = win.getBounds();
         boxTest(p.x - b.x, p.y - b.y);
@@ -779,7 +792,7 @@ function createAsk(ctx) {
       // the dictation has it, so nothing of it changes, and the question no
       // longer holds a phase it would otherwise keep until the next one.
       if (peeking) { letPill(); return; }
-      if (win && !win.isDestroyed()) { letClicksGo(); win.hide(); }
+      if (win && !win.isDestroyed()) { letClicksGo(); putWindowAway(); }
       letPill();
     }, Math.max(0, num("desktop.guide.foldMs", 620)) + 80));
   }
@@ -1751,7 +1764,7 @@ function createAsk(ctx) {
       peekGone = null;
       blipHome();
       if (peeking || goneTimer || questionUp()) return;
-      if (win && !win.isDestroyed()) { letClicksGo(); win.hide(); }
+      if (win && !win.isDestroyed()) { letClicksGo(); putWindowAway(); }
     }, PEEK_GONE_MS + (blipOut ? PEEK_HOME_MS : 0)));
   }
 
