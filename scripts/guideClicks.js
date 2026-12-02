@@ -25,7 +25,7 @@ knobs.setKnobs({ labels: {}, flags: { "desktop.agent.voiceConfirm": false, "desk
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Each line to the console and to guide-clicks.log (Electron's console is not always the CI step's on Windows).
-const LOG = path.join(__dirname, "..", "guide-clicks.log");
+const LOG = process.env.GUIDE_CLICKS_LOG || path.join(require("os").tmpdir(), "guide-clicks.log");
 require("fs").writeFileSync(LOG, "");
 const say = (line) => { console.log(line); try { require("fs").appendFileSync(LOG, line + "\n"); } catch { /* the console has it */ } };
 

@@ -245,10 +245,12 @@ jobs:
       - name: Click Ask's card for real
         continue-on-error: true
         timeout-minutes: 6
+        env:
+          GUIDE_CLICKS_LOG: ${{ runner.temp }}\guide-clicks.log
         run: |
           npx electron scripts/guideClicks.js
           $code = $LASTEXITCODE
-          Get-Content guide-clicks.log
+          Get-Content $env:GUIDE_CLICKS_LOG
           exit $code
       - uses: actions/upload-artifact@v4
         with:

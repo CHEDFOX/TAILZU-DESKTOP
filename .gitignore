@@ -20,4 +20,3 @@ build/tzocr-*
 # Ask's accessibility helper, built by `npm run tzax` (CI builds it).
 build/tzax
 build/tzax-*
-guide-clicks.log
