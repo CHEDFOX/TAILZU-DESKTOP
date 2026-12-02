@@ -2831,8 +2831,10 @@ test("picture: the answer's marks in the picture land on the region it was cropp
     { kind: "path", points: [[322, 396], [322, 276], [538, 396]], closed: true },
     { kind: "underline", frame: [300, 200, 200, 20] },
   ]);
-  // Where the picture is never went: not in the request, not on the side.
-  assert.ok(!JSON.stringify(r.post.reqs()[0]).includes("250"));
+  // Where the picture is never went: not in the request, not on the side. (The run's id is random hex, and can hold
+  // "250" by chance; it is no place.)
+  const { runId: _id, ...sent } = r.post.reqs()[0];
+  assert.ok(!JSON.stringify(sent).includes("250"));
   assert.strictEqual(r.post.reqs()[0].pictureFrame, undefined);
 });
 
