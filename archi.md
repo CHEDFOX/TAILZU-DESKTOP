@@ -82,6 +82,7 @@ src/
   dictation/            one-key dictation
     oneKey.js           the one key: choice and first default per OS, the Fn helper's protocol, the hold/tap/two-tap gesture
     tapDetector.js      double-tap on a modifier without false positives
+    askPair.js          Ask's pair beside the one key: Alt twice asks, the one key's own code never half of it
     router.js           where the words go (type, Ask, notes, a bot), from cheap local signals; words that point at the screen
     addThis.js          "add this": what is on the screen (the selection, else the page) to Plan Ease's one box with the words
     routing.js          doing it, session by session; the server's brain when on; undoing pastes ("Ask instead")

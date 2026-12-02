@@ -183,7 +183,9 @@ window rather than recording into a history no account owns.
 - **Select and say**: select text, start dictating, say what to do with it
   ("bullet points", "shorter", "in Hindi"). The selection is rewritten in place.
 - **Ask** (tap **Alt twice**, or the tray): say something about the app in
-  front.
+  front. Alt twice asks with the one key on as well (`src/dictation/askPair.js`,
+  `desktop.agent.pairWithOneKey`): the one key's own keycode is never half of
+  the pair, so with Right Alt as the one key it is Left Alt twice.
   - **Show**: "where's export?", "how do I turn on captions?". The guide rings
     the thing and Blip points at it.
   - **Explain**: "what does this error mean?". The guide answers on its card
