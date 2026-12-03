@@ -91,6 +91,9 @@
     // HIS OWN VOICE as he speaks (talk(v), 0..1): how far his mouth opens, up fast and down a little slower, and a small
     // dip of his head on the loud ones. -1 when nobody has said how loud (the old fixed flutter is used then).
     let talkTo = -1, talkK = 0;
+    // How his talking mouth is drawn (talkStyle()): "soft" (the default: small, a faint edge), "minimal" (his own small
+    // mouth, opening in time), or "bold" (cream lip, tongue and teeth).
+    let talkStyle = "soft";
     let springX = 0, springV = 0, springSign = 1;
     let nodNext = false, nodAt = -1e9;
     let last = 0;
@@ -285,28 +288,43 @@
       if (poseName === "done") { c.beginPath(); c.ellipse(mx, my - .004 * H, .034 * H, .022 * H, -.15, 0, Math.PI); c.fill(); }
       else if (mouthK > .5 && level > .1) { c.beginPath(); c.ellipse(mx - .01 * H, my - .004 * H, .034 * H, .042 * H * (.3 + .9 * clamp(level * 1.3)), 0, 0, TAU); c.fill(); }
       else if (speaking) {
-        // TALKING: a mouth you can read at his size, opening with his own voice (talk), shut to a short line between
-        // syllables; wide open, a hint of teeth along its top. Without a level, the steady flutter it always had.
-        // Drawn as his eye is, cream round ink, so it reads against his dark dots: a cream lip round a dark mouth, a clay
-        // tongue when it is open, teeth along the top when it is wide.
+        // TALKING, opening with his own voice (talk); without a level, the steady flutter it always had.
         const open = talkTo >= 0 ? clamp(talkK) : (Math.sin(t * TAU * 6.5) > -.2 ? .35 + .5 * Math.abs(Math.sin(t * TAU * 6.5)) : 0);
-        const cx2 = hx + .05 * H, cy2 = hy + .122 * H, mw = .042 * H, mh = Math.max(.01 * H, .05 * H * open);
-        const lip = Math.max(1.4, .014 * H);
-        if (open < .12) {
-          c.lineCap = "round";
-          c.strokeStyle = pale; c.lineWidth = lip * 2.2;
-          c.beginPath(); c.moveTo(cx2 - mw * .75, cy2); c.quadraticCurveTo(cx2, cy2 + .012 * H, cx2 + mw * .75, cy2); c.stroke();
-          c.strokeStyle = ink; c.lineWidth = lip;
-          c.beginPath(); c.moveTo(cx2 - mw * .75, cy2); c.quadraticCurveTo(cx2, cy2 + .012 * H, cx2 + mw * .75, cy2); c.stroke();
+        if (talkStyle === "minimal") {
+          // His own small mouth, in time with the voice; shut, his usual small smile.
+          if (open < .15) { c.beginPath(); c.arc(mx, my - .02 * H, .03 * H, Math.PI * .22, Math.PI * .72); c.stroke(); }
+          else { c.beginPath(); c.ellipse(mx, my, .017 * H, .021 * H * (.35 + .65 * open), 0, 0, TAU); c.fill(); }
+        } else if (talkStyle === "soft") {
+          // Small and quiet: a dark mouth with only a faint edge to keep it off his dots; shut, his usual smile.
+          if (open < .15) { c.beginPath(); c.arc(mx, my - .02 * H, .03 * H, Math.PI * .22, Math.PI * .72); c.stroke(); }
+          else {
+            const w = .026 * H * (.85 + .15 * open), mh = Math.max(.007 * H, .028 * H * open), x0 = mx + .002 * H, y0 = my + .004 * H;
+            const a0 = c.globalAlpha;
+            c.globalAlpha = a0 * .5; c.fillStyle = pale; c.beginPath(); c.ellipse(x0, y0, w + .006 * H, mh + .006 * H, 0, 0, TAU); c.fill();
+            c.globalAlpha = a0; c.fillStyle = "#2A1712"; c.beginPath(); c.ellipse(x0, y0, w, mh, 0, 0, TAU); c.fill();
+            c.fillStyle = ink;
+          }
         } else {
-          const w = mw * (.75 + .25 * open);
-          c.fillStyle = pale; c.beginPath(); c.ellipse(cx2, cy2, w + lip, mh + lip, 0, 0, TAU); c.fill();
-          c.fillStyle = "#2A1712"; c.beginPath(); c.ellipse(cx2, cy2, w, mh, 0, 0, TAU); c.fill();
-          c.save(); c.beginPath(); c.ellipse(cx2, cy2, w, mh, 0, 0, TAU); c.clip();
-          if (open > .35) { c.fillStyle = o.tongue || "#B8613F"; c.beginPath(); c.ellipse(cx2, cy2 + mh * .75, w * .62, mh * .55, 0, 0, TAU); c.fill(); }
-          if (open > .6) { c.fillStyle = pale; c.fillRect(cx2 - w, cy2 - mh, w * 2, Math.max(1, mh * .28)); }
-          c.restore();
-          c.fillStyle = ink;
+          // Drawn as his eye is, cream round ink, so it reads against his dark dots: a cream lip round a dark mouth, a clay
+          // tongue when it is open, teeth along the top when it is wide.
+          const cx2 = hx + .05 * H, cy2 = hy + .122 * H, mw = .042 * H, mh = Math.max(.01 * H, .05 * H * open);
+          const lip = Math.max(1.4, .014 * H);
+          if (open < .12) {
+            c.lineCap = "round";
+            c.strokeStyle = pale; c.lineWidth = lip * 2.2;
+            c.beginPath(); c.moveTo(cx2 - mw * .75, cy2); c.quadraticCurveTo(cx2, cy2 + .012 * H, cx2 + mw * .75, cy2); c.stroke();
+            c.strokeStyle = ink; c.lineWidth = lip;
+            c.beginPath(); c.moveTo(cx2 - mw * .75, cy2); c.quadraticCurveTo(cx2, cy2 + .012 * H, cx2 + mw * .75, cy2); c.stroke();
+          } else {
+            const w = mw * (.75 + .25 * open);
+            c.fillStyle = pale; c.beginPath(); c.ellipse(cx2, cy2, w + lip, mh + lip, 0, 0, TAU); c.fill();
+            c.fillStyle = "#2A1712"; c.beginPath(); c.ellipse(cx2, cy2, w, mh, 0, 0, TAU); c.fill();
+            c.save(); c.beginPath(); c.ellipse(cx2, cy2, w, mh, 0, 0, TAU); c.clip();
+            if (open > .35) { c.fillStyle = o.tongue || "#B8613F"; c.beginPath(); c.ellipse(cx2, cy2 + mh * .75, w * .62, mh * .55, 0, 0, TAU); c.fill(); }
+            if (open > .6) { c.fillStyle = pale; c.fillRect(cx2 - w, cy2 - mh, w * 2, Math.max(1, mh * .28)); }
+            c.restore();
+            c.fillStyle = ink;
+          }
         }
       }
       else if (f.brows < -.2) { c.beginPath(); c.arc(mx, my + .018 * H, .026 * H, Math.PI * 1.2, Math.PI * 1.8); c.stroke(); }
@@ -454,6 +472,8 @@
       speaking(on) { speaking = !!on; },
       live(on) { live = !!on; },
       /** The voice, 0..1, for the lit antenna's glow. */
+      /** How his talking mouth is drawn: "soft", "minimal" or "bold". */
+      talkStyle(v) { if (v === "soft" || v === "minimal" || v === "bold") talkStyle = v; },
       /** His own voice as he speaks, 0..1, for his mouth (talk(-1): not known, the steady flutter). */
       talk(v) { talkTo = typeof v === "number" && Number.isFinite(v) ? (v < 0 ? -1 : clamp(v)) : -1; },
       level(v) {

@@ -239,6 +239,7 @@ function frame() {
     if (typeof blip.tweak === "function") blip.tweak(Object.assign(lean, roamTweak(t), how));
     // Speaking, his mouth follows his own voice (speech.js speechLevel), unless the server turns it off.
     if (typeof blip.talk === "function") blip.talk(K.bool("desktop.guide.talkMouth", true) ? speechLevel() : -1);
+    if (typeof blip.talkStyle === "function") blip.talkStyle(K.str("desktop.guide.talkStyle", "soft"));
     // The voice as it comes, not smoothed: his syllables are its jumps.
     if (typeof blip.level === "function") blip.level(S.state === "listening" ? S.levelTo : 0);
     if (listening) {
