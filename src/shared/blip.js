@@ -91,9 +91,10 @@
     // HIS OWN VOICE as he speaks (talk(v), 0..1): how far his mouth opens, up fast and down a little slower, and a small
     // dip of his head on the loud ones. -1 when nobody has said how loud (the old fixed flutter is used then).
     let talkTo = -1, talkK = 0;
-    // How his talking mouth is drawn (talkStyle()): "soft" (the default: small, a faint edge), "minimal" (his own small
-    // mouth, opening in time), or "bold" (cream lip, tongue and teeth).
-    let talkStyle = "soft";
+    // How his talking mouth is drawn (talkStyle()): "pixels" (the default: no drawn mouth, a few of his own dots below his
+    // eye light up amber and dance with his voice, like a tiny equalizer), "soft" (a small dark mouth, a faint edge),
+    // "minimal" (his own small mouth, opening in time), or "bold" (cream lip, tongue and teeth).
+    let talkStyle = "pixels";
     let springX = 0, springV = 0, springSign = 1;
     let nodNext = false, nodAt = -1e9;
     let last = 0;
@@ -290,7 +291,10 @@
       else if (speaking) {
         // TALKING, opening with his own voice (talk); without a level, the steady flutter it always had.
         const open = talkTo >= 0 ? clamp(talkK) : (Math.sin(t * TAU * 6.5) > -.2 ? .35 + .5 * Math.abs(Math.sin(t * TAU * 6.5)) : 0);
-        if (talkStyle === "minimal") {
+        if (talkStyle === "pixels") {
+          // The mouth is his dots (draw's pixel mouth); between words, his usual small smile.
+          if (open <= .12) { c.beginPath(); c.arc(mx, my - .02 * H, .03 * H, Math.PI * .22, Math.PI * .72); c.stroke(); }
+        } else if (talkStyle === "minimal") {
           // His own small mouth, in time with the voice; shut, his usual small smile.
           if (open < .15) { c.beginPath(); c.arc(mx, my - .02 * H, .03 * H, Math.PI * .22, Math.PI * .72); c.stroke(); }
           else { c.beginPath(); c.ellipse(mx, my, .017 * H, .021 * H * (.35 + .65 * open), 0, 0, TAU); c.fill(); }
@@ -428,6 +432,23 @@
       const rip = rippleK > .01 && ripples.length > 0;
       const rcx = f.face.hx / cell, rcy = (f.face.hy - f.face.R * .82 + UP) / cell;
       const amber = [];
+      // THE PIXEL MOUTH (talking, talkStyle "pixels"): five columns of his own dots under his eye, each lit amber as high
+      // as his voice is loud just then, the middle ones tallest, each with its own flicker; the rest of the block dark,
+      // so it reads as an opening. Shut (between words), nothing: his dots as they always are.
+      const mOpen = speaking && talkStyle === "pixels" ? (talkTo >= 0 ? clamp(talkK) : (Math.sin(t * TAU * 6.5) > -.2 ? .35 + .5 * Math.abs(Math.sin(t * TAU * 6.5)) : 0)) : 0;
+      const mcx = Math.round((f.face.hx + .042 * H) / cell), mcy = Math.round((f.face.hy + .118 * H + UP) / cell);
+      const MCOLS = 5, MROWS = 4, mEnv = [.55, .85, 1, .85, .55];
+      const mouthLit = (x, y) => {
+        const i = x - (mcx - 2);
+        if (i < 0 || i >= MCOLS || y < mcy - 2 || y >= mcy - 2 + MROWS) return 0;
+        const flick = .7 + .3 * Math.sin(t * 19 + i * 1.9);
+        const hgt = Math.round(mOpen * MROWS * mEnv[i] * flick);
+        if (hgt <= 0) return -1;
+        // Grows from the middle row out.
+        const top = mcy - Math.ceil(hgt / 2), bot = top + hgt - 1;
+        return y >= top && y <= bot ? 1 : -1;
+      };
+      const mouth = [];
       for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
         const i = (y * bw + x) * 4, a = src[i + 3];
         if (a < 90) continue;
@@ -442,6 +463,11 @@
           }
           boost *= rippleK;
         }
+        if (mOpen > .12) {
+          const ml = mouthLit(x, y);
+          if (ml === 1) { mouth.push(ox + x * cell + cell / 2, dy0 + y * cell + cell / 2); continue; }
+          if (ml === -1) continue;
+        }
         if (lum + boost * .9 > (BAYER[(y & 7) * 8 + (x & 7)] + .5) / 64) {
           const px = ox + x * cell + cell / 2, py = dy0 + y * cell + cell / 2;
           if (boost > .3) { amber.push(px, py); continue; }
@@ -453,6 +479,12 @@
         ctx.fillStyle = o.live;
         ctx.beginPath();
         for (let k = 0; k < amber.length; k += 2) { ctx.moveTo(amber[k] + cell * .5, amber[k + 1]); ctx.arc(amber[k], amber[k + 1], cell * .5, 0, TAU); }
+        ctx.fill();
+      }
+      if (mouth.length) {
+        ctx.fillStyle = o.live;
+        ctx.beginPath();
+        for (let k = 0; k < mouth.length; k += 2) { ctx.moveTo(mouth[k] + cell * .5, mouth[k + 1]); ctx.arc(mouth[k], mouth[k + 1], cell * .5, 0, TAU); }
         ctx.fill();
       }
       // The face, solid, over the dots.
@@ -472,8 +504,8 @@
       speaking(on) { speaking = !!on; },
       live(on) { live = !!on; },
       /** The voice, 0..1, for the lit antenna's glow. */
-      /** How his talking mouth is drawn: "soft", "minimal" or "bold". */
-      talkStyle(v) { if (v === "soft" || v === "minimal" || v === "bold") talkStyle = v; },
+      /** How his talking mouth is drawn: "pixels", "soft", "minimal" or "bold". */
+      talkStyle(v) { if (v === "pixels" || v === "soft" || v === "minimal" || v === "bold") talkStyle = v; },
       /** His own voice as he speaks, 0..1, for his mouth (talk(-1): not known, the steady flutter). */
       talk(v) { talkTo = typeof v === "number" && Number.isFinite(v) ? (v < 0 ? -1 : clamp(v)) : -1; },
       level(v) {
