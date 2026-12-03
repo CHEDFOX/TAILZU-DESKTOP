@@ -1205,8 +1205,13 @@ test("nativeCheck asks the real Windows helper for the caret, and its ping must 
   assert.match(win, /'\{"id":4,"cmd":"caret","budgetMs":3000\}'/);
   assert.match(win, /if \(ping\.caret !== true\)/);
   assert.match(win, /caret\.scale !== "pixels"/);
-  assert.match(win, /byId\.has\(1\) && byId\.has\(2\) && byId\.has\(3\) && byId\.has\(4\) && byId\.has\(5\)/);
+  // stdin closes only once every answer is in: the five reads, and the hands' two refusals.
+  assert.match(win, /\[1, 2, 3, 4, 5, 6, 7\]\.every\(\(n\) => byId\.has\(n\)\)/);
   assert.match(win, /'\{"id":5,"cmd":"page","chars":4000,"budgetMs":3000\}'/);
+  // The hands that see: their C# answers, and a place off every screen is never clicked.
+  assert.match(win, /'\{"id":6,"cmd":"clickAt","x":-99999,"y":-99999,"button":"left","count":1\}'/);
+  assert.match(win, /clickAt\.error !== "off_screen"/);
+  assert.match(win, /drag\.error !== "off_screen"/);
 });
 
 test("the helper ends cleanly as command text", () => {
