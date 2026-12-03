@@ -248,3 +248,35 @@ test("the draft written from OUTSIDE the field shows up in it (the insert card's
   input().type(" and more");
   assert.strictEqual(draft().text, "pasted from the clipboard and more");
 });
+
+test("\"@\" with nobody to show: the screen's + and \"add people\" in place of the words; a pick takes the \"@wo\" out and runs it", () => {
+  const add = { label: "add people", action: { kind: "setState", path: "addingPerson", value: true } };
+  const { p, input, list } = page({ props: { people: [], addPeople: add } });
+  input().type("hi @");
+  assert.strictEqual(list().querySelectorAll(".tz-mf-empty").length, 0, "not the words");
+  const row = list().querySelector(".tz-mf-add");
+  assert.ok(row && row.querySelector(".tz-mf-plus"), "a small +");
+  assert.strictEqual(row.textContent, "add people", "and the tiny words");
+  input().type("zo");
+  row.click();
+  assert.strictEqual(list(), null, "closed");
+  assert.strictEqual(input().value, "hi ", "\"@zo\" taken out, the words before it kept");
+  assert.strictEqual(p.run("STATE.addingPerson"), true, "the screen's action ran (Xobe's card)");
+  // Somebody there who is not by that name: the + too. People to show: their rows, and no +.
+  const two = page({ props: { addPeople: add } });
+  two.input().type("@zz");
+  assert.ok(two.list().querySelector(".tz-mf-add"), "nobody by that name: the +");
+  two.input().setSelectionRange(1, 3);
+  two.input().type("");
+  assert.strictEqual(two.list().querySelector(".tz-mf-add"), null, "people to pick: no +");
+  // A screen that sends none: the words, as always.
+  const old = page({ props: { people: [] } });
+  old.input().type("@");
+  assert.strictEqual(old.list().querySelector(".tz-mf-empty").textContent, "Nothing here yet");
+});
+
+test("the window says it draws Xobe's bar: MentionCommands and MentionAdd", () => {
+  const { p } = page();
+  const caps = p.run("capabilities().components");
+  assert.ok(caps.includes("MentionCommands") && caps.includes("MentionAdd"));
+});

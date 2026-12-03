@@ -142,6 +142,10 @@ const COMPONENTS = [
   "PersonBotLook",
   // A node's on.onSwipeLeft / onSwipeRight: a sideways drag or the arrow keys (nodes.js swipeWrap). The Wall's bot maker.
   "Swipe1",
+  // XOBE'S BAR (shared/types/sdui.ts MENTION_COMMANDS_CAPABILITY, MENTION_ADD_CAPABILITY; mention.js). MentionCommands: `pick: "bot"`
+  // (a bot picked from "/" is the chip, nothing fetched) and `commands` rows; without it Xobe sends the plain box. MentionAdd: an
+  // "@" list with nobody to show draws the screen's `addPeople` (a + and "add people", which opens Xobe's add-a-person card).
+  "MentionCommands", "MentionAdd",
 ];
 // Declared only by a copy that can put an update in place of itself (the main
 // process knows: updater.js). The server then sends the one-click update card;

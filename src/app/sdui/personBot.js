@@ -37,6 +37,9 @@ const PB_LIVES = new Map();
 // ---- the rules (pure) --------------------------------------------------------------------------------------------------
 
 /** What the node says, read safely: a size in range, a colour that is one (else ink), live unless it says false. */
+/** The kinds a tiny bot can be (the engine's BotKind): anything else is "custom", as a person is. */
+const PB_KINDS = ["code", "keybot", "plan", "travel", "notes", "make", "custom"];
+
 function pbRead(p) {
   const o = p && typeof p === "object" ? p : {};
   const n = Number(o.size);
@@ -47,6 +50,8 @@ function pbRead(p) {
     // An id in the catalog, or a look of its own over Blip (a Wall bot's face; core.js PersonBotLook).
     avatar: typeof o.avatar === "string" ? o.avatar : o.avatar && typeof o.avatar === "object" && !Array.isArray(o.avatar) ? o.avatar : "",
     color: /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c) ? c : PB.ink,
+    // A bot's own kind (the "/" list's rows: each bot as his own tiny self, in the look his kind wears); a person is "custom".
+    kind: PB_KINDS.indexOf(o.kind) >= 0 ? o.kind : "custom",
     size,
     live: o.live !== false,
     // His own gestures (a Wall bot's signature move), instead of everyone's.
@@ -140,10 +145,10 @@ const PB_GATE = {
 };
 
 /** A person's tiny bot in his box: standing in the middle in his resting pose, still (PbIdle.start lets him live). */
-function pbTile(seed, color, size, avatar) {
+function pbTile(seed, color, size, avatar, kind) {
   const api = window.TailzuBotTiles;
   const st = pbStage(size);
-  const bot = new api.BotTile({ kind: "custom", color, mood: "idle", seed, size: st.S, toys: false, avatar: avatar || undefined });
+  const bot = new api.BotTile({ kind: kind || "custom", color, mood: "idle", seed, size: st.S, toys: false, avatar: avatar || undefined });
   bot.cloth = 0;
   // "stand": between his moments the engine keeps him standing where he is, looking about (never a play, never a wander).
   bot.setAct("stand");
@@ -329,18 +334,18 @@ function pbGestures() {
 function pbLife(scope, o, salt) {
   const key = scope + "|" + o.seed + "|" + salt;
   let L = PB_LIVES.get(key);
-  if (L && (L.size !== o.size || L.color !== o.color)) L = null;
+  if (L && (L.size !== o.size || L.color !== o.color || (L.kind || "custom") !== o.kind)) L = null;
   const looks = btLooks();
-  const avatar = looks ? looks.avatar("custom", o.avatar) : null;
+  const avatar = looks ? looks.avatar(o.kind || "custom", o.avatar) : null;
   if (!L) {
     // A screen of people no longer up goes, a few at a time (each is a whole small bot).
     if (PB_LIVES.size >= K.num("desktop.personBot.lives", 96)) {
       for (const [k, v] of PB_LIVES) { if (!v.member || !v.member.host.isConnected) PB_LIVES.delete(k); if (PB_LIVES.size < 64) break; }
     }
     const seed = pbSeed(o.seed, salt);
-    const bot = pbTile(seed, o.color, o.size, avatar);
+    const bot = pbTile(seed, o.color, o.size, avatar, o.kind);
     const st = pbStage(o.size);
-    L = { key, bot, size: o.size, color: o.color, idle: new PbIdle(bot, st.w / 2, seed, pbOptions(o.size)), member: null };
+    L = { key, bot, size: o.size, color: o.color, kind: o.kind, idle: new PbIdle(bot, st.w / 2, seed, pbOptions(o.size)), member: null };
     PB_LIVES.set(key, L);
   } else if (avatar) {
     // A new catalog re-skins him where he stands.

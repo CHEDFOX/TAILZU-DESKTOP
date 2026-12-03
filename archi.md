@@ -174,7 +174,8 @@ src/
       personBot.js      PersonBot: a person as their own tiny bot (never initials), one loop for all of them
       mention.js        MentionField: "@" for a person, "/" for a bot — then that bot's THING to share, or (pick "bot",
                         capability MentionCommands) the bot itself, which is how Talk names where a message goes
-                        (TAILZU-BACKEND/docs/talk-door.md); its own DOM, kept across paints
+                        (TAILZU-BACKEND/docs/talk-door.md); its own DOM, kept across paints. Each bot in "/" is its
+                        own tiny bot (personBot.js, its kind); "@" with nobody: the screen's + "add people" (MentionAdd)
       listen.js         voiceLive / voiceStop and LiveWords (the window's half of windowVoice.js); talkTo; Escape
       chat.js           ChatThread       voice.js     the in-page mic and the spoken session
       charts.js         word meter, pie, bars

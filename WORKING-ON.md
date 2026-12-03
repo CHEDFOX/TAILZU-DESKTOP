@@ -1,5 +1,13 @@
 # Being built right now (read before you start)
 
+## 3 Dec: XOBE'S BAR IN THE WINDOW: "/" DRAWS EACH BOT, "@" WITH NOBODY ADDS SOMEBODY
+
+Talk is called Xobe now (the server's words). The window says `MentionCommands` at last (sdui/core.js): mention.js has drawn
+Xobe's field since 20 Nov but the capability was never declared, so the server sent the plain box. In "/" each bot is its own
+tiny bot of its kind (personBot.js reads `kind`; mention.js mfBotFace), never a dot. "@" with nobody to show draws the screen's
+`addPeople`, a small + and "add people" (capability `MentionAdd`, app.html .tz-mf-add), which opens Xobe's add-a-person card.
+Needs a new installer. TAILZU-BACKEND/docs/talk-door.md section 2.
+
 ## 2 Dec: AN UPDATE NO LONGER SIGNS ANYONE OUT
 
 An update could leave the app signed out. The installer closes the app by force, and after a quiet spell (when updates go in) the
