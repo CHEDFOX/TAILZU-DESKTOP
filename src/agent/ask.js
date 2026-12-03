@@ -938,6 +938,8 @@ function createAsk(ctx) {
     // button sends this once and remembers nothing.
     const key = String(pictureKey(app) || "").replace(/\s+/g, " ").trim().slice(0, 60);
     const whole = !!about && about.region === "window";
+    // To work the app by looking (the hands that see), not only to answer about it.
+    const act = whole && about.act === true;
     // ONE LINE. The card asks to see, and nothing more: what is sent, and to
     // whom, is the privacy policy's to say (its Ask section), where it can
     // be said whole. Two knobs still, the part of the screen and the whole
@@ -946,7 +948,9 @@ function createAsk(ctx) {
     openCard();
     send({
       type: "permission", app: name, always: !!key,
-      text: whole
+      text: act
+        ? txt("desktop.agent.permitHandsText", "To do this I need to see the window.")
+        : whole
         ? txt("desktop.agent.permitWindowText", "To answer that I need to see it.")
         : txt("desktop.agent.permitText", "To answer that I need to see it."),
     });

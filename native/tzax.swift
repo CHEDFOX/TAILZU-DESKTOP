@@ -1092,6 +1092,74 @@ func click(_ e: Entry, _ deadline: DispatchTime) -> Reply {
   return ok([("how", .str("click"))])
 }
 
+/// A place on one of the screens (global coordinates, in points, top-left origin, as CGEvent takes them).
+func onAScreen(_ p: CGPoint) -> Bool {
+  var count: UInt32 = 0
+  return CGGetDisplaysWithPoint(p, 0, nil, &count) == .success && count > 0
+}
+
+/// THE HANDS THAT SEE: a real click at a place on the screen, worked out by the app from the picture of the window the step
+/// was sent with. Left or right, once or twice; whatever window is there gets it, as a person's click would. Private source,
+/// as click() above, so a key someone happens to hold does not turn it into a cmd-click.
+func clickAt(_ x: Double, _ y: Double, right: Bool, count: Int) -> Reply {
+  let p = CGPoint(x: x, y: y)
+  guard onAScreen(p) else { return fail("off_screen") }
+  guard let src = CGEventSource(stateID: .privateState),
+        let move = CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left) else {
+    return fail("no_event")
+  }
+  let downType: CGEventType = right ? .rightMouseDown : .leftMouseDown
+  let upType: CGEventType = right ? .rightMouseUp : .leftMouseUp
+  let button: CGMouseButton = right ? .right : .left
+  move.post(tap: .cghidEventTap)
+  usleep(20_000)
+  let n = max(1, min(2, count))
+  for i in 1...n {
+    guard let down = CGEvent(mouseEventSource: src, mouseType: downType, mouseCursorPosition: p, mouseButton: button),
+          let up = CGEvent(mouseEventSource: src, mouseType: upType, mouseCursorPosition: p, mouseButton: button) else {
+      return fail("no_event")
+    }
+    down.setIntegerValueField(.mouseEventClickState, value: Int64(i))
+    up.setIntegerValueField(.mouseEventClickState, value: Int64(i))
+    down.post(tap: .cghidEventTap)
+    usleep(30_000)
+    up.post(tap: .cghidEventTap)
+    if i < n { usleep(60_000) }
+  }
+  return ok([("how", .str("clickAt"))])
+}
+
+/// A drag: the left button down at the start, dragged there in small steps (an app follows a drag by its moves), up at the end.
+func dragFromTo(_ x: Double, _ y: Double, _ x2: Double, _ y2: Double) -> Reply {
+  let a = CGPoint(x: x, y: y), b = CGPoint(x: x2, y: y2)
+  guard onAScreen(a), onAScreen(b) else { return fail("off_screen") }
+  guard let src = CGEventSource(stateID: .privateState),
+        let move = CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: a, mouseButton: .left),
+        let down = CGEvent(mouseEventSource: src, mouseType: .leftMouseDown, mouseCursorPosition: a, mouseButton: .left) else {
+    return fail("no_event")
+  }
+  move.post(tap: .cghidEventTap)
+  usleep(30_000)
+  down.post(tap: .cghidEventTap)
+  usleep(60_000)
+  let steps = 14
+  for i in 1...steps {
+    let t = Double(i) / Double(steps)
+    let p = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+    guard let drag = CGEvent(mouseEventSource: src, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left) else {
+      return fail("no_event")
+    }
+    drag.post(tap: .cghidEventTap)
+    usleep(15_000)
+  }
+  guard let up = CGEvent(mouseEventSource: src, mouseType: .leftMouseUp, mouseCursorPosition: b, mouseButton: .left) else {
+    return fail("no_event")
+  }
+  usleep(40_000)
+  up.post(tap: .cghidEventTap)
+  return ok([("how", .str("drag"))])
+}
+
 /// The field's whole value replaced (focused first, as typing would be). A
 /// password field is not written to.
 func setValue(_ e: Entry, _ text: String) -> Reply {
@@ -2137,7 +2205,7 @@ func run(_ cmd: String, _ req: [String: Any], _ deadline: DispatchTime) -> Reply
     return ok([("trusted", .bool(AXIsProcessTrustedWithOptions(opts)))])
   case "open":
     return openApp((req["app"] as? String) ?? "", deadline)
-  case "snapshot", "press", "click", "setValue", "focus", "scroll", "key", "caret", "page":
+  case "snapshot", "press", "click", "setValue", "focus", "scroll", "key", "caret", "page", "clickAt", "drag":
     break
   default:
     return fail("unknown_command")
@@ -2163,6 +2231,12 @@ func run(_ cmd: String, _ req: [String: Any], _ deadline: DispatchTime) -> Reply
       target = e
     }
     return scroll(target, dir: (req["dir"] as? String) ?? "", lines: clampInt(req["lines"], 1, 40, 5), deadline: deadline)
+  case "clickAt":
+    return clickAt(Double(clampInt(req["x"], -100_000, 100_000, 0)), Double(clampInt(req["y"], -100_000, 100_000, 0)),
+                   right: (req["right"] as? Bool) ?? false, count: clampInt(req["count"], 1, 2, 1))
+  case "drag":
+    return dragFromTo(Double(clampInt(req["x"], -100_000, 100_000, 0)), Double(clampInt(req["y"], -100_000, 100_000, 0)),
+                      Double(clampInt(req["x2"], -100_000, 100_000, 0)), Double(clampInt(req["y2"], -100_000, 100_000, 0)))
   default:
     break
   }

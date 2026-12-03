@@ -147,6 +147,22 @@ public static class TzAgent {
     ins[1].type = INPUT_MOUSE; ins[1].u.mi.dwFlags = MOUSEEVENTF_LEFTUP;
     SendInput(2, ins, Size());
   }
+  const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
+  const uint MOUSEEVENTF_RIGHTUP = 0x0010;
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+  // One button, down or up, where the cursor is now (the hands that see: a right click, a double click, a drag).
+  public static void Button(bool right, bool up) {
+    INPUT[] ins = new INPUT[1];
+    ins[0].type = INPUT_MOUSE;
+    ins[0].u.mi.dwFlags = right ? (up ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_RIGHTDOWN) : (up ? MOUSEEVENTF_LEFTUP : MOUSEEVENTF_LEFTDOWN);
+    SendInput(1, ins, Size());
+  }
+  // A place on the desktop (all the screens together, physical pixels).
+  public static bool OnScreen(int x, int y) {
+    int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = GetSystemMetrics(78), vh = GetSystemMetrics(79);
+    if (vw <= 0 || vh <= 0) return false;
+    return x >= vx && y >= vy && x < vx + vw && y < vy + vh;
+  }
   public static void Wheel(int delta, bool horizontal) {
     INPUT[] ins = new INPUT[1];
     ins[0].type = INPUT_MOUSE;
@@ -1665,6 +1681,42 @@ function TzClickEl($el, [IntPtr]$root) {
   return @{ ok = $true }
 }
 
+# THE HANDS THAT SEE: a click, or a drag, at a place on the screen (physical pixels), worked out by the app from the picture of
+# the window the step was sent with. Only a place on the desktop; whatever window is there gets it, as a person's click would.
+function TzClickAt([int]$x, [int]$y, [string]$button, [int]$count) {
+  if (-not [TzAgent]::OnScreen($x, $y)) { return @{ ok = $false; error = 'off_screen' } }
+  $right = ($button -eq 'right')
+  [void][TzAgent]::SetCursorPos($x, $y)
+  Start-Sleep -Milliseconds 30
+  $n = [math]::Max(1, [math]::Min(2, $count))
+  for ($i = 0; $i -lt $n; $i++) {
+    [TzAgent]::Button($right, $false)
+    Start-Sleep -Milliseconds 25
+    [TzAgent]::Button($right, $true)
+    if ($i -lt $n - 1) { Start-Sleep -Milliseconds 60 }
+  }
+  return @{ ok = $true; how = 'clickAt' }
+}
+
+# A drag: the left button down at the start, the cursor moved there in small steps (an app follows a drag by its moves), up at the end.
+function TzDrag([int]$x, [int]$y, [int]$x2, [int]$y2) {
+  if (-not [TzAgent]::OnScreen($x, $y) -or -not [TzAgent]::OnScreen($x2, $y2)) { return @{ ok = $false; error = 'off_screen' } }
+  [void][TzAgent]::SetCursorPos($x, $y)
+  Start-Sleep -Milliseconds 40
+  [TzAgent]::Button($false, $false)
+  Start-Sleep -Milliseconds 60
+  $steps = 14
+  for ($i = 1; $i -le $steps; $i++) {
+    $cx = [int][math]::Round($x + ($x2 - $x) * $i / $steps)
+    $cy = [int][math]::Round($y + ($y2 - $y) * $i / $steps)
+    [void][TzAgent]::SetCursorPos($cx, $cy)
+    Start-Sleep -Milliseconds 15
+  }
+  Start-Sleep -Milliseconds 40
+  [TzAgent]::Button($false, $true)
+  return @{ ok = $true; how = 'drag' }
+}
+
 function TzSetValue($el, [string]$text) {
   try { $el.SetFocus() } catch {}
   # $valp, never $vp, which is $VP (see the selection in TzSnapshot).
@@ -2603,6 +2655,14 @@ while ($true) {
         if ($el -eq $null) { TzReply @{ id = $id; ok = $false; error = 'bad_target' }; break }
         if (TzElevated (TzElPid $el)) { TzReply @{ id = $id; ok = $false; error = 'elevated' }; break }
         $r = TzClickEl $el (TzRootOf "$($msg.target)"); $r.id = $id; TzReply $r; break
+      }
+
+      'clickAt' {
+        $r = TzClickAt ([int]$msg.x) ([int]$msg.y) "$($msg.button)" ([int]$msg.count); $r.id = $id; TzReply $r; break
+      }
+
+      'drag' {
+        $r = TzDrag ([int]$msg.x) ([int]$msg.y) ([int]$msg.x2) ([int]$msg.y2); $r.id = $id; TzReply $r; break
       }
 
       'setValue' {

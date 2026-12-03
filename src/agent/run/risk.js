@@ -242,6 +242,12 @@ function classifyRisk(action, snapshot, ctx) {
   // run does there next is checked like any other step, in that app (desktop.agent.confirmOpen turns the old card back on).
   // An app whose very name uninstalls, deletes or pays ("Uninstall Tool", "CleanMyMac Remove") still asks.
   if (kind === "open") risk = maxRisk(risk, keywordRisk(action.app || action.text));
+  // A place in the picture has no control behind it to read: what the answer says it acts on is all there is, so its words
+  // are checked as a control's would be; and in a browser, as any press there is, unless they asked for it in so many words.
+  if (kind === "click" || kind === "drag") {
+    risk = maxRisk(risk, keywordRisk(action.label, asked));
+    if (!asked && BROWSERS.test(squash(snapshot && snapshot.app && snapshot.app.name))) risk = maxRisk(risk, "confirm");
+  }
   if (kind === "open" && !asked && c.confirmOpen === true) {
     const given = c.startApp != null ? [].concat(c.startApp) : [snapshot && snapshot.app && snapshot.app.name];
     const starts = given.filter((s) => typeof s === "string" && s.trim());

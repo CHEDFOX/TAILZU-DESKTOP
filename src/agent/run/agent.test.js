@@ -3816,3 +3816,106 @@ test("with desktop.agent.batch off, the capability is not asked for", async () =
   await r.agent.heard(AUDIO);
   assert.ok(!(r.post.requests[0].req.capabilities || []).includes("ActionBatch"));
 });
+
+// ---- the hands that see ---------------------------------------------------------------------------------------------------
+
+/** An editor that draws its own controls: its window lists a menu bar and nothing else. */
+const EDITOR = snap([{ id: "e1", role: "menu", label: "File", frame: [10, 2, 40, 20] }], { app: { name: "Adobe Lightroom Classic", pid: 9 } });
+function handsRig(o = {}) {
+  const r = rig(Object.assign({ snaps: [EDITOR], look: lookOf([], { window: { frame: WIN, title: "Lightroom Classic" } }), crop: (look, frame) => Object.assign({}, CROPPED, { frame }), pictures: () => "always" }, o));
+  r.driver.clickAt = async (p) => { r.driver.calls.push(["clickAt", p]); return { ok: true }; };
+  r.driver.drag = async (p) => { r.driver.calls.push(["drag", p]); return { ok: true }; };
+  return r;
+}
+
+test("hands: a task in an app that lists few controls goes with a fresh picture of its window, to act on", async () => {
+  const r = handsRig({ scripts: [[heardDo("make this photo brighter"), { t: "action", kind: "drag", at: [500, 500], to: [600, 500], label: "Exposure slider", risk: "free" }], [{ t: "done" }]] });
+  r.agent.begin({ app: "Adobe Lightroom Classic" });
+  await r.agent.heard(AUDIO);
+  const [first, second] = r.post.requests;
+  assert.ok(first.req.capabilities.includes("PictureHands"), "the server is told this copy can act by the picture");
+  assert.deepStrictEqual(first.req.picture, { region: "window", act: true });
+  assert.ok(first.image, "the picture goes with the step");
+  // 0–1000 of the 900×600 window: (500,500) is (450,300), (600,500) is (540,300).
+  assert.deepStrictEqual(r.driver.acts().find((c) => c[0] === "drag"), ["drag", { from: { x: 450, y: 300 }, to: { x: 540, y: 300 } }]);
+  assert.strictEqual(second.req.history[0].did, "DRAG (500,500) -> (600,500) | Exposure slider");
+  assert.deepStrictEqual(second.req.picture, { region: "window", act: true }, "the next step brings a new picture");
+});
+
+test("hands: a click, a right click and a double click land where the picture says", async () => {
+  const r = handsRig({ scripts: [
+    [heardDo("open the deliver page"), { t: "action", kind: "click", at: [100, 900], label: "Deliver", risk: "free" }],
+    [{ t: "action", kind: "click", at: [200, 200], button: "right", label: "the clip", risk: "free" }],
+    [{ t: "action", kind: "click", at: [300, 300], count: 2, label: "the clip", risk: "free" }],
+    [{ t: "done" }],
+  ] });
+  r.agent.begin({ app: "Adobe Lightroom Classic" });
+  await r.agent.heard(AUDIO);
+  assert.deepStrictEqual(r.driver.acts().filter((c) => c[0] === "clickAt").map((c) => c[1]), [
+    { x: 90, y: 540, button: "left", count: 1 }, { x: 180, y: 120, button: "right", count: 1 }, { x: 270, y: 180, button: "left", count: 2 },
+  ]);
+});
+
+test("hands: a click whose words delete asks first, and a no leaves it", async () => {
+  const r = handsRig({ confirm: false, scripts: [[heardDo("remove it"), { t: "action", kind: "click", at: [500, 500], label: "Delete photo", risk: "free" }], [{ t: "done" }]] });
+  r.agent.begin({ app: "Adobe Lightroom Classic" });
+  await r.agent.heard(AUDIO);
+  assert.deepStrictEqual(r.guide.of("confirm").map((c) => c[1]), ["Click “Delete photo”?"]);
+  assert.ok(!r.driver.acts().some((c) => c[0] === "clickAt"), "nothing clicked");
+});
+
+test("hands: never without a picture to place it in, never where pictures are set never to go, never with it off", async () => {
+  const noPic = handsRig({ pictures: () => "never", scripts: [[heardDo("brighter"), { t: "action", kind: "click", at: [500, 500], label: "Exposure", risk: "free" }], [{ t: "done" }]] });
+  noPic.agent.begin({ app: "Adobe Lightroom Classic" });
+  await noPic.agent.heard(AUDIO);
+  assert.ok(!noPic.post.requests[0].req.picture, "no picture sent");
+  assert.ok(!noPic.driver.acts().some((c) => c[0] === "clickAt"), "and so nothing clicked at a place");
+  assert.strictEqual(noPic.post.requests[1].req.history[0].note, "no picture of the window was sent with this step");
+  const off = handsRig({ knobs: { "desktop.agent.hands": false }, scripts: [[heardDo("brighter"), { t: "done" }]] });
+  off.agent.begin({ app: "Adobe Lightroom Classic" });
+  await off.agent.heard(AUDIO);
+  assert.ok(!(off.post.requests[0].req.capabilities || []).includes("PictureHands"));
+  assert.ok(!off.post.requests[0].req.picture);
+});
+
+test("hands: an app with its controls listed is worked by its list, as before", async () => {
+  const r = handsRig({ snaps: [SLACK], look: LOOK, scripts: [[heardDo("send it"), { t: "done" }]] });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.ok(!r.post.requests[0].req.picture, "no picture for an app whose controls are in its list");
+});
+
+test("hands: a task in any app sees from its second step, and a LOOK in a task hands it to the hands", async () => {
+  // Slack lists its controls: the first step goes by the list; the second, after an action, sees.
+  const r = handsRig({ snaps: [SLACK], look: LOOK, scripts: [[heardDo("send the report"), { t: "action", kind: "press", id: "e1", risk: "free" }], [{ t: "done" }]] });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.ok(!r.post.requests[0].req.picture, "the first step by the list");
+  assert.deepStrictEqual(r.post.requests[1].req.picture, { region: "window", act: true }, "the second sees");
+  // The text answer cannot find it and LOOKs: the same step goes again with the whole window, to act on.
+  const l = handsRig({ snaps: [SLACK], look: LOOK, scripts: [[heardDo("apply the blue filter"), { t: "look", why: "the filter is not listed" }], [{ t: "done" }]] });
+  l.agent.begin({ app: "Slack" });
+  await l.agent.heard(AUDIO);
+  assert.deepStrictEqual(l.post.requests[1].req.picture, { region: "window", act: true });
+  assert.strictEqual(l.post.requests[1].req.step, 0, "the same step");
+});
+
+test("hands: the card asks to see the window to do the task, in its own words", async () => {
+  const asked = [];
+  const r = handsRig({ pictures: () => "ask", permit: (app, about) => { asked.push(about); return "once"; }, scripts: [[heardDo("brighter"), { t: "done" }]] });
+  r.agent.begin({ app: "Adobe Lightroom Classic" });
+  await r.agent.heard(AUDIO);
+  assert.deepStrictEqual(asked, [{ region: "window", act: true }]);
+});
+
+test("hands: a click on words read off the window lands in their middle", async () => {
+  const look = lookOf([{ text: "Email", frame: [700, 210, 60, 20], conf: 0.95 }], { window: { frame: WIN, title: "Lightroom Classic" } });
+  const r = handsRig({ look, scripts: [(req) => {
+    const email = req.screen.elements.find((e) => e.label === "Email");
+    return [heardDo("switch to email"), { t: "action", kind: "click", id: email.id, label: "Email", risk: "free" }];
+  }, [{ t: "done" }]] });
+  r.agent.begin({ app: "Adobe Lightroom Classic" });
+  await r.agent.heard(AUDIO);
+  assert.deepStrictEqual(r.driver.acts().find((c) => c[0] === "clickAt"), ["clickAt", { x: 730, y: 220, button: "left", count: 1 }]);
+  assert.match(r.post.requests[1].req.history[0].did, /^CLICK o\d+ \| Email$/);
+});

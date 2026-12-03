@@ -3737,3 +3737,13 @@ test("the server can turn the card on demand off: every question's card opens at
   assert.ok(!("bare" in h.sent.find((m) => m.type === "show")));
   assert.ok(!(h.requests[0].req.capabilities || []).includes("CardOnDemand"));
 });
+
+test("the picture card for a task worked by looking says so, and is drawn even with the card on demand", async () => {
+  const { h, answer, win } = await permitCard(undefined, { region: "window", act: true });
+  const card = h.sent.find((m) => m.type === "permission");
+  assert.strictEqual(card.text, "To do this I need to see the window.");
+  assert.ok(!/\b(send|sent|picture|photo|screenshot)/i.test(card.text), card.text);
+  h.ipc.emit("guide:permit", { sender: win.webContents }, "once");
+  assert.strictEqual(await answer, "once");
+  h.ask.cancel("test over");
+});
