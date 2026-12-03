@@ -56,6 +56,7 @@ function harness(opts = {}) {
       this.webContents = {
         send: (ch, m) => {
           if (ch !== "guide" || self.destroyed) return;
+          (self.got || (self.got = [])).push(m);
           sent.push(m); log.push("guide:" + m.type);
           // The page says when it has finished saying something.
           // `sayMs`: how long each sentence takes it to say.
@@ -73,6 +74,11 @@ function harness(opts = {}) {
     getBounds() { return this.bounds || { x: 0, y: 0, width: 1440, height: 900 }; }
     setIgnoreMouseEvents(v, o) { this.ignore.push([v, o]); }
     setContentProtection(v) { this.protected = v; }
+    setShape(r) { (this.shapes || (this.shapes = [])).push(r); }
+    setAlwaysOnTop(on, level, rel) { this.top = [on, level, rel]; }
+    moveTop() { this.raised = (this.raised || 0) + 1; }
+    setFocusable(v) { this.focusable = v; }
+    focus() {}
     loadFile(f) { this.file = f; }
     isDestroyed() { return this.destroyed; }
     isVisible() { return this.visible; }
@@ -143,6 +149,8 @@ function harness(opts = {}) {
     knobs: { num: pick, bool: pick, str: pick, txt: (k, f, v) => { const w = opts.labels && k in opts.labels ? opts.labels[k] : f; return v ? w.replace(/\{(\w+)\}/g, (m, n) => v[n] ?? m) : w; } },
     webPrefs: (x) => Object.assign({}, x),
     hardenWindow() {}, raisePill() {}, setBoundsExactly(w, b) { w.bounds = b; },
+    // main.js's page loader: given, the guide is split in two windows (desktop.guide.companion), each told its layer.
+    loadPage: opts.split ? (w, page, o) => { w.page = page; w.query = (o && o.query) || null; w.needs = (o && o.needs) || null; } : undefined,
     // main.js's pillAsk, when a test plays the pill (fakePill).
     pillAsk: opts.pill ? opts.pill.pillAsk : undefined,
     cardTakesClicks: opts.cardTakesClicks,
@@ -3746,4 +3754,94 @@ test("the picture card for a task worked by looking says so, and is drawn even w
   h.ipc.emit("guide:permit", { sender: win.webContents }, "once");
   assert.strictEqual(await answer, "once");
   h.ask.cancel("test over");
+});
+
+// ---- the card's own window (desktop.guide.companion) -------------------------------------------------------------------
+// Blip and the card in a window of their own that takes its own clicks (its shape), the rings and marks in the window over
+// the screen that never takes one. Every button on the card is the card window's own: nothing about where the pointer is
+// decides whether a press reaches it.
+
+async function splitRun(opts = {}) {
+  const blip = [];
+  const h = harness(Object.assign({ split: true, mute: true, blipAway: (on) => blip.push(on) }, opts));
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.sent.some((m) => m.type === "state" && m.state === "done"));
+  const overlay = h.windows.find((w) => w.query && w.query.layer === "marks");
+  const cardWin = h.windows.find((w) => w.query && w.query.layer === "card");
+  return { h, overlay, cardWin, blip };
+}
+
+test("split: two windows, each told its half; the screen's marks to one, the card and Blip to the other", async () => {
+  const { h, overlay, cardWin, blip } = await splitRun();
+  assert.ok(overlay && cardWin, "an overlay and the card's own window");
+  assert.strictEqual(h.windows.length, 2);
+  assert.strictEqual(cardWin.needs, "tailzuGuide.companionShape", "a bundle too old for the layers is not used for it");
+  const types = (w) => (w.got || []).map((m) => m.type);
+  assert.ok(types(overlay).includes("point"), "the ring is drawn over the screen");
+  assert.ok(!types(cardWin).includes("point"));
+  for (const t of ["say", "voice", "state"]) {
+    assert.ok(types(cardWin).includes(t), `${t} to the card's window`);
+    assert.ok(!types(overlay).includes(t), `${t} not to the overlay`);
+  }
+  assert.ok(types(overlay).includes("show") && types(cardWin).includes("show"), "both hear the question show");
+  assert.ok(cardWin.visible, "the card's window is up");
+  assert.deepStrictEqual(blip, [true], "the pill's own Blip steps aside: this one is up over the pill");
+  // The overlay takes no click, ever.
+  assert.ok(overlay.ignore.every(([v]) => v === true));
+});
+
+test("split: what the card's window draws is its shape; only its own page says so, and nothing is never the whole window", async () => {
+  const { h, overlay, cardWin } = await splitRun();
+  h.ipc.emit("guide:shape", { sender: cardWin.webContents }, [{ x: 10, y: 400, w: 360, h: 120 }, { x: 150, y: 520, w: 134, h: 96 }]);
+  assert.deepStrictEqual(cardWin.shapes.at(-1), [{ x: 10, y: 400, width: 360, height: 120 }, { x: 150, y: 520, width: 134, height: 96 }]);
+  h.ipc.emit("guide:shape", { sender: cardWin.webContents }, []);
+  assert.deepStrictEqual(cardWin.shapes.at(-1), [{ x: 0, y: 0, width: 1, height: 1 }], "an empty shape would be all of it again");
+  const before = cardWin.shapes.length;
+  h.ipc.emit("guide:shape", { sender: overlay.webContents }, [{ x: 0, y: 0, w: 900, h: 900 }]);
+  h.ipc.emit("guide:shape", { sender: {} }, [{ x: 0, y: 0, w: 900, h: 900 }]);
+  assert.strictEqual(cardWin.shapes.length, before, "no other window shapes it");
+  // It is never made click-through where shapes are offered.
+  assert.ok(!cardWin.ignore.some(([v]) => v === true));
+});
+
+test("split: a press on Blip opens the card; the card's ✕, speaker and buttons answer from its own window", async () => {
+  const { h, cardWin } = await splitRun({ knobs: { "desktop.agent.thread": false, "desktop.agent.doneMs": 60000 } });
+  assert.strictEqual(h.ask.cardClosed(), true);
+  h.ipc.emit("guide:openCard", { sender: cardWin.webContents });
+  assert.ok(cardWin.got.some((m) => m.type === "card"), "Blip opens it");
+  assert.strictEqual(h.ask.cardClosed(), false);
+  // The speaker button.
+  h.ipc.emit("guide:voice", { sender: cardWin.webContents });
+  assert.ok(h.sent.some((m) => m.type === "voiceOff"), "the speaker answered");
+  // The ✕.
+  h.ipc.emit("guide:dismiss", { sender: cardWin.webContents });
+  assert.ok(h.sent.some((m) => m.type === "hide"), "the ✕ put it away");
+});
+
+test("split: a risky action's Do it is answered from the card's window", async () => {
+  const h = harness({ split: true, mute: true, steps: RISKY, knobs: { "desktop.agent.confirmTapMs": 40 } });
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.types().includes("confirm"));
+  const cardWin = h.windows.find((w) => w.query && w.query.layer === "card");
+  h.ipc.emit("guide:confirm", { sender: cardWin.webContents }, true);
+  await until(() => h.actions.length > 0);
+  assert.deepStrictEqual(h.actions[0], ["press", "e2"]);
+});
+
+test("split: on a Mac, with no shapes, the card's window lets clicks through except where its page says the pointer is on it", async () => {
+  const { h, cardWin } = await splitRun({ platform: "darwin" });
+  assert.deepStrictEqual(cardWin.ignore[0], [true, { forward: true }], "through, until the pointer is on Blip or the card");
+  h.ipc.emit("guide:mouse", { sender: cardWin.webContents }, true);
+  assert.deepStrictEqual(cardWin.ignore.at(-1), [false, { forward: true }]);
+  h.ipc.emit("guide:mouse", { sender: cardWin.webContents }, false);
+  assert.deepStrictEqual(cardWin.ignore.at(-1), [true, { forward: true }]);
+});
+
+test("split: the card's window goes after the fold, and the pill has its Blip back", async () => {
+  const { h, cardWin, blip } = await splitRun({ knobs: { "desktop.agent.thread": false, "desktop.guide.foldMs": 0 } });
+  h.ask.cancel("test");
+  await until(() => !cardWin.visible, 1500);
+  assert.deepStrictEqual(blip, [true, false]);
 });

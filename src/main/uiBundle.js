@@ -325,13 +325,21 @@ function createUiBundle(o) {
    * Load one of the three pages into its window: from the bundle when there is one to use, the built-in file
    * exactly as before otherwise. Returns "bundle" or "built-in".
    */
-  function load(win, page) {
+  function load(win, page, opts) {
     const file = PAGES[page];
     if (!file) throw new Error("no such page: " + page);
+    const o = opts && typeof opts === "object" ? opts : {};
+    // A query for the page (Ask's two windows say which half each draws: ?layer=card or ?layer=marks), only plain words.
+    const query = {};
+    for (const [k, v] of Object.entries(o.query || {})) if (/^[a-z]{1,16}$/i.test(k) && /^[\w-]{0,32}$/.test(String(v))) query[k] = String(v);
+    const qs = new URLSearchParams(query).toString();
     const b = active();
-    if (!b) { win.loadFile(file); return "built-in"; }
+    // A page that needs a bridge function the bundle was not built against (made before it existed) is the built-in one:
+    // an older bundle's guide knows nothing of the layers, and would draw the whole card in both windows.
+    const lacks = !!b && typeof o.needs === "string" && !(b.bridge || []).includes(o.needs);
+    if (!b || lacks) { if (qs) win.loadFile(file, { query }); else win.loadFile(file); return "built-in"; }
     served.set(b.v, b);
-    const url = SCHEME + "://" + b.v + "/" + file;
+    const url = SCHEME + "://" + b.v + "/" + file + (qs ? "?" + qs : "");
     const wc = win.webContents;
     const fromBundle = () => { try { return String(wc.getURL() || "").startsWith(SCHEME + ":"); } catch { return false; } };
     let healthy = null;
@@ -339,7 +347,7 @@ function createUiBundle(o) {
       // -3 is a load replaced by another (ours, or a reload): not a failure of the page.
       if (isMainFrame === false || code === -3 || !String(validatedURL || "").startsWith(SCHEME + ":")) return;
       setAside("the " + page + "'s page from bundle " + b.v + " did not load (" + code + " " + (desc || "") + ")");
-      try { if (!win.isDestroyed()) win.loadFile(file); } catch { /* the window is gone */ }
+      try { if (!win.isDestroyed()) { if (qs) win.loadFile(file, { query }); else win.loadFile(file); } } catch { /* the window is gone */ }
     });
     // A page that has run a while from the bundle ends the run of crashes.
     wc.on("did-finish-load", () => {

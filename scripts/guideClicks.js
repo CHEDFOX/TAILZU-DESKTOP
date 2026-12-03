@@ -130,13 +130,17 @@ async function main() {
   };
   let deps = null;
   const cancels = [];
+  // The card's speaker button, as main keeps it: its presses are counted; the voice stays off for the rest of the run.
+  let voiceIsOff = true;
+  const voiceToggles = [];
   let active = false;
   const ask = createAsk({
     BrowserWindow, screen, ipcMain, knobs: { num: knobs.num, bool: knobs.bool, str: knobs.str, txt: knobs.txt, list: knobs.list },
     createAgent: (d) => { deps = d; return { active: () => active, begin() {}, heard() {}, preview() {}, cancel: (why) => { cancels.push(String(why || "")); active = false; } }; },
     webPrefs, hardenWindow, setBoundsExactly,
     // The built-in page, by its full path: this script is the app here, so a relative path would be read from scripts/.
-    loadPage: (w) => w.loadFile(path.join(__dirname, "..", "src", "agent", "guide", "guide.html")),
+    // With the layer it is asked for (the card's own window, or the marks over the screen), as main.js loads it.
+    loadPage: (w, page, o) => w.loadFile(path.join(__dirname, "..", "src", "agent", "guide", "guide.html"), o && o.query ? { query: o.query } : undefined),
     raisePill: (w) => {
       try { w.setAlwaysOnTop(true, "screen-saver", 0); if (w.isVisible()) w.moveTop(); } catch { /* default level */ }
       try { pill.setAlwaysOnTop(true, "screen-saver", 1); pill.moveTop(); } catch { /* default level */ }
@@ -146,7 +150,7 @@ async function main() {
     sendToRecorder() {}, createRecorderWindow() {}, recorderReady: () => false, nextSession: () => 1, recorderStart: () => null,
     frontInfo: async () => ({ label: "Notepad" }), dictating: () => false, requireAccount: () => true,
     baseUrl: () => "https://api.invalid", token: async () => "", authorizedFetch: async () => new Response("{}"),
-    voiceOff: () => true, setVoiceOff() {},
+    voiceOff: () => voiceIsOff, setVoiceOff(v) { voiceToggles.push(!!v); },
   });
   if (!deps) throw new Error("ask.js made no agent");
   // The input hook, as main.js runs it: every pointer move it sees goes to the card (ask.pointerAt).
@@ -164,7 +168,11 @@ async function main() {
     } catch (e) { say(`      (no input hook here: ${(e && e.message) || e})`); }
   }
   say(`      input hook: ${hooked ? "on, as in the app" : "off"}`);
-  const guideWin = () => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && /guide\.html/.test(w.webContents.getURL()));
+  // The window the card is drawn in: its own (desktop.guide.companion), or, with it off, the one guide window.
+  const guideWin = () => {
+    const all = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && /guide\.html/.test(w.webContents.getURL()));
+    return all.find((w) => /layer=card/.test(w.webContents.getURL())) || all.find((w) => !/layer=marks/.test(w.webContents.getURL()));
+  };
 
   const hand = startHand();
   await hand.ready;
@@ -335,6 +343,45 @@ async function main() {
     await sleep(600);
     check("the ✕ on a showing card", cancels.length > before, `cancels: ${JSON.stringify(cancels.slice(before))}`);
     await putAway();
+  }
+  // 6b. The speaker on a showing card.
+  {
+    await jump({ x: work.x + 30, y: work.y + 30 });
+    active = true;
+    deps.guide.show("thinking", { app: "Notepad", anchor: { x: work.x + work.width / 2, y: work.y + work.height - 160 } });
+    deps.guide.say("Export is at the top right, next to Share.");
+    const sp = await spot("speak");
+    const before = voiceToggles.length;
+    await glide(sp);
+    await sleep(120);
+    await click();
+    await sleep(600);
+    check("the speaker on a showing card", voiceToggles.length > before, `toggles: ${JSON.stringify(voiceToggles.slice(before))}`);
+    await putAway();
+  }
+  // 6c. Blip over the pill, with the card closed (the voice on): a press on him opens it.
+  {
+    const cw = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && /layer=card/.test(w.webContents.getURL()));
+    if (cw) {
+      knobs.setKnobs({ labels: {}, flags: { "desktop.agent.voiceConfirm": false, "desktop.agent.speak": true, "desktop.agent.serverVoice": false, "desktop.agent.confirmMs": 120000 } });
+      voiceIsOff = false;
+      await jump({ x: work.x + 30, y: work.y + 30 });
+      active = true;
+      deps.guide.show("listening", { app: "Notepad", anchor: { x: work.x + work.width / 2, y: work.y + work.height - 160 } });
+      await sleep(900);
+      const wb = cw.getBounds();
+      const bh = knobs.num("desktop.guide.blipHeight", 84);
+      const him = { x: wb.x + wb.width / 2, y: wb.y + wb.height - 2 - bh * 0.35 };
+      await glide(him);
+      await sleep(120);
+      await click();
+      await sleep(900);
+      const open = await cw.webContents.executeJavaScript(`document.getElementById("card").classList.contains("on")`);
+      check("a press on Blip opens the card", open === true, `card on: ${open}`);
+      voiceIsOff = true;
+      knobs.setKnobs({ labels: {}, flags: { "desktop.agent.voiceConfirm": false, "desktop.agent.speak": false, "desktop.agent.serverVoice": false, "desktop.agent.confirmMs": 120000 } });
+      await putAway();
+    }
   }
   // 7. A click beside the card goes through to the app behind, and answers nothing.
   {

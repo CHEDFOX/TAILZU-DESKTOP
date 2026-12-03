@@ -3644,7 +3644,7 @@ function setupAsk() {
       try { pillWin.webContents.send("pill", { unhover: true }); } catch { /* not loaded yet */ }
     },
     // The card's page: the server's UI bundle when there is one to use, the one built in otherwise (uiBundle.js).
-    loadPage: (w, page) => uiBundle().load(w, page),
+    loadPage: (w, page, opts) => uiBundle().load(w, page, opts),
     // The question's card grows out of the pill, and the pill follows its
     // phases (pillAsk).
     pillAsk,

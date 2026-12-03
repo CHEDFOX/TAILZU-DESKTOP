@@ -48,7 +48,8 @@ function show(m) {
     : K.txt("desktop.guide.askHint", "or tap {key} twice", { key: m.key || "Alt" });
   // THE CARD ON DEMAND (ask.js bare): the question is up, heard and spoken, its rings and marks drawn, but the card itself is
   // not, until "card" says to draw it. A conversation's next question keeps the card as it is.
-  if (!more) S.bare = m.bare === true;
+  // The marks layer never draws the card: it is the other window's.
+  if (!more) S.bare = m.bare === true || MARKS_LAYER;
   if (S.bare) { card.classList.remove("on"); wake(); return; }
   card.classList.add("on");
   capCard();
@@ -186,7 +187,8 @@ const handlers = {
   // Only for the card that is up. The main process drops a voice whose
   // card has gone; this is the second lock. Either way the main process
   // hears it is over, so the next sentence is not held up.
-  voice: (m) => { if (S.shown && (m.audio || m.speak)) speak(m); else bridge.spoken(); },
+  // The card layer speaks (it is Blip's mouth); the marks layer never does, and never answers for a voice it did not play.
+  voice: (m) => { if (MARKS_LAYER) return; if (S.shown && (m.audio || m.speak)) speak(m); else bridge.spoken(); },
   hush: () => stopSpeaking(),
   card: () => openCard(),
   area: (m) => {
@@ -429,6 +431,7 @@ const ANSWERING = new Set(["confirm", "permission"]);
 // let its click through to the app below. Checked a few times a second; sent only when it is different.
 let boxSent = "";
 function sendBox() {
+  if (LAYER) return;
   if (!bridge.cardBox) return;
   const r = card.getBoundingClientRect();
   const up = S.shown && card.classList.contains("on") && r.width > 0 && r.height > 0;
@@ -440,6 +443,9 @@ function sendBox() {
 }
 setInterval(sendBox, 60);
 function hitTest() {
+  // The marks layer takes no click, ever; the card layer is its own window, whose clicks are its own (companionHits).
+  if (MARKS_LAYER) { if (PTR.inside) { PTR.inside = false; bridge.mouse(false); } return; }
+  if (CARD_LAYER) { companionHits(); return; }
   sendBox();
   const r = card.getBoundingClientRect();
   const slack = ANSWERING.has(S.state) ? 28 : 4;
@@ -448,6 +454,58 @@ function hitTest() {
   if (inside !== PTR.inside) { PTR.inside = inside; bridge.mouse(inside); }
 }
 document.addEventListener("mousemove", (e) => { PTR.x = e.clientX; PTR.y = e.clientY; hitTest(); }, { passive: true });
+
+/**
+ * THE CARD'S OWN WINDOW TAKES ITS OWN CLICKS. What is drawn in it (Blip, his antenna, the card) is told to main as the
+ * window's shape: on Windows and Linux the system then gives every click inside those parts to this window and every
+ * other one to the app below, with no tracking of the pointer at all (ask.js companionShape). Where shapes are not
+ * offered (a Mac), main lets clicks through elsewhere and this says when the pointer is on one of the parts.
+ */
+let shapeSent = "";
+const rectOf = (x, y, w, h) => ({ x: Math.floor(x), y: Math.floor(y), w: Math.ceil(w), h: Math.ceil(h) });
+function companionParts() {
+  const parts = [];
+  const bh = Math.max(24, K.num("desktop.guide.blipHeight", 84));
+  if (S.shown || blip.shown()) {
+    const sp = companionSpot();
+    // Him, head, hands and antenna, with room for his gestures.
+    const up = bh * (.5 + .55 * Math.max(1, K.num("desktop.guide.antennaLen", 1.35)));
+    parts.push(rectOf(sp.x - bh * .8, sp.y - up, bh * 1.6, up + COMPANION_FOOT));
+  }
+  if (card.classList.contains("on") && S.shown) {
+    const r = card.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      parts.push(rectOf(r.left - 6, r.top - 6, r.width + 12, r.height + 12));
+      // The antenna between him and the card: what is there to see is there to click.
+      if (S.cur) { const ax = attachX(S.cur); parts.push(rectOf(ax - 14, r.bottom, 28, Math.max(0, companionSpot().y - r.bottom))); }
+    }
+  }
+  return parts;
+}
+function companionHits() {
+  const parts = companionParts();
+  const key = JSON.stringify(parts);
+  if (key !== shapeSent && bridge.companionShape) { shapeSent = key; bridge.companionShape(parts); }
+  const inside = parts.some((p) => PTR.x >= p.x && PTR.x <= p.x + p.w && PTR.y >= p.y && PTR.y <= p.y + p.h);
+  if (inside !== PTR.inside) { PTR.inside = inside; bridge.mouse(inside); }
+}
+if (CARD_LAYER) setInterval(companionHits, 60);
+/** BLIP IS THE BUTTON: a press on him opens the card (or, with it open, leaves it as it is). */
+function onBlip(x, y) {
+  if (!CARD_LAYER || !(S.shown || blip.shown())) return false;
+  const sp = companionSpot(), bh = Math.max(24, K.num("desktop.guide.blipHeight", 84));
+  const up = bh * (.5 + .55 * Math.max(1, K.num("desktop.guide.antennaLen", 1.35)));
+  return x >= sp.x - bh * .8 && x <= sp.x + bh * .8 && y >= sp.y - up && y <= sp.y + COMPANION_FOOT;
+}
+if (CARD_LAYER) {
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !onBlip(e.clientX, e.clientY)) return;
+    // Not over the card itself (its buttons are its own), only over him.
+    if (card.classList.contains("on") && card.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+    e.preventDefault();
+    if (bridge.openCard) bridge.openCard();
+  });
+}
 handlers.cursor = (m) => {
   const x = Number(m && m.x), y = Number(m && m.y);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;

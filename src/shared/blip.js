@@ -102,6 +102,10 @@
     let on = null;            // which cells the figure touches, this frame (kept, not made anew each frame)
     let anchor = [0, 0];
     let tip = null;
+    // THE ANTENNA (the curled one, with the ball): how long it is (1 as he was drawn; Ask's companion has it a little longer),
+    // and, when the card hangs from it, where its ball reaches on the page (`reach`) and how far it has got there (`reachK`).
+    let antLen = 1, reach = null, reachK = 0;
+    let ball = null;          // where the ball is on the page, this frame: what the card hangs from
 
     function pose(name) { if (POSES[name]) poseName = name; }
     function size(h) { H = h; buf = null; }
@@ -225,10 +229,12 @@
       // The antennae, rooted in the skull.
       // The spring (listening): the curled antenna's tip swings with each syllable and settles; the bent one flicks back.
       const spr = springK * Math.max(-1.4, Math.min(1.4, springX));
-      const wob = f.wob, kx = hx - .068 * H + wob + spr * .12 * H, ky = hy - R * 1.62 + Math.abs(spr) * .025 * H;
+      const al = Math.max(.6, Math.min(2.4, antLen));
+      const wob = f.wob, kx = hx - .068 * H + wob + spr * .12 * H, ky = hy - R * (.82 + .8 * al) + Math.abs(spr) * .025 * H;
+      f.ball = [kx, ky];
       c.lineCap = "round"; c.lineJoin = "round";
       const stalks = () => {
-        c.beginPath(); c.moveTo(hx - .045 * H, hy - R * .82); c.quadraticCurveTo(hx - .115 * H + spr * .055 * H, hy - R * 1.34, kx, ky);
+        c.beginPath(); c.moveTo(hx - .045 * H, hy - R * .82); c.quadraticCurveTo(hx - .115 * H + spr * .055 * H, hy - R * (.82 + .52 * al), kx, ky);
         c.moveTo(hx + .05 * H, hy - R * .82); c.lineTo(hx + .092 * H - spr * .012 * H, hy - R * 1.24); c.lineTo(hx + .142 * H - spr * .03 * H, hy - R * 1.17 + Math.abs(spr) * .01 * H);
         c.stroke();
       };
@@ -240,8 +246,11 @@
       // card when the card folds away.) With a voice (`level`) the glow
       // swells and brightens with it, the way the pill's thread is plucked.
       // No glow round the antenna's ball: live, the ball itself turns amber, and that is all.
-      c.fillStyle = ink; c.beginPath(); c.arc(kx, ky, br + .012 * H, 0, TAU); c.fill();
-      c.fillStyle = live ? o.live : pale; c.beginPath(); c.arc(kx, ky, br, 0, TAU); c.fill();
+      // Reaching up to the card, the ball goes with the stalk's end (drawn on the page, after the face): none here.
+      if (!(reach && reachK > .02)) {
+        c.fillStyle = ink; c.beginPath(); c.arc(kx, ky, br + .012 * H, 0, TAU); c.fill();
+        c.fillStyle = live ? o.live : pale; c.beginPath(); c.arc(kx, ky, br, 0, TAU); c.fill();
+      }
       // HEARING YOU: three arcs over the antenna's ball, coming in to it, brighter the louder the voice. His antenna is
       // his ear; at the size he peeks at, a hand held to an ear is only a lump, and this reads at any size.
       if (waveK > .01) {
@@ -381,7 +390,7 @@
     function draw(ctx, ax, ay, t, dpr) {
       step(t);
       anchor = [ax, ay];
-      if (cur.rise < .02) { tip = null; return; }
+      if (cur.rise < .02) { tip = null; ball = null; return; }
 
       const r = dpr || 1;
       // A dot is about 1.6 CSS px: a whole number of device pixels, never under two.
@@ -409,7 +418,7 @@
       // Cut at the edge it stands on, and only there: two cells over the top
       // of its box cut the antenna's ball off at the top of a hop, and its
       // glow off while it listened.
-      const over = cell * 2 + .14 * H;
+      const over = cell * 2 + .14 * H + Math.max(0, antLen - 1) * .8 * .22 * H;
       ctx.beginPath(); ctx.rect(ox - cell * 2, dy0 - over, W + cell * 4, EDGE * H + UP + over); ctx.clip();
       ctx.fillStyle = o.ink;
       ctx.beginPath();
@@ -491,10 +500,46 @@
       ctx.save(); ctx.translate(ox, oy); drawFace(ctx, f.face, t); ctx.restore();
       ctx.restore();
       tip = f.fingertip ? [ox + f.fingertip[0], oy + f.fingertip[1]] : null;
+      // The ball on the page: the head's tilt (about the base of the skull) applied to where drawFace put it.
+      if (f.face.ball) {
+        const fc = f.face, a = fc.angle, px = fc.ball[0] - fc.hx, py = fc.ball[1] - (fc.hy + fc.R);
+        ball = [ox + fc.hx + px * Math.cos(a) - py * Math.sin(a), oy + fc.hy + fc.R + px * Math.sin(a) + py * Math.cos(a)];
+      } else ball = null;
+      // THE CARD HANGS FROM IT: the stalk goes on from the ball up to where the card is held, as far as it has got, with the
+      // ball at its end. Outside the figure's clip, on the page.
+      if (reach && reachK > .02 && ball) drawReach(ctx, ball, [ball[0] + (reach[0] - ball[0]) * reachK, ball[1] + (reach[1] - ball[1]) * reachK], H);
+    }
+
+    /** The stalk from the ball to `to`, in the antennae's own ink and pale core, and the ball at its end. */
+    function drawReach(ctx, from, to, H) {
+      const [pr, pg, pb] = o.pale, pale = `rgb(${pr},${pg},${pb})`, ink = "#0F0D0B";
+      const dx = to[0] - from[0], dy = to[1] - from[1], L = Math.hypot(dx, dy);
+      // A gentle bow, as the curled antenna has, less as it is pulled straight.
+      const bow = Math.min(.06 * H, L * .08);
+      const mx = (from[0] + to[0]) / 2 - (L ? dy / L : 0) * bow, my = (from[1] + to[1]) / 2 + (L ? dx / L : 0) * bow;
+      ctx.save();
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      const line = () => { ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.quadraticCurveTo(mx, my, to[0], to[1]); ctx.stroke(); };
+      ctx.strokeStyle = "rgba(15,13,11,.94)"; ctx.lineWidth = Math.max(2.6, .032 * H); line();
+      ctx.strokeStyle = pale; ctx.lineWidth = Math.max(1, .011 * H); line();
+      const br = .03 * H;
+      ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(to[0], to[1], br + .012 * H, 0, TAU); ctx.fill();
+      ctx.fillStyle = live ? o.live : pale; ctx.beginPath(); ctx.arc(to[0], to[1], br, 0, TAU); ctx.fill();
+      ctx.restore();
     }
 
     return {
       pose, size, draw,
+      /** The curled antenna: { len } (1 as drawn), and { reach: [x, y] | null, k: 0..1 } where the card hangs from it on
+       *  the page, and how far the stalk has stretched there. */
+      antenna(v) {
+        const a = v || {};
+        if (typeof a.len === "number" && Number.isFinite(a.len)) antLen = Math.max(.6, Math.min(2.4, a.len));
+        if ("reach" in a) reach = Array.isArray(a.reach) && a.reach.length === 2 && a.reach.every(Number.isFinite) ? [a.reach[0], a.reach[1]] : null;
+        if (typeof a.k === "number" && Number.isFinite(a.k)) reachK = clamp(a.k);
+      },
+      /** Where the antenna's ball is on the page this frame (null when he is down): what the card hangs from. */
+      antennaBall() { return ball ? [ball[0], ball[1]] : null; },
       // Not drawn this frame (the card it stands on has gone): it still
       // ducks, so it is not left half up for the next card, and shown()
       // can say when it is down.
