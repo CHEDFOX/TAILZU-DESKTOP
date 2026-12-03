@@ -220,6 +220,25 @@ async function run(action, eventValue) {
       }
       return;
     }
+    // Words said by the window's own voice (BotStagePlay): Babbl's Play, in the lesson's own language (`language`, a BCP-47 tag) so a
+    // Spanish word is said by a Spanish voice. One at a time: a second press starts it again.
+    case "speak": {
+      const text = String(resolveValue(action.text) ?? "");
+      try {
+        const synth = window.speechSynthesis;
+        if (!synth || !text.trim()) { await run(action.onDone); return; }
+        synth.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        const lang = typeof action.language === "string" ? action.language : typeof action.voice === "string" ? action.voice : "";
+        if (lang) u.lang = lang;
+        if (action.onDone) {
+          const done = () => { run(action.onDone); };
+          u.onend = done; u.onerror = done;
+        }
+        synth.speak(u);
+      } catch { await run(action.onDone); }
+      return;
+    }
     default: return;
   }
 }

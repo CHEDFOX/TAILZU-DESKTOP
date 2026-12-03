@@ -129,6 +129,10 @@ const COMPONENTS = [
   // build that says all of these; an older installer keeps the screens it has. Not ActionParams: the window has always filled
   // "$state.x" params without declaring it, and the server asks the name of the phone only.
   "BotStage", "BotCrowd", "Vanish", "MentionField", "LiveWords", "DoubleTap", "KitExtras",
+  // A LESSON'S BOT (shared/types/sdui.ts BOT_STAGE_PLAY): BotStage's playWhen (a moment once each time its condition turns true), Vanish's
+  // specks (0: a plain fade) and the speak action, in its words' own language. Babbl keeps him under its lessons only for a build
+  // that says this.
+  "BotStagePlay",
   // PEOPLE AS THEIR OWN TINY BOTS (shared/types/sdui.ts 3j): PersonBot, a person's full tiny bot standing in a size x size box,
   // idling on one loop for the window (sdui/personBot.js), also in each row of MentionField's "@" list from the row's `bot`. Without
   // it the server sends a plain circle in the person's colour. Not a component: FontBricolage, the three Bricolage Grotesque faces
@@ -202,7 +206,7 @@ const VOICE_ON = () => !!(window.tailzuApp && typeof window.tailzuApp.voice === 
 const ACTIONS = [
   "navigate", "back", "switchTab", "callEndpoint", "setState", "toggleState",
   "toggleInArray", "refresh", "openUrl", "toast", "haptic", "sequence",
-  "delay", "reloadScreen",
+  "delay", "reloadScreen", "speak",
   // navigateBack is the important one: the catalog names it fifteen times and
   // this renderer knew only "back", so every back control in the window was
   // drawn, clickable, and did nothing.
