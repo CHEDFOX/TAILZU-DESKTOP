@@ -88,16 +88,29 @@ const { screenFromLink } = require("./links.js");
 // was. Once: after that the folder exists, and nothing is copied again. (A
 // reinstall finds the old folder only where the site's version still keeps
 // it, signed in on this same PC.)
+//
+// BUT NEVER A SIGN-IN THE SITE'S COPY IS STILL USING. Supabase gives a new refresh token at every renewal and stops the
+// old one, and a stopped one presented again is read as stolen: the whole sign-in is ended, on every copy holding it.
+// With the site's copy still installed beside this one (the site's own button installs this copy), bringing its
+// session.json over left two apps renewing one sign-in, and the first renewal after the second signed both out. So with
+// the site's copy installed, everything comes over but the sign-in, and this copy is signed in on its own.
+let storeMoveNote = "";
 if (process.windowsStore) {
   const shared = app.getPath("userData");
   const own = path.join(app.getPath("appData"), "Tailzu Store");
   try {
     if (!fs.existsSync(own)) {
       fs.mkdirSync(own, { recursive: true });
+      const local = process.env.LOCALAPPDATA || path.join(app.getPath("home"), "AppData", "Local");
+      const siteInstalled = ["X0 Bot", "Tailzu", "tailzu-desktop"].some((d) => {
+        try { return fs.readdirSync(path.join(local, "Programs", d)).some((f) => /\.exe$/i.test(f) && !/^uninstall/i.test(f)); } catch { return false; }
+      });
+      const files = ["Local State", "config.json", "desktop-state.json", "bootstrap.json", "shell.json", ...(siteInstalled ? [] : ["session.json"])];
       // "Local State" holds the key safeStorage sealed session.json with: without it the copy could not be opened.
-      for (const f of ["session.json", "Local State", "config.json", "desktop-state.json", "bootstrap.json", "shell.json"]) {
+      for (const f of files) {
         try { fs.copyFileSync(path.join(shared, f), path.join(own, f)); } catch { /* not there: nothing to bring */ }
       }
+      storeMoveNote = siteInstalled ? "first launch: the site's copy is installed, so its sign-in was left with it" : "first launch: brought over what the old folder kept";
     }
     app.setPath("userData", own);
   } catch { /* the default still works */ }
@@ -125,6 +138,22 @@ const sessionPath = app.isPackaged
 // plain 0600 file where there is not (sessionFile.js). A sealed file opens only
 // after `ready`: read again then, and an older build's plain file sealed.
 const sessionFile = createSessionFile({ fs, file: sessionPath, safeStorage, isReady: () => app.isReady(), platform: process.platform });
+
+/**
+ * WHY IT SIGNED OUT, written down: auth.log in the app's data folder, the last 300 lines. Every renewal Supabase refused
+ * (with its own error words), every sign-out and where it came from, a saved sign-in that could not be opened, a sign-in
+ * from the window. Never a token or an email: statuses, Supabase's error codes, and what this app did.
+ */
+const authLogPath = path.join(app.getPath("userData"), "auth.log");
+function authLog(line) {
+  const row = `${new Date().toISOString()} ${app.getVersion()}${process.windowsStore ? " store" : ""} ${String(line).replace(/[\r\n]+/g, " ").slice(0, 400)}`;
+  try {
+    let old = [];
+    try { old = fs.readFileSync(authLogPath, "utf8").split("\n").filter(Boolean); } catch { old = []; }
+    fs.writeFileSync(authLogPath, old.slice(-299).concat(row).join("\n") + "\n");
+  } catch { /* the log is no reason to stop */ }
+}
+if (storeMoveNote) authLog(storeMoveNote);
 function loadSession() { return sessionFile.load(); }
 function saveSession(v) { sessionFile.save(v); }
 
@@ -539,7 +568,13 @@ function storeUpdate() {
   return storeUpdater || (storeUpdater = createStoreUpdate({
     isStore: () => !!process.windowsStore,
     version: () => app.getVersion(),
-    run: runStoreStep,
+    // Installing closes this app by force, as the site's installer does: a renewal under way is finished and saved, and none
+    // starts, before the Store is asked to put the update in (sessionRefresh.js). Still here after it: renewing goes on.
+    run: async (action, opts) => {
+      const installs = action === "install" || action === "request";
+      if (installs) { await refresher.settle(); authLog(`the Store's update is going in (${action}); renewals held`); }
+      try { return await runStoreStep(action, opts); } finally { if (installs) refresher.release(); }
+    },
     settings: () => ({
       enabled: bool("desktop.storeUpdate.enabled", true),
       retryMinutes: num("desktop.storeUpdate.retryMinutes", 45),
@@ -832,6 +867,8 @@ let authSession = loadSession();   // { access_token, refresh_token, expires_at 
 app.whenReady().then(() => {
   if (!authSession && sessionFile.locked()) authSession = loadSession();
   else if (authSession && sessionFile.plain() && sessionFile.canSeal()) saveSession(authSession);
+  // A saved sign-in that is there and cannot be opened (the system's key for it changed or was lost): signed out, and said why.
+  if (!authSession && sessionFile.unreadable()) authLog("signed out: the saved sign-in is there but could not be opened (its key changed)");
 });
 let accountTone = null;            // last value read from the account
 let accountPreset = null;          // the voice it belongs to (personality.activePresetId), when one was read
@@ -914,6 +951,7 @@ const refresher = createRefresher({
   stale: () => tokenStale(),
   // Signed out for real: fall back to the device tone rather than keep showing an account this process can no longer reach.
   signedOut: () => { signedOut(); refreshTray(); },
+  log: authLog,
 });
 async function refreshSession() {
   if (!authSession || !authSession.refresh_token) return;
@@ -2553,6 +2591,7 @@ ipcMain.handle("app:setConfig", (e, key, value) => {
 });
 ipcMain.handle("app:setSession", (e, v) => {
   if (!fromApp(e)) return null;
+  authLog(v && typeof v === "object" ? "signed in from the window" : "signed out from the window (they chose to)");
   // The window signed in or out. The tray shares the session, so it adopts it
   // here — and signing out drops the tone too, or the tray would go on
   // showing (and dictating with) the tone of an account nobody is in.
