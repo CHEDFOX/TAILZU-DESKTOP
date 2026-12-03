@@ -42,7 +42,7 @@ const wctx = wave.getContext("2d");
 // looks changes; what it does is the same. ?demo&bots shows it on the review page.
 const BOTS = () => K.bool("bots.app", false) || (DEMO && params.has("bots"));
 const look = () => document.documentElement.classList.toggle("bots", BOTS());
-const blip = window.TailzuBlip.createBlip({ height: K.num("desktop.guide.blipHeight", 112) });
+const blip = window.TailzuBlip.createBlip({ height: K.num("desktop.guide.blipHeight", 84) });
 
 // ---- time -----------------------------------------------------------------------
 let virtual = 0;

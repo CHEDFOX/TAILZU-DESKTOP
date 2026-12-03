@@ -58,7 +58,8 @@ function createSessionFile(o) {
     }
     kind = "sealed";
     if (!canSeal()) return null;
-    try { return JSON.parse(o.safeStorage.decryptString(Buffer.from(raw))); } catch { return null; }
+    // Sealed, the key store is there, and it still will not open: its key changed. Said so (unreadable()), not just null.
+    try { return JSON.parse(o.safeStorage.decryptString(Buffer.from(raw))); } catch { kind = "unreadable"; return null; }
   }
 
   /** Keeps the session (sealed when it can be), or removes the file for null. */
@@ -96,6 +97,8 @@ function createSessionFile(o) {
     locked: () => kind === "sealed" && !canSeal(),
     /** The file on disk is plain JSON (an older build's, or no key store here). */
     plain: () => kind === "plain",
+    /** A sealed file the key store could not open: the system's key for it changed or was lost. */
+    unreadable: () => kind === "unreadable",
   };
 }
 

@@ -85,6 +85,10 @@ test("signed out removes the file; a file nobody can open is no session", () => 
   assert.strictEqual(r.store.load(), null);
   fs.writeFileSync(r.file, Buffer.from([1, 2, 3, 4]));
   assert.strictEqual(r.store.load(), null);
+  // A sealed file the key store will not open is said to be unreadable (its key changed), not merely absent.
+  assert.strictEqual(r.store.unreadable(), true);
+  r.store.save(SESSION);
+  assert.strictEqual(r.store.unreadable(), false);
   r.remove();
 });
 

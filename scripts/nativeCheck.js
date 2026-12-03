@@ -12,6 +12,7 @@
 //   node scripts/nativeCheck.js winstore  the Store copy's self-update script (and the update
 //                                         card's Store request) parses, loads
 //                                         the Store's WinRT types and answers in JSON
+//   node scripts/nativeCheck.js winopen   what Ask opens on Windows comes to the front
 //   node scripts/nativeCheck.js winagent  Ask's Windows UIA helper answers a ping
 //                                         (its look, OCR, pool and caret all
 //                                         ready), a snapshot, a look at the
@@ -291,7 +292,58 @@ if (which === "mac") {
   agent.stdin.write(['{"id":1,"cmd":"ping"}', '{"id":2,"cmd":"snapshot","max":20}',
     '{"id":3,"cmd":"look","maxSide":640,"budgetMs":4000}', '{"id":4,"cmd":"caret","budgetMs":3000}',
     '{"id":5,"cmd":"page","chars":4000,"budgetMs":3000}'].join("\n") + "\n");
+} else if (which === "winopen") {
+  // What Ask opens comes to the FRONT, not into the taskbar (uia-agent.ps1 TzBringForward), run for real on the
+  // Windows runner's desktop: the helper opens Notepad by name; Notepad started by someone else, minimised, is brought
+  // forward by "front" with the windows from before; and "windows" answers a list of handles. Each must end with the
+  // window in front (front: true), or this fails.
+  const ud = require("../src/agent/driver/uiaDriver.js");
+  const cmd = ud.defaultCommand();
+  const agent = spawn(cmd.cmd, cmd.args, { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+  agent.on("error", (e) => { console.error("uia-agent did not start:", e.message); process.exit(1); });
+  const waiting = new Map();
+  let buf = "";
+  agent.stdout.setEncoding("utf8");
+  agent.stdout.on("data", (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      let a = null;
+      try { a = JSON.parse(line); } catch { continue; }
+      const w = a && waiting.get(a.id);
+      if (w) { waiting.delete(a.id); w(a); }
+    }
+  });
+  let seq = 0;
+  const ask = (msg, ms = 20000) => new Promise((resolve) => {
+    const id = ++seq;
+    const t = setTimeout(() => { waiting.delete(id); resolve({ ok: false, error: "timeout" }); }, ms);
+    waiting.set(id, (a) => { clearTimeout(t); resolve(a); });
+    agent.stdin.write(JSON.stringify(Object.assign({ id }, msg)) + "\n");
+  });
+  const fail = (why) => { console.error(why); try { execFileSync("taskkill", ["/IM", "notepad.exe", "/F"], { stdio: "ignore" }); } catch { /* none left */ } agent.kill(); process.exit(1); };
+  (async () => {
+    const ping = await ask({ cmd: "ping" }, 60000);
+    if (!ping.ok) fail("uia-agent did not answer its ping: " + JSON.stringify(ping));
+    const w = await ask({ cmd: "windows" });
+    if (!w.ok || !Array.isArray(w.windows)) fail("windows is not a list: " + JSON.stringify(w));
+    console.log(`windows: ${w.windows.length} app windows on the desktop`);
+    const opened = await ask({ cmd: "open", app: "Notepad" });
+    console.log("open Notepad:", JSON.stringify(opened));
+    if (!opened.ok || opened.front !== true) fail("Notepad opened by name did not come to the front");
+    // Someone else's Notepad, minimised: brought forward and restored.
+    const before = await ask({ cmd: "windows" });
+    execFileSync("powershell.exe", ["-NoProfile", "-Command", "Start-Process notepad.exe -WindowStyle Minimized"]);
+    const front = await ask({ cmd: "front", before: before.windows, hint: "notepad", waitMs: 5000 });
+    console.log("front after a minimised Notepad:", JSON.stringify(front));
+    if (!front.ok || front.front !== true) fail("a minimised Notepad was not brought to the front");
+    try { execFileSync("taskkill", ["/IM", "notepad.exe", "/F"], { stdio: "ignore" }); } catch { /* gone already */ }
+    agent.stdin.end();
+    console.log("what Ask opens comes to the front");
+  })();
 } else {
-  console.error("usage: node scripts/nativeCheck.js win|mac|winagent");
+  console.error("usage: node scripts/nativeCheck.js win|mac|winagent|winstore|winopen");
   process.exit(2);
 }

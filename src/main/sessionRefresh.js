@@ -38,11 +38,20 @@ function refusedForGood(status, body) {
  *   reload()           the session as it is on disk now (or null)
  *   stale()            whether the access token needs renewing
  *   signedOut()        what happens once the sign-in is gone
+ *   log(line)          what happened, for auth.log: never a token, only statuses and Supabase's own error words
  *   settleMs           how long settle() waits for a renewal under way (default 8000)
  *   holdMs             how long a hold lasts at most (default 120000)
  * }
  */
 function createRefresher(o) {
+  const log = (line) => { try { if (typeof o.log === "function") o.log(line); } catch { /* a log is no reason to stop */ } };
+  /** Supabase's answer, in a few words and never a token: "400 refresh_token_already_used (Invalid Refresh Token: Already Used)". */
+  const why = (r) => {
+    const b = r && r.body && typeof r.body === "object" ? r.body : {};
+    const code = String(b.error_code || b.code || b.error || "").slice(0, 60);
+    const msg = String(b.msg || b.message || b.error_description || "").replace(/[A-Za-z0-9_-]{24,}/g, "…").slice(0, 120);
+    return `${r ? r.status : "?"}${code ? " " + code : ""}${msg ? ` (${msg})` : ""}`;
+  };
   let refreshing = null;
   let held = false;
   let holdTimer = null;
@@ -75,17 +84,20 @@ function createRefresher(o) {
     try {
       let r = await once(s.refresh_token);
       if (!r.ok && refusedForGood(r.status, r.body)) {
+        log(`renewal refused: ${why(r)}`);
         // Spent here, but perhaps renewed and saved by another copy of this app since: the file is read again.
         const disk = o.reload();
         if (disk && disk.refresh_token && disk.refresh_token !== s.refresh_token) {
+          log("a newer sign-in was on disk; trying it");
           o.adopt(disk);
           r = await once(disk.refresh_token);
         }
       }
       if (r.ok) { o.adopt(r.session); return; }
-      if (refusedForGood(r.status, r.body)) { o.adopt(null); o.signedOut(); }
+      if (refusedForGood(r.status, r.body)) { log(`signed out: Supabase refused the renewal for good: ${why(r)}`); o.adopt(null); o.signedOut(); return; }
       // Anything else: not a no from Supabase. The session stays, and the next request tries again.
-    } catch { /* unreachable, not refused: keep the session and try again */ }
+      log(`renewal not made, kept signed in: ${why(r)}`);
+    } catch (e) { log(`renewal not sent, kept signed in: ${String((e && e.message) || e).slice(0, 80)}`); }
   }
 
   return {

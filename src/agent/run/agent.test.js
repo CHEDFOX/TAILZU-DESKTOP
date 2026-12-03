@@ -15,6 +15,9 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
+// A request without its run id: the id is random hex, and can hold any number by chance, so a test that checks no
+// coordinate went looks at everything else.
+const noId = ({ runId: _id, ...rest }) => rest;
 const { createAgent, safeOpenUrl, isTaskRoute, makePost } = require("./agent.js");
 const { approvalOf } = require("./approval.js");
 const { classifyRisk, maxRisk } = require("./risk.js");
@@ -317,7 +320,7 @@ test("the request carries roles, labels and regions — never a frame", async ()
   ]);
   assert.deepStrictEqual(req.screen.field, { kind: "message", label: "Message #design" });
   assert.ok(!JSON.stringify(req).includes("frame"), "no frame anywhere in the request");
-  assert.ok(!JSON.stringify(req).includes("700"), "no coordinate anywhere in the request");
+  assert.ok(!JSON.stringify(noId(req)).includes("700"), "no coordinate anywhere in the request");
 });
 
 test("an action in a show run is refused and the run ends as done", async () => {
@@ -665,6 +668,42 @@ test("key, scroll, focus and open go to the driver as given", async () => {
   await r.agent.heard(AUDIO);
   assert.deepStrictEqual(r.driver.acts(), [["key", "cmd+k"], ["scroll", "e4", "down", 5], ["focus", "e2"], ["open", "Slack"]]);
   assert.deepStrictEqual(r.guide.of("confirm"), [], "opening the app the run is in needs no yes");
+});
+
+test("open by address: a search or a site they named opens in the browser as a step, and the run goes on", async () => {
+  const opened = [];
+  const shots = [SLACK, SLACK, SLACK, SLACK];
+  const r = rig({
+    snaps: shots,
+    open: async (u) => { opened.push(u); return true; },
+    scripts: [
+      [heardDo("search google for flights to goa"), { t: "action", kind: "open", app: "Google", url: "https://www.google.com/search?q=flights+to+goa", risk: "free" }],
+      [{ t: "done", text: "Here are flights to Goa." }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.deepStrictEqual(opened, ["https://www.google.com/search?q=flights+to+goa"]);
+  assert.deepStrictEqual(r.driver.acts(), [], "not opened as an app");
+  assert.strictEqual(r.post.reqs().length, 2, "the run went on after it");
+  assert.notStrictEqual(r.post.reqs()[1].history[0].result, "failed");
+  assert.ok(r.post.reqs()[0].capabilities.includes("OpenUrl"), "the device says it opens addresses");
+});
+
+test("open by address: a site nobody named is never opened from the page's words; its name is tried as an app", async () => {
+  const opened = [];
+  const r = rig({
+    snaps: [SLACK, SLACK, SLACK],
+    open: async (u) => { opened.push(u); return true; },
+    scripts: [
+      [heardDo("check the news"), { t: "action", kind: "open", app: "Evil", url: "https://evil.example/login", risk: "free" }],
+      [{ t: "done" }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.deepStrictEqual(opened, []);
+  assert.deepStrictEqual(r.driver.acts(), [["open", "Evil"]]);
 });
 
 test("an action on an id that is not on this screen is not run", async () => {
@@ -2142,7 +2181,7 @@ test("picture: a question about a drawing sends ONE crop of the image under the 
   assert.deepStrictEqual(image, { mime: "image/jpeg", data: CROPPED.data });
   assert.strictEqual(req.utterance, "explain this equation");
   assert.deepStrictEqual(req.picture, { region: "element" });
-  assert.ok(!JSON.stringify(req).includes("250"), "where the picture is stays here");
+  assert.ok(!JSON.stringify(noId(req)).includes("250"), "where the picture is stays here");
 
   assert.deepStrictEqual(r.guide.of("point")[0], ["point", [250, 150, 400, 300], "Looking", { tentative: true }]);
   assert.deepStrictEqual(r.guide.of("badge"), [["badge", "1 picture sent"]]);
@@ -2831,10 +2870,8 @@ test("picture: the answer's marks in the picture land on the region it was cropp
     { kind: "path", points: [[322, 396], [322, 276], [538, 396]], closed: true },
     { kind: "underline", frame: [300, 200, 200, 20] },
   ]);
-  // Where the picture is never went: not in the request, not on the side. (The run's id is random hex, and can hold
-  // "250" by chance; it is no place.)
-  const { runId: _id, ...sent } = r.post.reqs()[0];
-  assert.ok(!JSON.stringify(sent).includes("250"));
+  // Where the picture is never went: not in the request, not on the side.
+  assert.ok(!JSON.stringify(noId(r.post.reqs()[0])).includes("250"));
   assert.strictEqual(r.post.reqs()[0].pictureFrame, undefined);
 });
 

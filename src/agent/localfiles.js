@@ -863,7 +863,8 @@ function createLocalFiles(opts) {
         const again = guard(args.path);
         if (!again.ok || again.real !== g.real) return { ok: false, text: txt("desktop.files.moved", "It moved, so I didn’t open it."), note: txt("desktop.files.movedNote", "it moved"), done: 0, failed: 1 };
         if (reveal) { shell.showItemInFolder(g.real); return { ok: true, text: txt("desktop.files.showing", "Showing {name}.", { name: shown(g) }), note: txt("desktop.files.shownNote", "shown"), done: 1, failed: 0 }; }
-        const err = await shell.openPath(g.real);
+        // In front in its app, not behind the one they were in (main.js openInFront), where that can be done.
+        const err = typeof o.inFront === "function" ? await o.inFront(() => shell.openPath(g.real), path.parse(g.real).name) : await shell.openPath(g.real);
         return err ? { ok: false, text: txt("desktop.files.wontOpen", "It wouldn’t open."), note: txt("desktop.files.wontOpenNote", "wouldn’t open"), done: 0, failed: 1 }
           : { ok: true, text: txt("desktop.files.opened", "Opened {name}.", { name: shown(g) }), note: txt("desktop.files.openedNote", "opened"), done: 1, failed: 0 };
       },

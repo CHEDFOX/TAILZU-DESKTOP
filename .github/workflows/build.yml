@@ -232,6 +232,8 @@ jobs:
         run: node scripts/nativeCheck.js win
       - name: Check the Ask UIA helper
         run: node scripts/nativeCheck.js winagent
+      - name: Check that what Ask opens comes to the front
+        run: node scripts/nativeCheck.js winopen
       - name: Check the Store copy's self-update script
         run: node scripts/nativeCheck.js winstore
       - name: Build installer
@@ -239,6 +241,19 @@ jobs:
           npm ci
           npm run icon
           npx electron-builder --win --publish never
+      # Ask's card, clicked for real on this Windows desktop (scripts/guideClicks.js): a hand's move and a pause, a quick
+      # click, a pointer that jumps onto a button, a card under a still pointer, the X, a second card, a click beside
+      # it. A card whose buttons stop taking clicks holds the release back (it did, on every card after the first, until
+      # the window stopped being hidden between cards). A machine that cannot click at all only warns.
+      - name: Click Ask's card for real
+        timeout-minutes: 6
+        env:
+          GUIDE_CLICKS_LOG: ${{ runner.temp }}\guide-clicks.log
+        run: |
+          npx electron scripts/guideClicks.js
+          $code = $LASTEXITCODE
+          Get-Content $env:GUIDE_CLICKS_LOG
+          exit $code
       - uses: actions/upload-artifact@v4
         with:
           name: Tailzu-win

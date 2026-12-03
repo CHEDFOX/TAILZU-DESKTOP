@@ -82,7 +82,7 @@ const frontApp = require("../../context/frontApp.js");
 const resolver = require("../resolver.js");
 const localFiles = require("../localfiles.js");
 const { TEXT } = require("./text.js");
-const { safeOpenUrl } = require("./openLink.js");
+const { safeOpenUrl, openableUrl } = require("./openLink.js");
 const { appCandidates, siteFor } = require("./apps.js");
 const { isTaskRoute, CARD_BUTTONS, approvalOf } = require("./approval.js");
 const { str, squash, clip, errText, isFrame, elementsOf, focusedOf, within, sleep, WEB_APPS } = require("./helpers.js");
@@ -643,7 +643,9 @@ function createAgent(deps) {
     }
     // "This computer": the person's own files, offered to the planner only when this copy can do them.
     // What this copy can do beyond the basics: the person's files, and several actions from one answer (chain).
-    const caps = [...(canDevice() ? ["DeviceFiles"] : []), ...(bool("desktop.agent.batch", true) ? ["ActionBatch"] : [])];
+    // OpenUrl: an OPEN may be a web page by its address (openPage), opened in the browser as a step of the run.
+    const caps = [...(canDevice() ? ["DeviceFiles"] : []), ...(bool("desktop.agent.batch", true) ? ["ActionBatch"] : []),
+      ...(typeof d.open === "function" && bool("desktop.agent.openUrl", true) ? ["OpenUrl"] : [])];
     if (caps.length) req.capabilities = caps;
     if (run.history.length) req.history = run.history.slice(-historyMax()).map((h) => Object.assign({}, h));
     if (run.job) req.job = { goal: run.job.goal, plan: run.job.plan.slice(), done: run.job.done.slice(), notes: run.job.notes.slice() };
@@ -1169,9 +1171,25 @@ function createAgent(deps) {
         return drive("scroll", id, dir, Math.max(1, num("desktop.agent.scrollLines", 5)));
       }
       case "focus": return drive("focus", id);
-      case "open": return openApp(squash(a.app || a.text));
+      case "open": return a.url ? openPage(run, str(a.url), squash(a.app || "")) : openApp(squash(a.app || a.text));
       default: return { ok: false, error: "unknown action" };
     }
+  }
+
+  /**
+   * OPEN, BY ITS ADDRESS: a web page as one step of a run ("search Google for flights" is its results page, "open
+   * github.com/x" that page), in their browser, brought to the front, and the run goes on from it. Only a page
+   * openableUrl allows: the known sites and hand-offs, a site's own search, or a site they named themselves. Anything
+   * else is tried as the site's name, the way an older server's OPEN would have come.
+   */
+  async function openPage(run, url, name) {
+    const page = openableUrl(url, saidSoFar(run));
+    if (page && typeof d.open === "function") {
+      try { if ((await d.open(page)) !== false) return { ok: true, page: true }; } catch (e) { log(`agent ${run.tag}: page open failed: ${errText(e)}`); }
+      return { ok: false, error: "open failed" };
+    }
+    log(`agent ${run.tag}: a page this app does not open as a step; trying the site's name`);
+    return name ? openApp(name) : { ok: false, error: "not_found" };
   }
 
   /**

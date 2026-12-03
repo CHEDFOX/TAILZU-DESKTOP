@@ -132,8 +132,11 @@ function runDemo(scene) {
     const v = Math.sin(Math.floor(ms / 90) * 12.9898) * 43758.5453, rnd = v - Math.floor(v);
     return .25 + .55 * Math.abs(Math.sin(ms / 260)) * rnd;
   };
+  // The bands as the recorder sends them for a real voice: the loud low bands near 1, the higher ones less.
+  const bandsOf = (v, ms) => Array.from({ length: 12 }, (_, i) => clamp(v * 1.25 * (1 - i * .055) * (.7 + .3 * Math.sin(ms / 59 + i * 1.7))));
   every(() => {
-    send({ type: "level", v: S.state === "listening" ? voice(now()) : 0 });
+    const v = S.state === "listening" ? voice(now()) : 0;
+    send({ type: "level", v, bands: bandsOf(v, now()) });
     if (DICT.on) send({ type: "peekLevel", v: voice(now()) });
   }, 90);
   /**

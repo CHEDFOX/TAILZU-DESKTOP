@@ -175,20 +175,17 @@ test("held still (reduced motion): the same frame whenever it is drawn, through 
   assert.notDeepStrictEqual(frameAt(m, 2.27), m1);
 });
 
-test("the voice swells the lit antenna's glow, and only while it is lit", () => {
-  const glow = (log) => log.filter((l) => l.startsWith("fill()") && l.includes("#E8A23C") && !l.endsWith(" 1"));
-  const quiet = peeking((x) => { x.still(true); x.level(0); });
+test("no glow round the antenna, however loud: lit, its ball itself turns amber", () => {
+  const amber = (log) => log.filter((l) => l.startsWith("fill()") && l.includes("#E8A23C"));
   const loud = peeking((x) => { x.still(true); x.level(1); });
-  const q = glow(frameAt(quiet, 1)), l = glow(frameAt(loud, 1));
-  assert.strictEqual(q.length, 1); assert.strictEqual(l.length, 1);
-  assert.match(q[0], / 0\.25$/);
-  assert.match(l[0], / 0\.7$/);
-  // Nonsense is no voice, and past 1 is 1.
-  loud.level(NaN); assert.deepStrictEqual(glow(frameAt(loud, 1)), q);
-  loud.level(7); assert.deepStrictEqual(glow(frameAt(loud, 1)), l);
-  // Not lit (the microphone closed): no glow, however loud.
-  loud.live(false); assert.strictEqual(glow(frameAt(loud, 1)).length, 0);
+  const lit = amber(frameAt(loud, 1));
+  // One amber fill, the ball, drawn whole: nothing faint round it.
+  assert.strictEqual(lit.length, 1);
+  assert.match(lit[0], / 1$/);
+  // Not lit (the microphone closed): no amber at all.
+  loud.live(false); assert.strictEqual(amber(frameAt(loud, 1)).length, 0);
 });
+
 
 test("a nod dips the head and is over in 340 ms; held still, there is none", () => {
   const plain = peeking();

@@ -123,6 +123,9 @@ function answer(msg) {
   if (msg.cmd === "ping") return { id: msg.id, ok: true, pong: true };
   if (msg.cmd === "caret") return caretAnswer(msg);
   if (msg.cmd === "snapshot") return snapshotAnswer(msg);
+  // The app windows by handle, and what front was asked, echoed for the tests.
+  if (msg.cmd === "windows") return { id: msg.id, ok: true, windows: [101, 102] };
+  if (msg.cmd === "front") return { id: msg.id, ok: true, front: true, asked: { before: msg.before, hint: msg.hint, waitMs: msg.waitMs } };
   if (msg.cmd === "look") {
     if (mode === "badlook") return badLookAnswer(msg);
     if (mode === "nowindow") return { id: msg.id, ok: false, error: "no_window" };

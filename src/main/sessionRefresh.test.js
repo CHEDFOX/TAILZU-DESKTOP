@@ -30,6 +30,7 @@ function rig(answers, o = {}) {
     signedOut: () => { st.out += 1; },
     settleMs: o.settleMs ?? 200,
     holdMs: o.holdMs ?? 60_000,
+    log: (line) => { (st.log = st.log || []).push(line); },
   });
   return { r, st };
 }
@@ -104,4 +105,21 @@ test("what counts as Supabase saying the sign-in is gone", () => {
   assert.strictEqual(refusedForGood(403, { error: "invalid_grant" }), false);
   assert.strictEqual(refusedForGood(400, null), false);
   assert.strictEqual(refusedForGood(400, { error: "validation_failed", msg: "bad email" }), false);
+});
+
+test("why it signed out is written down, in Supabase's own words, and never a token", async () => {
+  const { r, st } = rig([json(400, { error_code: "refresh_token_already_used", msg: "Invalid Refresh Token: Already Used r1" })]);
+  await r.refresh();
+  assert.strictEqual(st.out, 1);
+  assert.ok(st.log.some((l) => /^signed out: Supabase refused the renewal for good: 400 refresh_token_already_used/.test(l)), st.log.join(" | "));
+  // A long token-like run in Supabase's words is not written down.
+  const leaky = rig([json(401, { error: "invalid_grant", error_description: "bad token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9xyz" })]);
+  await leaky.r.refresh();
+  assert.ok(!leaky.st.log.join(" ").includes("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"));
+  assert.ok(!st.log.join(" ").includes("a1"));
+  // Not a no: kept, and said so.
+  const kept = rig([json(503, {})]);
+  await kept.r.refresh();
+  assert.strictEqual(kept.st.out, 0);
+  assert.ok(kept.st.log.some((l) => /^renewal not made, kept signed in: 503/.test(l)));
 });

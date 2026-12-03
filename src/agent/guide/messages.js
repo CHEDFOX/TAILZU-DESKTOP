@@ -25,6 +25,8 @@ function show(m) {
   const more = m.thread === true && !first;
   if (!more) {
     S.slid = false; clearTurns();
+    // A new card: Blip picks where he first peeks from (frame.js roamStep).
+    S.cardSeq = (S.cardSeq || 0) + 1;
     // A conversation says so itself, right after (mute): until then this is
     // a question's card, with no microphone button and no chat.
     delete card.dataset.convo; $("mute").hidden = true; S.muteKey = "";
@@ -104,7 +106,7 @@ const handlers = {
   // The label, when there is one, is what it is doing ("Pressing Export"),
   // in the eyebrow.
   state: (m) => { if (m.risk) S.risk = m.risk; setState(m.state, m.label ? String(m.label).slice(0, 34) : ""); fit(); },
-  level: (m) => { S.levelTo = Math.max(0, Math.min(1, Number(m.v) || 0)); },
+  level: (m) => { S.levelTo = Math.max(0, Math.min(1, Number(m.v) || 0)); waveHeard(m, now() / 1000); },
   // In a conversation their words are a chat bubble, not a quotation.
   heard: (m) => { S.heard = m.text ? String(m.text) : ""; $("heard").textContent = S.heard && !inConvo() ? "“" + S.heard + "”" : S.heard; fit(); },
   // A CONVERSATION'S MICROPHONE (ask.js MUTE): this card is a conversation's
