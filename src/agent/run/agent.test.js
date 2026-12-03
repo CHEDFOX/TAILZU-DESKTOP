@@ -993,7 +993,7 @@ test("a press that lands on a bank site in the same browser ends the run without
   assert.strictEqual(r.post.requests.length, 1, "the bank page is never posted");
   assert.deepStrictEqual(r.guide.of("state").at(-1), ["state", "done", TEXT.blocked]);
   assert.strictEqual(r.agent.active(), false);
-  const sent = JSON.stringify(r.post.reqs());
+  const sent = JSON.stringify(r.post.reqs().map(noId)); // the run id is random hex, and "4321" can turn up in it
   for (const secret of ["12,345", "4321", "me@example.com", "Inbox (3)"]) assert.ok(!sent.includes(secret), secret);
   assert.ok(!r.logs.join("\n").includes("Chase Online - Accounts"), "the title is not logged either");
 });
