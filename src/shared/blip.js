@@ -216,11 +216,7 @@
       // (At a quarter of whatever the caller draws it at: Blip fades with the
       // card when the card folds away.) With a voice (`level`) the glow
       // swells and brightens with it, the way the pill's thread is plucked.
-      if (live) {
-        const a0 = c.globalAlpha, lv = clamp(level);
-        c.fillStyle = o.live; c.globalAlpha = a0 * (.25 + .45 * lv);
-        c.beginPath(); c.arc(kx, ky, br * (2.1 + 2.2 * lv), 0, TAU); c.fill(); c.globalAlpha = a0;
-      }
+      // No glow round the antenna's ball: live, the ball itself turns amber, and that is all.
       c.fillStyle = ink; c.beginPath(); c.arc(kx, ky, br + .012 * H, 0, TAU); c.fill();
       c.fillStyle = live ? o.live : pale; c.beginPath(); c.arc(kx, ky, br, 0, TAU); c.fill();
       // HEARING YOU: three arcs over the antenna's ball, coming in to it, brighter the louder the voice. His antenna is
