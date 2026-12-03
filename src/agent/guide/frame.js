@@ -233,10 +233,12 @@ function frame() {
     const listening = S.state === "listening" && ROAM.phase === "up";
     const lean = listening && !reduced ? { tilt: -0.12 + 0.05 * Math.sin(t * 2.2) } : {};
     // How he listens: desktop.guide.listenStyle, any of waves, ripple, spring, eye and mouth joined by + (blip.js tweak).
-    const styles = listening ? String(K.str("desktop.guide.listenStyle", "waves")).toLowerCase().split(/[+,\s]+/) : [];
+    const styles = listening ? String(K.str("desktop.guide.listenStyle", "ripple+spring+eye")).toLowerCase().split(/[+,\s]+/) : [];
     const how = {};
     for (const k of ["waves", "ripple", "spring", "eye", "mouth"]) if (styles.includes(k)) how[k] = 1;
     if (typeof blip.tweak === "function") blip.tweak(Object.assign(lean, roamTweak(t), how));
+    // Speaking, his mouth follows his own voice (speech.js speechLevel), unless the server turns it off.
+    if (typeof blip.talk === "function") blip.talk(K.bool("desktop.guide.talkMouth", true) ? speechLevel() : -1);
     // The voice as it comes, not smoothed: his syllables are its jumps.
     if (typeof blip.level === "function") blip.level(S.state === "listening" ? S.levelTo : 0);
     if (listening) {
