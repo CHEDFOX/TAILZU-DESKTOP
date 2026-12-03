@@ -3845,3 +3845,25 @@ test("split: the card's window goes after the fold, and the pill has its Blip ba
   await until(() => !cardWin.visible, 1500);
   assert.deepStrictEqual(blip, [true, false]);
 });
+
+test("split: Blip and the card stand where they cover least, and stay put for a small gain", async () => {
+  const { h, cardWin } = await splitRun({ knobs: { "desktop.agent.thread": false, "desktop.agent.doneMs": 60000, "desktop.guide.spotPointer": 0 } });
+  // Where it was made, or last put (the fake window keeps what it was made with in `o`).
+  const at = () => { const b = cardWin.bounds || cardWin.o; return { cx: b.x + b.width / 2, bottom: b.y + b.height }; };
+  // Little on the screen: the bottom right, on the work area's floor.
+  assert.ok(at().cx > WORK.x + WORK.width / 2, "on the right");
+  assert.ok(Math.abs(at().bottom - (WORK.y + WORK.height - 12)) <= 1, "on the floor of the work area");
+  // A window's text all over the bottom right: they go where there is none.
+  const busy = [];
+  for (let y = WORK.y + WORK.height - 500; y < WORK.y + WORK.height; y += 24) busy.push({ frame: [WORK.x + WORK.width - 520, y, 500, 18], kind: "text" });
+  h.deps().guide.busy(busy);
+  await until(() => at().cx < WORK.x + WORK.width - 400, 1000);
+  const moved = at();
+  // A little text where they are now is not worth a move.
+  h.deps().guide.busy(busy.concat([{ frame: [moved.cx - 20, moved.bottom - 30, 40, 10], kind: "text" }]));
+  await sleep(250);
+  assert.deepStrictEqual(at(), moved, "they stay");
+  // The answer's ring where they stand: they move clear of it.
+  h.deps().guide.point([moved.cx - 30, moved.bottom - 60, 60, 40], "Export");
+  await until(() => at().cx !== moved.cx || at().bottom !== moved.bottom, 1000);
+});

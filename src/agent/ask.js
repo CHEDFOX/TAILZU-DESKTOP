@@ -224,7 +224,7 @@ function createAsk(ctx) {
     ready = false;
     queue.length = 0;
     marksHere = 0;
-    split = bool("desktop.guide.companion", true) && typeof ctx.loadPage === "function";
+    if (!cwin || cwin.isDestroyed()) split = bool("desktop.guide.companion", true) && typeof ctx.loadPage === "function";
     // THE PILL'S RECIPE: never focused (the app you asked about keeps the
     // keyboard, and a paste still lands in it), click-through except over the
     // card, over full-screen apps and every Space. A Mac's frameless panel is
@@ -296,25 +296,92 @@ function createAsk(ctx) {
    * on Blip or the card and the app below every other one. Where shapes are not offered (a Mac) it lets clicks through
    * except where its page says the pointer is on one of them (guide:mouse).
    */
-  function companionBounds(display, pill) {
-    const area = display.workArea || display.bounds;
-    const w = Math.round(Math.max(200, num("desktop.guide.width", 348) + 32));
-    const cx = pill ? pill.x + pill.w / 2 : area.x + area.width / 2;
-    const bottom = pill ? pill.y + num("desktop.guide.companionSink", 3) : area.y + area.height - num("desktop.guide.companionLift", 56);
-    const tall = Math.max(240, Math.min(area.height - 16, num("desktop.guide.companionMaxH", 760)));
-    const x = Math.round(Math.max(area.x, Math.min(area.x + area.width - w, cx - w / 2)));
-    const y = Math.round(Math.max(area.y, bottom - tall));
-    return { x, y, width: w, height: Math.round(bottom - y) };
+  /**
+   * WHERE BLIP AND THE CARD STAND: the spot on the display that covers least of what is on it. Each candidate is where his
+   * feet are (the column's bottom middle): the bottom corners and middle, and the sides a little above the middle. What
+   * they would cover is weighed: the answer's rings and marks most (that is what the answer is about), then what has the
+   * cursor and the pointer, then the window's text and controls. The card is counted at the size it was last, open or
+   * not, so opening it never has to move them. They move only for a spot clearly better than where they are.
+   */
+  let busyRects = [];          // what is on the screen, screen DIP: { x, y, w, h, wt }
+  let markRects = [];          // the answer's rings and marks, screen DIP
+  let spotAt = null;           // where they stand now: { cx, bottom, display id }
+  let cardH = 200;             // the card's height when it was last drawn
+  const colW = () => Math.round(Math.max(200, num("desktop.guide.width", 348) + 32));
+  function candidates(area) {
+    const m = num("desktop.guide.companionMargin", 12), w = colW();
+    const left = area.x + w / 2 + m, right = area.x + area.width - w / 2 - m, mid = area.x + area.width / 2;
+    const low = area.y + area.height - m, high = area.y + area.height * .6;
+    return [{ cx: right, bottom: low }, { cx: left, bottom: low }, { cx: mid, bottom: low }, { cx: right, bottom: high }, { cx: left, bottom: high }];
   }
-  const shapes = () => platform !== "darwin" && bool("desktop.guide.companionShape", true);
-  function ensureCompanion(display, pill) {
-    if (!split) return;
-    const b = companionBounds(display, pill);
-    if (cwin && !cwin.isDestroyed()) {
-      const now = cwin.getBounds();
-      if (!sameRect(now, b)) ctx.setBoundsExactly(cwin, b);
-      return;
+  /** What a spot would cover: Blip's box, the antenna's reach and the card above it. */
+  function footprint(c) {
+    const bh = num("desktop.guide.blipHeight", 84), w = num("desktop.guide.width", 348);
+    const blipBox = { x: c.cx - bh * .8, y: c.bottom - bh * 1.25, w: bh * 1.6, h: bh * 1.25 };
+    const top = blipBox.y - num("desktop.guide.antennaReach", 46) - cardH;
+    return [blipBox, { x: c.cx - w / 2, y: top, w, h: cardH }];
+  }
+  const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  function costOf(c) {
+    const parts = footprint(c);
+    let cost = 0;
+    const p = screen.getCursorScreenPoint();
+    const pointer = { x: p.x - 40, y: p.y - 40, w: 80, h: 80, wt: num("desktop.guide.spotPointer", 6) };
+    for (const r of [...busyRects, ...markRects, pointer]) for (const f of parts) cost += overlap(f, r) * r.wt;
+    return cost;
+  }
+  function safestSpot(display) {
+    const area = display.workArea || display.bounds;
+    const all = candidates(area).map((c) => ({ c, cost: costOf(c) }));
+    let best = all[0];
+    for (const o of all) if (o.cost < best.cost) best = o;
+    // Where they are, kept unless another spot is clearly better: no hopping about for a few pixels.
+    if (spotAt && spotAt.display === display.id) {
+      const here = all.find((o) => Math.abs(o.c.cx - spotAt.cx) < 2 && Math.abs(o.c.bottom - spotAt.bottom) < 2);
+      if (here && best.cost > here.cost * num("desktop.guide.spotKeep", .7) - 400) best = here;
     }
+    return best.c;
+  }
+  function companionBounds(display, spot) {
+    const area = display.workArea || display.bounds;
+    const w = colW();
+    const tall = Math.max(240, Math.min(area.height - 16, num("desktop.guide.companionMaxH", 760)));
+    const x = Math.round(Math.max(area.x, Math.min(area.x + area.width - w, spot.cx - w / 2)));
+    const y = Math.round(Math.max(area.y, spot.bottom - tall));
+    return { x, y, width: w, height: Math.round(spot.bottom - y) };
+  }
+  /** Over to the safest spot, if it is somewhere else: a short glide, not a jump. */
+  let glideTimer = null;
+  function placeCompanion(display) {
+    if (!split || !cwin || cwin.isDestroyed()) return;
+    const cb = cwin.getBounds();
+    const d = display || displayFor({ x: cb.x + cb.width / 2, y: cb.y + cb.height / 2 });
+    const spot = safestSpot(d);
+    const to = companionBounds(d, spot);
+    spotAt = { cx: spot.cx, bottom: spot.bottom, display: d.id };
+    const from = cwin.getBounds();
+    if (sameRect(from, to)) return;
+    clearInterval(glideTimer);
+    if (!cwin.isVisible() || reducedMotion()) { ctx.setBoundsExactly(cwin, to); return; }
+    let i = 0;
+    const steps = 8;
+    glideTimer = setInterval(() => {
+      if (!cwin || cwin.isDestroyed()) { clearInterval(glideTimer); return; }
+      i++;
+      const k = 1 - Math.pow(1 - i / steps, 3);
+      const lerp = (a, b) => Math.round(a + (b - a) * k);
+      try { cwin.setBounds({ x: lerp(from.x, to.x), y: lerp(from.y, to.y), width: to.width, height: to.height }); } catch { /* gone */ }
+      if (i >= steps) { clearInterval(glideTimer); ctx.setBoundsExactly(cwin, to); }
+    }, 20);
+  }
+  const reducedMotion = () => bool("desktop.guide.reducedMotion", false);
+  const shapes = () => platform !== "darwin" && bool("desktop.guide.companionShape", true);
+  function ensureCompanion(display) {
+    if (!split) return;
+    if (cwin && !cwin.isDestroyed()) { placeCompanion(display); return; }
+    const spot = safestSpot(display);
+    spotAt = { cx: spot.cx, bottom: spot.bottom, display: display.id };
+    const b = companionBounds(display, spot);
     cready = false;
     cqueue.length = 0;
     const w = cwin = new BrowserWindow(Object.assign({}, b, {
@@ -348,8 +415,19 @@ function createAsk(ctx) {
     try { cwin.setAlwaysOnTop(true, str("desktop.pill.level", "screen-saver"), 2); cwin.moveTop(); } catch { /* default level */ }
     if (!blipOut && typeof ctx.blipAway === "function") { try { ctx.blipAway(true); blipOut = true; } catch { /* the pill keeps him */ } }
   }
+  /**
+   * NOTHING IN IT ANY MORE. On Windows it is never hidden: a window Windows has hidden and shown again took no clicks at all
+   * after it (scripts/guideClicks.js, on CI's Windows desktop: the first card answered, every one after it went nowhere),
+   * as the old guide window did. It stays up with nothing drawn, its shape one pixel (its page sends no parts once Blip is
+   * down), which costs nothing and takes nothing. Elsewhere it is hidden.
+   */
   function companionAway() {
-    if (cwin && !cwin.isDestroyed()) { try { cwin.hide(); } catch { /* gone */ } }
+    if (!cwin || cwin.isDestroyed()) return;
+    if (platform === "win32" && !bool("desktop.guide.hideCompanionOnWindows", false)) {
+      if (shapes() && typeof cwin.setShape === "function") { try { cwin.setShape([{ x: 0, y: 0, width: 1, height: 1 }]); } catch { /* no shapes here */ } }
+      return;
+    }
+    try { cwin.hide(); } catch { /* gone */ }
   }
 
   // main.js hands in a raise that leaves the pill over the guide: the thread
@@ -430,7 +508,8 @@ function createAsk(ctx) {
   // ---- the pill ------------------------------------------------------------------
   /** Docked: on, and there is a pill to dock to. With desktop.guide.dock off
    *  the card is what it was before it had one, and the pill is left alone. */
-  const docking = () => typeof ctx.pillAsk === "function" && bool("desktop.guide.dock", true);
+  // Split, the pill has no part in a question: Blip and the card are their own (and find their own place).
+  const docking = () => !split && typeof ctx.pillAsk === "function" && bool("desktop.guide.dock", true);
   /**
    * The pill to a phase of the question: "listening", "thinking", "showing",
    * "closing". Main says no while a dictation has it (null). Each phase once:
@@ -703,6 +782,8 @@ function createAsk(ctx) {
       // (`more`): the pill stays where it is, and the card keeps the turns
       // before it. Put under the cursor again, it took the card with it.
       const more = !!convo && convo.kept && shown;
+      // Split or not is decided before the pill is touched, and kept while the windows last.
+      if ((!win || win.isDestroyed()) && (!cwin || cwin.isDestroyed())) split = bool("desktop.guide.companion", true) && typeof ctx.loadPage === "function";
       // A conversation's next question keeps the card as it is; a new one starts closed, unless it cannot be heard.
       if (!more) bare = onDemand();
       const r = pillTo(state === "listening" || state === "thinking" ? state : "showing", !more);
@@ -711,7 +792,7 @@ function createAsk(ctx) {
       if (!ensureWindow(where)) dock();
       showWindow();
       // The card's own window, on the pill (a conversation's next question keeps it where it is).
-      if (split && !more) ensureCompanion(where, r);
+      if (split && !more) { markRects = []; ensureCompanion(where); }
       showCompanion();
       shown = true;
       // The key that answers the card: the one key, tapped once, or Ask's own pair.
@@ -741,6 +822,16 @@ function createAsk(ctx) {
       if (s === "done" && text) guide.say(text);
     },
     heard(t) { permitGone(); send({ type: "heard", text: String(t || "") }); },
+    // What is on the screen now (agent.js adopt): for the spot Blip and the card take, which covers least of it.
+    busy(items) {
+      if (!split) return;
+      const wt = { focus: 6, text: 1, control: .6 };
+      busyRects = (Array.isArray(items) ? items : []).slice(0, 400).map((i) => {
+        const r = i && dip(i.frame);
+        return r ? Object.assign(r, { wt: wt[i.kind] || .6 }) : null;
+      }).filter(Boolean);
+      if (shown) placeCompanion();
+    },
     // A long answer comes a sentence at a time (`append`): each is added to
     // what the card says, and said after the one before it.
     say(t, opts) {
@@ -772,6 +863,8 @@ function createAsk(ctx) {
       const m = { type: "point", frame: local(r), caption: caption || "" };
       if (opts && opts.tentative) m.tentative = true;
       send(m);
+      // What the answer rings is what they must see: Blip and the card stand clear of it.
+      if (split && !(opts && opts.tentative)) { markRects.push(Object.assign({}, r, { wt: 12 })); placeCompanion(); }
     },
     // A word in the card's header about the answer: "1 picture sent".
     badge(t) { permitGone(); send({ type: "badge", text: String(t || "") }); },
@@ -854,8 +947,10 @@ function createAsk(ctx) {
       m.id = "d" + (++drawSeq);
       marksHere++;
       send(m);
+      // So is what it marks.
+      if (split) { const p = markPlace(mark); if (p) { markRects.push({ x: p.x - 60, y: p.y - 40, w: 120, h: 80, wt: 12 }); placeCompanion(); } }
     },
-    clear() { marksHere = 0; send({ type: "clear" }); },
+    clear() { marksHere = 0; markRects = []; send({ type: "clear" }); },
   };
   /** An error only this file knows of, on a card it then puts away itself. */
   function cardError(msg) {
@@ -1905,6 +2000,8 @@ function createAsk(ctx) {
       .filter((q) => q && [q.x, q.y, q.w, q.h].every((v) => Number.isFinite(v)) && q.w > 0 && q.h > 0)
       .map((q) => ({ x: Math.round(q.x), y: Math.round(q.y), width: Math.round(q.w), height: Math.round(q.h) }));
     try { cwin.setShape(r.length ? r : [{ x: 0, y: 0, width: 1, height: 1 }]); } catch { /* no shapes here */ }
+    // The card's height, for where they stand next (the second part is the card's, when it is up).
+    if (r[1] && r[1].height > 40) cardH = r[1].height;
   });
   // A press on Blip: the card.
   ipcMain.on("guide:openCard", (e) => { if (fromCard(e)) openCard(); });

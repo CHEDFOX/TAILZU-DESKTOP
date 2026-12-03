@@ -473,6 +473,11 @@ function createAgent(deps) {
     }
     run.frames = frameMap(run.snapshot);
     run.byId = new Map(elementsOf(run.snapshot).filter((e) => typeof e.id === "string").map((e) => [e.id, e]));
+    // What is on the screen, for where Blip and the card stand (ask.js: the spot that covers least of it): each
+    // control's and each line's frame, and which one has the cursor. Frames only, never words.
+    const busy = elementsOf(run.snapshot).filter((e) => e && isFrame(run.frames.get(e.id)))
+      .slice(0, 400).map((e) => ({ frame: run.frames.get(e.id).slice(), kind: e.focused ? "focus" : e.ocr === true || /^o/.test(str(e.id)) ? "text" : "control" }));
+    tell(run, "busy", busy);
   }
 
   /** adopt(), unless the screen is now a sensitive app's (or a private

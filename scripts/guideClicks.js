@@ -21,7 +21,7 @@ const { webPrefs, hardenWindow, setBoundsExactly } = require("../src/main/window
 const { createAsk } = require("../src/agent/ask.js");
 
 // Nothing said aloud, no microphone opened for a spoken yes, and the confirm card waits as long as a case needs.
-knobs.setKnobs({ labels: {}, flags: { "desktop.agent.voiceConfirm": false, "desktop.agent.speak": false, "desktop.agent.serverVoice": false, "desktop.agent.confirmMs": 120000 } });
+knobs.setKnobs({ labels: {}, flags: { "desktop.agent.voiceConfirm": false, "desktop.agent.speak": false, "desktop.agent.serverVoice": false, "desktop.agent.confirmMs": 120000, "desktop.guide.spotPointer": 0 } });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Each line to the console and to guide-clicks.log (Electron's console is not always the CI step's on Windows).
@@ -363,7 +363,7 @@ async function main() {
   {
     const cw = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && /layer=card/.test(w.webContents.getURL()));
     if (cw) {
-      knobs.setKnobs({ labels: {}, flags: { "desktop.agent.voiceConfirm": false, "desktop.agent.speak": true, "desktop.agent.serverVoice": false, "desktop.agent.confirmMs": 120000 } });
+      knobs.setKnobs({ labels: {}, flags: { "desktop.agent.voiceConfirm": false, "desktop.agent.speak": true, "desktop.agent.serverVoice": false, "desktop.agent.confirmMs": 120000, "desktop.guide.spotPointer": 0 } });
       voiceIsOff = false;
       await jump({ x: work.x + 30, y: work.y + 30 });
       active = true;
@@ -379,7 +379,7 @@ async function main() {
       const open = await cw.webContents.executeJavaScript(`document.getElementById("card").classList.contains("on")`);
       check("a press on Blip opens the card", open === true, `card on: ${open}`);
       voiceIsOff = true;
-      knobs.setKnobs({ labels: {}, flags: { "desktop.agent.voiceConfirm": false, "desktop.agent.speak": false, "desktop.agent.serverVoice": false, "desktop.agent.confirmMs": 120000 } });
+      knobs.setKnobs({ labels: {}, flags: { "desktop.agent.voiceConfirm": false, "desktop.agent.speak": false, "desktop.agent.serverVoice": false, "desktop.agent.confirmMs": 120000, "desktop.guide.spotPointer": 0 } });
       await putAway();
     }
   }
