@@ -3682,3 +3682,58 @@ test("a box from anywhere but the guide's own window, or one that is no box, is 
   assert.ok(!win.ignore.some((c) => c[0] === false));
   h.ask.cancel("test over");
 });
+
+// THE CARD ON DEMAND (desktop.agent.cardOnDemand): Ask works from the pill and out loud; the card opens when it is wanted.
+test("the card stays closed while Ask answers out loud; a press on the pill opens it, a second puts the question away", async () => {
+  const h = harness({ mute: true });
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.sent.some((m) => m.type === "state" && m.state === "done"));
+  const show = h.sent.find((m) => m.type === "show");
+  assert.strictEqual(show.bare, true, "a question starts with its card closed");
+  assert.ok(h.sent.some((m) => m.type === "voice" && m.text === "Top right."), "the answer is said");
+  assert.ok(h.sent.some((m) => m.type === "point"), "and its ring still drawn");
+  assert.ok(!h.sent.some((m) => m.type === "card"), "nothing opened the card");
+  assert.strictEqual(h.ask.cardClosed(), true);
+  assert.ok(h.requests[0].req.capabilities.includes("CardOnDemand"), "the server is told the card is closed until wanted");
+  h.ask.pillPress();
+  assert.ok(h.sent.some((m) => m.type === "card"), "the pill opens it");
+  assert.strictEqual(h.ask.cardClosed(), false);
+  h.ask.pillPress();
+  assert.strictEqual(h.sent.at(-1).type === "hide" || h.sent.some((m) => m.type === "hide"), true, "the second press puts it away");
+});
+
+test("a card that needs an answer is always drawn: a risky action opens it before it asks", async () => {
+  const h = harness({ steps: RISKY, mute: true });
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.types().includes("confirm"));
+  const types = h.types();
+  assert.ok(types.indexOf("card") >= 0 && types.indexOf("card") < types.indexOf("confirm"), "the card opens before the confirm");
+});
+
+test("the server's CARD opens it: they asked to see it written", async () => {
+  const h = harness({ mute: true, steps: [[{ t: "heard", text: "show me the address on the card", mode: "show" }, { t: "card" }, { t: "say", text: "12 Park Street." }, { t: "done" }]] });
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.sent.some((m) => m.type === "state" && m.state === "done"));
+  assert.strictEqual(h.sent.find((m) => m.type === "show").bare, true);
+  assert.ok(h.types().includes("card"));
+});
+
+test("with the voice off nothing would be heard, so the card opens as it always did", async () => {
+  const h = harness({ voiceOff: true });
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.sent.some((m) => m.type === "state" && m.state === "done"));
+  assert.ok(!("bare" in h.sent.find((m) => m.type === "show")));
+});
+
+test("the server can turn the card on demand off: every question's card opens at once", async () => {
+  const h = harness({ mute: true, knobs: { "desktop.agent.cardOnDemand": false } });
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.sent.some((m) => m.type === "state" && m.state === "done"));
+  assert.ok(!("bare" in h.sent.find((m) => m.type === "show")));
+  assert.ok(!(h.requests[0].req.capabilities || []).includes("CardOnDemand"));
+});

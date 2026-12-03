@@ -46,6 +46,10 @@ function show(m) {
   // The one key is tapped once; Ask's own pair, twice.
   $("askHint").textContent = m.once ? K.txt("desktop.guide.askHintOnce", "or tap {key}", { key: m.key || "Fn" })
     : K.txt("desktop.guide.askHint", "or tap {key} twice", { key: m.key || "Alt" });
+  // THE CARD ON DEMAND (ask.js bare): the question is up, heard and spoken, its rings and marks drawn, but the card itself is
+  // not, until "card" says to draw it. A conversation's next question keeps the card as it is.
+  if (!more) S.bare = m.bare === true;
+  if (S.bare) { card.classList.remove("on"); wake(); return; }
   card.classList.add("on");
   capCard();
   place(fresh);
@@ -53,6 +57,18 @@ function show(m) {
     S.lineMix = S.state === "listening" ? 1 : 0;
     startLife(true);
   }
+  wake();
+}
+/** The card, drawn now (ask.js openCard): it grows out of the pill with everything the question has said so far. */
+function openCard() {
+  if (!S.shown || !S.bare) return;
+  S.bare = false;
+  card.classList.add("on");
+  capCard();
+  place(true);
+  S.lineMix = S.state === "listening" ? 1 : 0;
+  startLife(true);
+  fit();
   wake();
 }
 /** The finished card's one button (ask.js offer): { kind, text }, or none. */
@@ -68,6 +84,7 @@ function hide() {
   if (!S.shown) return;
   stopSpeaking();
   S.shown = false;
+  S.bare = false;
   blip.pose("hidden");
   S.hideAt = now() / 1000;
   // Blip ducks and the marks fade first; then the card folds back into the
@@ -171,6 +188,7 @@ const handlers = {
   // hears it is over, so the next sentence is not held up.
   voice: (m) => { if (S.shown && (m.audio || m.speak)) speak(m); else bridge.spoken(); },
   hush: () => stopSpeaking(),
+  card: () => openCard(),
   area: (m) => {
     const i = (m && m.inset) || {};
     const n = (v) => Math.max(0, Number(v) || 0);

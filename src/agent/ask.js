@@ -503,6 +503,20 @@ function createAsk(ctx) {
   // messages. When the card goes away is the agent's to say (hide), except
   // for what only this file knows about (a question nobody said: cardError).
   let shown = false;
+  /**
+   * THE CARD ON DEMAND (desktop.agent.cardOnDemand, on by default). A question is asked, heard, worked on and answered from the
+   * pill and out loud: the guide's window is up (its voice, its rings and marks), but its card is not drawn (`bare`). It opens
+   * when it is wanted: a press on the pill, their asking to see it (the server's CARD), or a card that needs an answer (a
+   * confirm, an approval, the picture card, an offer). With the voice off nothing would show at all, so then it opens as before.
+   */
+  let bare = false;
+  function onDemand() { return bool("desktop.agent.cardOnDemand", true) && bool("desktop.agent.speak", true) && !voiceOff(); }
+  /** The card, drawn now: it grows out of the pill with what the question has said so far. */
+  function openCard() {
+    if (!shown || !bare) return;
+    bare = false;
+    send({ type: "card" });
+  }
   /** A card with a question on it, and the wait for its answer: `pick` turns
    *  what the guide (or Alt twice) answered into what the agent is given,
    *  `silent` is what no answer is. */
@@ -563,6 +577,8 @@ function createAsk(ctx) {
 
   function holdCard(message, pick, silent, opts) {
     if (confirmWait) confirmWait(false);
+    // A card that needs an answer is always drawn: what it would do has to be seen.
+    openCard();
     phaseTo("showing");
     send(message);
     confirmAt = Date.now();
@@ -602,13 +618,15 @@ function createAsk(ctx) {
       // (`more`): the pill stays where it is, and the card keeps the turns
       // before it. Put under the cursor again, it took the card with it.
       const more = !!convo && convo.kept && shown;
+      // A conversation's next question keeps the card as it is; a new one starts closed, unless it cannot be heard.
+      if (!more) bare = onDemand();
       const r = pillTo(state === "listening" || state === "thinking" ? state : "showing", !more);
       const anchor = (data && data.anchor) || screen.getCursorScreenPoint();
       if (!ensureWindow(displayFor(r ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : anchor))) dock();
       showWindow();
       shown = true;
       // The key that answers the card: the one key, tapped once, or Ask's own pair.
-      send(Object.assign({ type: "show", state, app: (data && data.app) || "", anchor: localPoint(anchor), key: oneKeyName() || str("desktop.agent.tapKey", "Alt"), once: !!oneKeyName() }, more ? { thread: true } : {}));
+      send(Object.assign({ type: "show", state, app: (data && data.app) || "", anchor: localPoint(anchor), key: oneKeyName() || str("desktop.agent.tapKey", "Alt"), once: !!oneKeyName() }, more ? { thread: true } : {}, bare ? { bare: true } : {}));
       // A conversation's card is a chat from its first question, with the
       // microphone's button (and its key, when that could be had) in it.
       if (convo) send(muteMessage(convo));
@@ -708,12 +726,15 @@ function createAsk(ctx) {
     },
     // The card going is the conversation over, whoever put it away.
     hide() { dropConvo(); hide(); },
+    // They asked to see it written (the server's CARD).
+    card() { openCard(); },
     // A button on the finished card for what stopped the answer: only
     // "screenSettings", the Mac's Screen Recording page (agent.js
     // TEXT.needScreen), and only where this computer can open it. Its click
     // opens that page and nothing else (guide:offer).
     offer(kind) {
       if (kind !== "screenSettings" || typeof ctx.screenSettings !== "function" || !shown) return;
+      openCard();
       offered = kind;
       send({ type: "offer", kind, text: txt("desktop.agent.screenSettingsButton", "Open Screen Recording settings") });
     },
@@ -763,6 +784,7 @@ function createAsk(ctx) {
     clearTimeout(hideTimer);
     const was = shown;
     shown = false;
+    bare = false;
     offered = null;
     if (confirmWait) confirmWait(false);
     if (permitWait) permitWait("no");
@@ -920,6 +942,8 @@ function createAsk(ctx) {
     // whom, is the privacy policy's to say (its Ask section), where it can
     // be said whole. Two knobs still, the part of the screen and the whole
     // window, so either can be worded on its own from the server.
+    // The picture card is a question: drawn, whatever the card's mode.
+    openCard();
     send({
       type: "permission", app: name, always: !!key,
       text: whole
@@ -1869,6 +1893,10 @@ function createAsk(ctx) {
     /** A card is up: a run's, or a finished answer's, which may still be
      *  saying it. A dictation starting puts it away (main.js toggleDictation). */
     shown: () => shown,
+    /** A question is up with its card closed (the card on demand). */
+    cardClosed: () => shown && bare,
+    /** A press on the pill while a question has it: the card, if it is closed; otherwise the question put away. */
+    pillPress() { if (shown && bare) openCard(); else cancel("pill"); },
     // Blip over the text box while a dictation records (createPeekWatch).
     // Never a card: none of these makes the question active or shown.
     peek,

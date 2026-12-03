@@ -44,7 +44,8 @@ window.addEventListener("mousedown", (e) => {
   // Halves on their way home after a stop are not buttons any more.
   if (apart() && S.name !== "listening") return;
   const act = S.name === "rest" ? "start" : S.name === "listening" ? (onCancel(e.clientX, e.clientY) ? "cancel" : "finish")
-    // A question up: a press puts it away, as Esc does. Closing, it is
+    // A question up: a press opens its card when the card is closed (main.js
+    // asks ask.js), and otherwise puts it away, as Esc does. Closing, it is
     // already going.
     : S.name === "ask" ? (S.data.phase === "closing" ? null : "askCancel")
     // A route's label: its alternative, when it has one.

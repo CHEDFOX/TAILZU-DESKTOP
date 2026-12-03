@@ -645,7 +645,9 @@ function createAgent(deps) {
     // What this copy can do beyond the basics: the person's files, and several actions from one answer (chain).
     // OpenUrl: an OPEN may be a web page by its address (openPage), opened in the browser as a step of the run.
     const caps = [...(canDevice() ? ["DeviceFiles"] : []), ...(bool("desktop.agent.batch", true) ? ["ActionBatch"] : []),
-      ...(typeof d.open === "function" && bool("desktop.agent.openUrl", true) ? ["OpenUrl"] : [])];
+      ...(typeof d.open === "function" && bool("desktop.agent.openUrl", true) ? ["OpenUrl"] : []),
+      // CardOnDemand: the card stays closed until it is wanted (ask.js), so the planner may open it (CARD) when they ask to see it.
+      ...(typeof guide.card === "function" && bool("desktop.agent.cardOnDemand", true) ? ["CardOnDemand"] : [])];
     if (caps.length) req.capabilities = caps;
     if (run.history.length) req.history = run.history.slice(-historyMax()).map((h) => Object.assign({}, h));
     if (run.job) req.job = { goal: run.job.goal, plan: run.job.plan.slice(), done: run.job.done.slice(), notes: run.job.notes.slice() };
@@ -968,6 +970,10 @@ function createAgent(deps) {
       }
       case "draw":
         drawMark(run, ev);
+        break;
+      case "card":
+        // They asked to see it written: the card opens (ask.js openCard). Display only, like a mark.
+        tell(run, "card");
         break;
       case "steps": {
         const items = (Array.isArray(ev.items) ? ev.items : []).map((s) => clip(squash(s), 120)).filter(Boolean).slice(0, JOB_PLAN_MAX);
