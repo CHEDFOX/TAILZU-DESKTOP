@@ -232,8 +232,13 @@ function frame() {
     // and a small nod, "uh-huh", each time they pause after saying something.
     const listening = S.state === "listening" && ROAM.phase === "up";
     const lean = listening && !reduced ? { tilt: -0.12 + 0.05 * Math.sin(t * 2.2) } : {};
-    if (typeof blip.tweak === "function") blip.tweak(Object.assign(lean, roamTweak(t), listening && K.bool("desktop.guide.listenWaves", true) ? { waves: 1 } : {}));
-    if (typeof blip.level === "function") blip.level(S.state === "listening" ? S.level : 0);
+    // How he listens: desktop.guide.listenStyle, any of waves, ripple, spring, eye and mouth joined by + (blip.js tweak).
+    const styles = listening ? String(K.str("desktop.guide.listenStyle", "waves")).toLowerCase().split(/[+,\s]+/) : [];
+    const how = {};
+    for (const k of ["waves", "ripple", "spring", "eye", "mouth"]) if (styles.includes(k)) how[k] = 1;
+    if (typeof blip.tweak === "function") blip.tweak(Object.assign(lean, roamTweak(t), how));
+    // The voice as it comes, not smoothed: his syllables are its jumps.
+    if (typeof blip.level === "function") blip.level(S.state === "listening" ? S.levelTo : 0);
     if (listening) {
       if (S.level > .32) ROAM.spoke = t;
       else if (ROAM.spoke && S.level < .1 && t - ROAM.spoke < .6 && t - (ROAM.nodAt || 0) > 1.4) { ROAM.nodAt = t; ROAM.spoke = 0; blip.nod(); }

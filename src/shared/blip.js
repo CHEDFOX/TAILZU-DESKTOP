@@ -76,9 +76,19 @@
     let still = false;        // reduced motion: no bob, no sway, no hop, no nod
     // A moment's change to the pose he is in, from the card's choreography (guide/frame.js ROAM): `rise` no higher than
     // this (just his antenna over the edge as he travels along it, just his eye as he sneaks up), a `hop`, a `tilt` added.
-    const tw = { rise: null, hop: 0, tilt: 0, waves: 0 };
-    // Sound coming in to his antenna while he listens (tweak's waves), eased in and out like the pose.
-    let waveK = 0;
+    const tw = { rise: null, hop: 0, tilt: 0, waves: 0, ripple: 0, spring: 0, eye: 0, mouth: 0 };
+    // HOW HE LISTENS (tweak's waves, ripple, spring, eye, mouth; any of them, eased in and out like the pose):
+    //   waves   arcs coming in to his antenna
+    //   ripple  each syllable a ring of amber dots flowing out from his antenna through his head
+    //   spring  his antenna springs with every syllable, like a tuning fork, and settles when they stop
+    //   eye     his pupil swells with the voice, his eye opens wide as they speak up and looks at them, a slow blink at
+    //           each pause, an amber ring round the pupil that breathes with the voice
+    //   mouth   his mouth opens and shuts with their syllables, following every word
+    let waveK = 0, rippleK = 0, springK = 0, eyeK = 0, mouthK = 0;
+    // A syllable's start (the voice jumping up) and a pause (it falling away), read off level() and used at the next step.
+    let onsetPending = 0, pausePending = false, loudSince = false, lastOnset = -1e9, slowBlinkAt = -1e9;
+    let ripples = [];
+    let springX = 0, springV = 0, springSign = 1;
     let nodNext = false, nodAt = -1e9;
     let last = 0;
     let buf = null, cellPx = 0;
@@ -173,7 +183,9 @@
       // Held still (reduced motion), it does not blink either: a flicker
       // every few seconds at the cursor is still a movement there.
       const blink = !still && ((t * 1000 + 300) % 3700) < 120;
-      const lid = blink ? 1 : clamp(p.lid + nod * .3);
+      // Listening with his eye: wide as they speak up, a slow blink at each pause.
+      const sb = t - slowBlinkAt, slow = sb >= 0 && sb < .5 ? Math.sin(Math.PI * sb / .5) : 0;
+      const lid = blink ? 1 : clamp(p.lid + nod * .3 - eyeK * .3 * level + eyeK * slow);
       g.save(); g.globalCompositeOperation = "destination-out"; g.beginPath(); g.arc(ex, ey, er + .012 * H, 0, TAU); g.fill(); g.restore();
       let lx, ly;
       if (look) {
@@ -186,6 +198,8 @@
         ly = .008 * H * Math.cos(t * 1.3);
       }
       // The face's frame (the head's tilt), for the solid pass.
+      // Listening with his eye, it looks at them: out of the screen, a little down.
+      if (eyeK > .01) { lx += (0 - lx) * eyeK * .85; ly += (.012 * H - ly) * eyeK * .85; }
       const face = { hx, hy, R, angle: p.tilt + sway + nod * .08, ex, ey, er, lx, ly, lid, blink, brows: p.brows, wob };
       g.restore();
 
@@ -202,11 +216,13 @@
       c.save();
       c.translate(hx, hy + R); c.rotate(f.angle); c.translate(-hx, -(hy + R));
       // The antennae, rooted in the skull.
-      const wob = f.wob, kx = hx - .068 * H + wob, ky = hy - R * 1.62;
+      // The spring (listening): the curled antenna's tip swings with each syllable and settles; the bent one flicks back.
+      const spr = springK * Math.max(-1.4, Math.min(1.4, springX));
+      const wob = f.wob, kx = hx - .068 * H + wob + spr * .12 * H, ky = hy - R * 1.62 + Math.abs(spr) * .025 * H;
       c.lineCap = "round"; c.lineJoin = "round";
       const stalks = () => {
-        c.beginPath(); c.moveTo(hx - .045 * H, hy - R * .82); c.quadraticCurveTo(hx - .115 * H, hy - R * 1.34, kx, ky);
-        c.moveTo(hx + .05 * H, hy - R * .82); c.lineTo(hx + .092 * H, hy - R * 1.24); c.lineTo(hx + .142 * H, hy - R * 1.17);
+        c.beginPath(); c.moveTo(hx - .045 * H, hy - R * .82); c.quadraticCurveTo(hx - .115 * H + spr * .055 * H, hy - R * 1.34, kx, ky);
+        c.moveTo(hx + .05 * H, hy - R * .82); c.lineTo(hx + .092 * H - spr * .012 * H, hy - R * 1.24); c.lineTo(hx + .142 * H - spr * .03 * H, hy - R * 1.17 + Math.abs(spr) * .01 * H);
         c.stroke();
       };
       c.strokeStyle = "rgba(15,13,11,.94)"; c.lineWidth = Math.max(2.6, .032 * H); stalks();
@@ -234,7 +250,15 @@
       }
       c.fillStyle = ink; c.beginPath(); c.arc(ex, ey, er + .016 * H, 0, TAU); c.fill();
       c.fillStyle = pale; c.beginPath(); c.arc(ex, ey, er, 0, TAU); c.fill();
-      const pr2 = .042 * H;
+      const pr2 = .042 * H * (1 + .5 * eyeK * clamp(level));
+      // Listening with his eye: an amber ring round the pupil, breathing with the voice.
+      if (eyeK > .01) {
+        const a0 = c.globalAlpha;
+        c.globalAlpha = a0 * eyeK * (.35 + .65 * clamp(level));
+        c.strokeStyle = o.live; c.lineWidth = Math.max(1.2, .014 * H);
+        c.beginPath(); c.arc(ex + lx * 1.15, ey + ly * 1.15, pr2 * 1.5 + .006 * H * clamp(level), 0, TAU); c.stroke();
+        c.globalAlpha = a0;
+      }
       c.fillStyle = ink; c.beginPath(); c.arc(ex + lx * 1.15, ey + ly * 1.15, pr2, 0, TAU); c.fill();
       c.fillStyle = pale; c.beginPath(); c.arc(ex + lx * 1.15 - pr2 * .38, ey + ly * 1.15 - pr2 * .42, pr2 * .3, 0, TAU); c.fill();
       if (lid > .01) {
@@ -256,6 +280,7 @@
       const mx = hx + .045 * H, my = hy + .108 * H;
       c.fillStyle = ink; c.strokeStyle = ink; c.lineWidth = Math.max(1.2, .016 * H);
       if (poseName === "done") { c.beginPath(); c.ellipse(mx, my - .004 * H, .034 * H, .022 * H, -.15, 0, Math.PI); c.fill(); }
+      else if (mouthK > .5 && level > .1) { c.beginPath(); c.ellipse(mx - .01 * H, my - .004 * H, .034 * H, .042 * H * (.3 + .9 * clamp(level * 1.3)), 0, 0, TAU); c.fill(); }
       else if (speaking && Math.sin(t * TAU * 6.5) > -.2) { c.beginPath(); c.ellipse(mx, my, .016 * H, .019 * H * (.6 + .4 * Math.abs(Math.sin(t * TAU * 6.5))), 0, 0, TAU); c.fill(); }
       else if (f.brows < -.2) { c.beginPath(); c.arc(mx, my + .018 * H, .026 * H, Math.PI * 1.2, Math.PI * 1.8); c.stroke(); }
       else { c.beginPath(); c.arc(mx, my - .02 * H, .03 * H, Math.PI * .22, Math.PI * .72); c.stroke(); }
@@ -275,7 +300,30 @@
         else if (k === "tilt" && tw.tilt) g += tw.tilt;
         cur[k] += (g - cur[k]) * rate;
       }
-      waveK += (tw.waves - waveK) * (1 - Math.pow(.004, dt));
+      const ease = 1 - Math.pow(.004, dt);
+      waveK += (tw.waves - waveK) * ease;
+      rippleK += ((still ? 0 : tw.ripple) - rippleK) * ease;
+      springK += ((still ? 0 : tw.spring) - springK) * ease;
+      eyeK += (tw.eye - eyeK) * ease;
+      mouthK += (tw.mouth - mouthK) * ease;
+      if (onsetPending > 0) {
+        if (t - lastOnset > .1) {
+          lastOnset = t;
+          ripples.push({ t0: t, s: .55 + .55 * onsetPending });
+          if (ripples.length > 6) ripples.shift();
+          springSign = -springSign;
+          springV += springSign * (1.6 + 2.6 * onsetPending);
+        }
+        onsetPending = 0;
+      }
+      if (pausePending) { pausePending = false; slowBlinkAt = t; springV += -springSign * 1.2; }
+      ripples = ripples.filter((r) => t - r.t0 < 1.2);
+      // The antenna's spring, in small steps so a slow frame cannot make it fly off.
+      for (let n = Math.ceil(dt / .008), i = 0; i < n; i++) {
+        const h = dt / n;
+        springV += (-170 * springX - 7.5 * springV) * h;
+        springX += springV * h;
+      }
     }
 
     /** One frame. `ax, ay`: the middle of its stretch of the card's top edge. */
@@ -325,20 +373,40 @@
         if (hit) { const px = ox + x * cell, py = dy0 + y * cell; ctx.moveTo(px + cell, py + cell / 2); ctx.arc(px + cell / 2, py + cell / 2, cell * .62, 0, TAU); }
       }
       ctx.fill();
-      // The dots: lit where the grey beats the dither's threshold.
+      // The dots: lit where the grey beats the dither's threshold. Listening with a ripple, each syllable is a ring
+      // flowing out from where his antenna meets his head: the dots it passes light up, amber.
       const [pr, pg, pb] = o.pale;
       ctx.fillStyle = `rgb(${pr},${pg},${pb})`;
       ctx.beginPath();
+      const rip = rippleK > .01 && ripples.length > 0;
+      const rcx = f.face.hx / cell, rcy = (f.face.hy - f.face.R * .82 + UP) / cell;
+      const amber = [];
       for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
         const i = (y * bw + x) * 4, a = src[i + 3];
         if (a < 90) continue;
         const lum = (src[i] * .3 + src[i + 1] * .59 + src[i + 2] * .11) / 255 * (a / 255);
-        if (lum > (BAYER[(y & 7) * 8 + (x & 7)] + .5) / 64) {
+        let boost = 0;
+        if (rip) {
+          const dd = Math.hypot(x - rcx, y - rcy);
+          for (const r of ripples) {
+            const age = t - r.t0, rf = age * 30;
+            boost += r.s * Math.exp(-Math.pow((dd - rf) / 2.8, 2)) * Math.max(0, 1 - age / 1.1);
+          }
+          boost *= rippleK;
+        }
+        if (lum + boost * .9 > (BAYER[(y & 7) * 8 + (x & 7)] + .5) / 64) {
           const px = ox + x * cell + cell / 2, py = dy0 + y * cell + cell / 2;
+          if (boost > .24) { amber.push(px, py); continue; }
           ctx.moveTo(px + cell * .47, py); ctx.arc(px, py, cell * .47, 0, TAU);
         }
       }
       ctx.fill();
+      if (amber.length) {
+        ctx.fillStyle = o.live;
+        ctx.beginPath();
+        for (let k = 0; k < amber.length; k += 2) { ctx.moveTo(amber[k] + cell * .5, amber[k + 1]); ctx.arc(amber[k], amber[k + 1], cell * .5, 0, TAU); }
+        ctx.fill();
+      }
       // The face, solid, over the dots.
       ctx.save(); ctx.translate(ox, oy); drawFace(ctx, f.face, t); ctx.restore();
       ctx.restore();
@@ -356,7 +424,13 @@
       speaking(on) { speaking = !!on; },
       live(on) { live = !!on; },
       /** The voice, 0..1, for the lit antenna's glow. */
-      level(v) { level = typeof v === "number" && Number.isFinite(v) ? clamp(v) : 0; },
+      level(v) {
+        const nv = typeof v === "number" && Number.isFinite(v) ? clamp(v) : 0;
+        if (nv > .28 && nv - level > .12) onsetPending = Math.max(onsetPending, nv);
+        if (nv > .3) loudSince = true;
+        else if (nv < .08 && loudSince) { loudSince = false; pausePending = true; }
+        level = nv;
+      },
       /** A nod, once, from the next frame. */
       nod() { if (!still) nodNext = true; },
       /** The pose, changed for a moment: { rise (a ceiling, or null), hop, tilt }. Anything left out is as the pose has it. */
@@ -365,7 +439,7 @@
         tw.rise = typeof v.rise === "number" && Number.isFinite(v.rise) ? v.rise : null;
         tw.hop = typeof v.hop === "number" && Number.isFinite(v.hop) ? v.hop : 0;
         tw.tilt = typeof v.tilt === "number" && Number.isFinite(v.tilt) ? v.tilt : 0;
-        tw.waves = typeof v.waves === "number" && Number.isFinite(v.waves) ? clamp(v.waves) : 0;
+        for (const k of ["waves", "ripple", "spring", "eye", "mouth"]) tw[k] = typeof v[k] === "number" && Number.isFinite(v[k]) ? clamp(v[k]) : 0;
       },
       /** Reduced motion: it holds still, faces and all (see snap). */
       still(on) { still = !!on; },
