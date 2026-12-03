@@ -155,7 +155,49 @@ function node(n) {
   // A bot's stage draws his thought's content itself, and only while it is open or he listens (stage.js).
   if (n.type === "BotStage") return botStageNode(n);
   // A node's motion and its gestures need its element after the paint, so its markup is marked (v2/index.js).
-  return typeof v2Mark === "function" ? v2Mark(n, nodeDraw(n)) : nodeDraw(n);
+  const drawn = typeof v2Mark === "function" ? v2Mark(n, nodeDraw(n)) : nodeDraw(n);
+  return n.on && (n.on.onSwipeLeft || n.on.onSwipeRight) ? swipeWrap(n, drawn) : drawn;
+}
+
+/**
+ * A NODE THAT TAKES A SIDEWAYS SWIPE (core.js "Swipe1"; the phone's swipe/Swipe.tsx). A drag with the mouse or a finger on a
+ * touch screen, far enough sideways, fires `onSwipeLeft` (the pointer went left: the next one) or `onSwipeRight`; with the
+ * box focused, the arrow keys do the same (→ is the next one, as a swipe to the left is). bindHandlers wires it after the paint.
+ */
+function swipeWrap(n, inner) {
+  const l = n.on.onSwipeLeft ? bind(n.on.onSwipeLeft).match(/data-h="([^"]+)"/)[1] : "";
+  const r = n.on.onSwipeRight ? bind(n.on.onSwipeRight).match(/data-h="([^"]+)"/)[1] : "";
+  return '<div class="tz-swipe" tabindex="0" data-swl="' + l + '" data-swr="' + r + '" style="touch-action:pan-y;outline:none;cursor:grab;display:flex;flex-direction:column">' + inner + "</div>";
+}
+
+/** The swipe's rule (the phone's swipeCore.ts): far enough sideways, more sideways than up or down. */
+function swipeOf(dx, dy) {
+  if (Math.abs(dx) <= Math.abs(dy) || Math.abs(dx) < 48) return null;
+  return dx < 0 ? "left" : "right";
+}
+
+function bindSwipes(root) {
+  const byId = new Map(handlers.map((h) => [h.id, h.action]));
+  root.querySelectorAll(".tz-swipe").forEach((el) => {
+    const fire = (dir) => {
+      const id = el.getAttribute(dir === "left" ? "data-swl" : "data-swr");
+      const act = id ? byId.get(id) : null;
+      if (act) void run(act);
+    };
+    let x0 = null, y0 = 0;
+    el.addEventListener("pointerdown", (e) => { x0 = e.clientX; y0 = e.clientY; });
+    el.addEventListener("pointerup", (e) => {
+      if (x0 === null) return;
+      const dir = swipeOf(e.clientX - x0, e.clientY - y0);
+      x0 = null;
+      if (dir) fire(dir);
+    });
+    el.addEventListener("pointercancel", () => { x0 = null; });
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight") { e.preventDefault(); fire("left"); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); fire("right"); }
+    });
+  });
 }
 
 /** One node's own markup, by type. */

@@ -9,6 +9,10 @@
 //                                         a CI Mac lacks); the OCR and Ask
 //                                         helpers build and answer, the caret
 //                                         question too
+//   node scripts/nativeCheck.js winstore  the Store copy's self-update script (and the update
+//                                         card's Store request) parses, loads
+//                                         the Store's WinRT types and answers in JSON
+//   node scripts/nativeCheck.js winopen   what Ask opens on Windows comes to the front
 //   node scripts/nativeCheck.js winagent  Ask's Windows UIA helper answers a ping
 //                                         (its look, OCR, pool and caret all
 //                                         ready), a snapshot, a look at the
@@ -151,6 +155,34 @@ if (which === "mac") {
   const img = path.join(__dirname, "..", "native", "ocr-test.png");
   ps.stdin.write("q\nf500\ns1000\no" + img + "\n");
   ps.stdin.end();
+} else if (which === "winstore") {
+  // The Microsoft Store copy's self-update (src/main/storeUpdate.js), as far as a CI runner can take it: the runner's
+  // node is no packaged app, so the Store itself cannot be asked. What is checked is everything before that: the
+  // script and the relaunch helper it builds parse, the Store's WinRT types load, the bridge to their async calls is
+  // found, and the answer comes back as one JSON line saying why it stopped (no package identity, here).
+  const su = require("../src/main/storeUpdate.js");
+  const ps = (text) => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    "-EncodedCommand", Buffer.from(text, "utf16le").toString("base64")], { encoding: "utf8", timeout: 120000 });
+  const parseErrors = (code) => {
+    const b64 = Buffer.from(code, "utf8").toString("base64");
+    const out = ps(`$t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')); $e = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($t, [ref]$null, [ref]$e); $e.Count; foreach ($x in $e) { $x.ToString() }`);
+    return out.trim();
+  };
+  const script = su.scriptFor("check", { hwnd: 0, timeoutMs: 30000 });
+  const helper = su.helperTemplate().replace(/__PID__/g, "1234").replace(/__FAMILY__/g, "X0Bot_abc").replace(/__VERSION__/g, "0.4.1.0").replace(/__EXE__/g, "X0 Bot").replace(/__APP__/g, "Tailzu");
+  if (!helper) { console.error("the relaunch helper was not found in the script"); process.exit(1); }
+  for (const [name, code] of [["store-update script", su.scriptFor("install", { hwnd: 1, appPid: 1, relaunch: true })],
+    ["update card's Store request", su.scriptFor("request", { hwnd: 1, appPid: 1, relaunch: true })], ["relaunch helper", helper]]) {
+    const r = parseErrors(code);
+    if (r.split(/\r?\n/)[0] !== "0") { console.error(`the ${name} does not parse:\n${r}`); process.exit(1); }
+    console.log(`the ${name} parses`);
+  }
+  const answer = su.readAnswer(ps(script));
+  console.log("the check answered:", JSON.stringify(answer));
+  if (!answer || answer.action !== "check") { console.error("no JSON answer from the store-update script"); process.exit(1); }
+  if (answer.bridge !== true) { console.error("the bridge to WinRT's async calls was not found"); process.exit(1); }
+  if (answer.ok !== false || !answer.error) { console.error("outside a package the check should fail with a reason"); process.exit(1); }
+  console.log("the store-update script runs, loads the Store's types and says why it stopped");
 } else if (which === "winagent") {
   // Ask's Windows accessibility/action helper (native/uia-agent.ps1,
   // uiaDriver.js), run for real on the Windows runner: it must answer a ping,
@@ -260,7 +292,58 @@ if (which === "mac") {
   agent.stdin.write(['{"id":1,"cmd":"ping"}', '{"id":2,"cmd":"snapshot","max":20}',
     '{"id":3,"cmd":"look","maxSide":640,"budgetMs":4000}', '{"id":4,"cmd":"caret","budgetMs":3000}',
     '{"id":5,"cmd":"page","chars":4000,"budgetMs":3000}'].join("\n") + "\n");
+} else if (which === "winopen") {
+  // What Ask opens comes to the FRONT, not into the taskbar (uia-agent.ps1 TzBringForward), run for real on the
+  // Windows runner's desktop: the helper opens Notepad by name; Notepad started by someone else, minimised, is brought
+  // forward by "front" with the windows from before; and "windows" answers a list of handles. Each must end with the
+  // window in front (front: true), or this fails.
+  const ud = require("../src/agent/driver/uiaDriver.js");
+  const cmd = ud.defaultCommand();
+  const agent = spawn(cmd.cmd, cmd.args, { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+  agent.on("error", (e) => { console.error("uia-agent did not start:", e.message); process.exit(1); });
+  const waiting = new Map();
+  let buf = "";
+  agent.stdout.setEncoding("utf8");
+  agent.stdout.on("data", (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      let a = null;
+      try { a = JSON.parse(line); } catch { continue; }
+      const w = a && waiting.get(a.id);
+      if (w) { waiting.delete(a.id); w(a); }
+    }
+  });
+  let seq = 0;
+  const ask = (msg, ms = 20000) => new Promise((resolve) => {
+    const id = ++seq;
+    const t = setTimeout(() => { waiting.delete(id); resolve({ ok: false, error: "timeout" }); }, ms);
+    waiting.set(id, (a) => { clearTimeout(t); resolve(a); });
+    agent.stdin.write(JSON.stringify(Object.assign({ id }, msg)) + "\n");
+  });
+  const fail = (why) => { console.error(why); try { execFileSync("taskkill", ["/IM", "notepad.exe", "/F"], { stdio: "ignore" }); } catch { /* none left */ } agent.kill(); process.exit(1); };
+  (async () => {
+    const ping = await ask({ cmd: "ping" }, 60000);
+    if (!ping.ok) fail("uia-agent did not answer its ping: " + JSON.stringify(ping));
+    const w = await ask({ cmd: "windows" });
+    if (!w.ok || !Array.isArray(w.windows)) fail("windows is not a list: " + JSON.stringify(w));
+    console.log(`windows: ${w.windows.length} app windows on the desktop`);
+    const opened = await ask({ cmd: "open", app: "Notepad" });
+    console.log("open Notepad:", JSON.stringify(opened));
+    if (!opened.ok || opened.front !== true) fail("Notepad opened by name did not come to the front");
+    // Someone else's Notepad, minimised: brought forward and restored.
+    const before = await ask({ cmd: "windows" });
+    execFileSync("powershell.exe", ["-NoProfile", "-Command", "Start-Process notepad.exe -WindowStyle Minimized"]);
+    const front = await ask({ cmd: "front", before: before.windows, hint: "notepad", waitMs: 5000 });
+    console.log("front after a minimised Notepad:", JSON.stringify(front));
+    if (!front.ok || front.front !== true) fail("a minimised Notepad was not brought to the front");
+    try { execFileSync("taskkill", ["/IM", "notepad.exe", "/F"], { stdio: "ignore" }); } catch { /* gone already */ }
+    agent.stdin.end();
+    console.log("what Ask opens comes to the front");
+  })();
 } else {
-  console.error("usage: node scripts/nativeCheck.js win|mac|winagent");
+  console.error("usage: node scripts/nativeCheck.js win|mac|winagent|winstore|winopen");
   process.exit(2);
 }

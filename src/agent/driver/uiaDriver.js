@@ -22,7 +22,9 @@ const fs = require("fs");
 const path = require("path");
 const { pageShape, pageOptions } = require("./page.js");
 
-const DEFAULTS = { snapshotTimeout: 1500, actionTimeout: 1200, openTimeout: 6000, lookTimeout: 2500, warmupMs: 8000 };
+// openTimeout covers finding the app (Get-StartApps can take a second or two) and then waiting up to 4.5 s for its window
+// to bring it to the front (uia-agent.ps1 TzBringForward).
+const DEFAULTS = { snapshotTimeout: 1500, actionTimeout: 1200, openTimeout: 10000, lookTimeout: 2500, warmupMs: 8000 };
 
 /** A caret read's whole time (peek-spec §A, desktop.dictation.peekBudgetMs):
  *  it is asked every few hundred milliseconds while the user dictates, and a
@@ -348,6 +350,17 @@ function createUiaDriver(opts = {}) {
     },
     key(chord) { return send("key", { chord }, cfg.actionTimeout); },
     open(appName) { return send("open", { app: appName }, cfg.openTimeout); },
+    /** The app windows now, by handle: noted before something is opened that is not opened by name (a page, a file). */
+    windows() { return send("windows", {}, cfg.actionTimeout); },
+    /**
+     * What was just opened, to the front: the window that was not in `before`, or one answering to `hint` ("browser",
+     * or a file's name), restored if minimised. Within `waitMs`.
+     */
+    front(before, hint, waitMs = 4000) {
+      const ms = Math.max(300, Math.min(8000, Number(waitMs) || 4000));
+      const list = Array.isArray(before) ? before.filter((h) => Number.isFinite(h)).slice(0, 400) : [];
+      return send("front", { before: list, hint: String(hint == null ? "" : hint).slice(0, 120), waitMs: ms }, ms + 1500);
+    },
     // The whole page's text (page.js), read on the helper's one thread like a
     // snapshot, within its own budget.
     page(o) {
@@ -419,6 +432,8 @@ module.exports = {
   scroll: instance.scroll,
   key: instance.key,
   open: instance.open,
+  windows: instance.windows,
+  front: instance.front,
   look: instance.look,
   page: instance.page,
   caret: instance.caret,

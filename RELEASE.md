@@ -1,5 +1,44 @@
 # Publishing the desktop app
 
+> **Main is the release.** Every push to `main` runs the tests, builds all three installers, gives the build its own
+> version (`<major>.<minor>` from `package.json`, then 1000 + the run's number), and publishes it: the website's
+> download is the new build at once, and every installed copy hears of it within a minute
+> (`GET /v1/app/desktop/latest`, `desktop.update.checkMs`) and puts it in the moment it is not in use
+> (`desktop.update.idleMinutes`, 0). A failing test publishes nothing. Merge to `main` only what every user should
+> have in the next few minutes; what follows about manual runs still holds for publishing from another branch.
+
+### The Microsoft Store copy updates itself
+
+A Store install cannot be replaced by the site's installer, and the Store's own background updates wait for a running
+app to close, which a tray app never does. So the Store copy puts its own updates in (`src/main/storeUpdate.js`):
+when the server names a newer build it asks the Store (Windows PowerShell, `Windows.Services.Store.StoreContext`),
+downloads silently, and installs at a quiet moment or a quit; a helper started outside the package opens the app again.
+It works when "Update apps automatically" is on in the Store and the network is not metered. Otherwise the window shows
+the update card (the server draws it when the window says which version the Store has waiting); its **Update now**
+asks the Store in the Store's own small window, and the app opens again on the new version. Where the Store cannot be
+asked from the app, the button opens X0 Bot's page in the Store, at its Update button. At most one check per 30 minutes
+and 8 a day (Microsoft's limit is 10). What happens is written to
+`store-update.log` in the app's data folder (`%APPDATA%\Tailzu Store`). Knobs: `desktop.storeUpdate.enabled`,
+`retryMinutes`, `periodicHours`, `maxChecksPerDay`, `productUrl` (the Store page the card falls back to).
+
+### The Microsoft Store copy, submitted by the same run
+
+A Store install does not update itself (the Store does), so the same run also submits each build to the Store with
+Microsoft's Store Developer CLI, once this is set up. One time:
+
+1. In **Microsoft Entra** (entra.microsoft.com), register an application; note its **Tenant ID** (Identity > Overview)
+   and **Application (client) ID**, and under Certificates & secrets create a **client secret** (copy its value at
+   once; it is shown only then).
+2. In **Partner Center** > Account settings > User management > **Microsoft Entra applications**, add that application
+   with the **Manager** role. The **Seller ID** is under Account settings > Developer settings (or Identifiers).
+3. In this repo, Settings > Secrets and variables > Actions, add the secrets `PARTNER_CENTER_TENANT_ID`,
+   `PARTNER_CENTER_SELLER_ID`, `PARTNER_CENTER_CLIENT_ID`, `PARTNER_CENTER_CLIENT_SECRET`, and (only if the Store ID
+   ever changes) the variable `MSSTORE_PRODUCT_ID`.
+
+Until then the package stays an artifact on the run page, as before. Microsoft certifies each submission in its own
+time, and the CLI only updates an app that is already live and free in the Store. A build the Store will not take (one
+still in certification, say) is a warning on the run, not a failure.
+
 This repo's `build` workflow builds all three installers on every push and
 publishes them only on a manual run (Actions → build → Run workflow), with
 the `DOWNLOADS_SSH_KEY` secret set. The delivery side is already built. `x0bot.com/download` detects the

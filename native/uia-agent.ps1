@@ -37,6 +37,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 # refuse up front and say why rather than appear to succeed and do nothing).
 Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Runtime.InteropServices;
 public static class TzAgent {
@@ -62,6 +63,32 @@ public static class TzAgent {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
   [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLong")] public static extern int GetWindowLongExStyle(IntPtr h, int index);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+  public delegate bool EnumWindowsProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr l);
+
+  // THE APP WINDOWS ON THE DESKTOP, the top of the z-order first: visible, with a title, owned by nobody, not a tool
+  // window and not cloaked (a Store app's frame that is suspended or on another virtual desktop is "visible" but
+  // cloaked). What an app opened from here shows, and what is brought forward after it.
+  public static long[] AppWindows() {
+    List<long> list = new List<long>();
+    EnumWindows(delegate (IntPtr h, IntPtr l) {
+      // A title, read without messaging the window (GetWindowText reads another program's caption as it is kept), so
+      // a hung app cannot stall this.
+      StringBuilder t = new StringBuilder(2);
+      if (!IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero || GetWindowText(h, t, 2) == 0) return true;
+      if ((GetWindowLongExStyle(h, -20) & 0x80) != 0) return true;
+      int cloaked = 0;
+      if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+      list.Add(h.ToInt64());
+      return true;
+    }, IntPtr.Zero);
+    return list.ToArray();
+  }
 
   // Per-monitor DPI awareness, so the numbers UI Automation gives (physical
   // pixels) and the numbers SetCursorPos takes are the same numbers. Windows
@@ -149,6 +176,8 @@ public static class TzAgent {
     keybd_event(0x12, 0, KEYEVENTF_KEYUP, IntPtr.Zero);
     bool a1 = AttachThreadInput(cur, fgThread, true);
     bool a2 = AttachThreadInput(cur, tgtThread, true);
+    // Minimised, it is restored first: shown as it is, a window in the taskbar stays there.
+    if (IsIconic(target)) ShowWindow(target, 9);
     BringWindowToTop(target);
     SetForegroundWindow(target);
     ShowWindow(target, 5);
@@ -1756,6 +1785,86 @@ function TzStartMenuLinks {
   }
 }
 
+# BRINGING WHAT WAS OPENED TO THE FRONT. Windows lets a program put a window in front only when it has the user's
+# last input, and the app opening it has not: a launched app, a page opened in the browser or a document in its app
+# came up behind whatever was in front, or only flashed in the taskbar. So what was on the desktop is noted before
+# the opening, and for a few seconds after it the new window (or, when nothing new comes, the one that answers to the
+# name: an app already running, a browser that took the page as a tab) is looked for and brought forward with
+# ForceForeground, restored first if it was minimised. Never a window of the app that asked (its own card).
+$BROWSERS = @('chrome', 'msedge', 'firefox', 'brave', 'opera', 'vivaldi', 'arc', 'iexplore', 'waterfox', 'librewolf')
+$script:askerPid = -1
+function TzAskerPid {
+  if ($script:askerPid -lt 0) {
+    $script:askerPid = 0
+    try { $script:askerPid = [int](Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction Stop).ParentProcessId } catch {}
+  }
+  return $script:askerPid
+}
+function TzWinPid([long]$h) {
+  $p = [uint32]0
+  [void][TzAgent]::GetWindowThreadProcessId([IntPtr]$h, [ref]$p)
+  return [int]$p
+}
+function TzWinTitle([long]$h) {
+  $sb = New-Object System.Text.StringBuilder 512
+  [void][TzAgent]::GetWindowText([IntPtr]$h, $sb, 512)
+  return $sb.ToString()
+}
+# Whether a window answers to what was opened: its title or its program's name holds one of the words.
+function TzWinAnswers([long]$h, $words) {
+  if (-not $words -or $words.Count -eq 0) { return $false }
+  $title = (TzWinTitle $h).ToLowerInvariant()
+  $proc = ''
+  try { $proc = (Get-Process -Id (TzWinPid $h) -ErrorAction Stop).ProcessName.ToLowerInvariant() } catch {}
+  foreach ($w in $words) { if ($title.Contains($w) -or ($proc -and $proc.Contains($w))) { return $true } }
+  return $false
+}
+function TzHintWords([string]$hint) {
+  if ($hint -eq 'browser') { return $BROWSERS }
+  $h = $hint.ToLowerInvariant() -replace '\.(exe|lnk)$', ''
+  $words = @($h)
+  foreach ($w in ($h -split '[^\p{L}\p{N}]+')) { if ($w.Length -ge 4 -and $w -ne $h) { $words += $w } }
+  # "Settings" runs as SystemSettings, "Teams" as ms-teams: the name squashed matches those too.
+  $squashed = $h -replace '[^\p{L}\p{N}]', ''
+  if ($squashed.Length -ge 4 -and $squashed -ne $h) { $words += $squashed }
+  return @($words | Where-Object { $_ -and $_.Length -ge 3 })
+}
+function TzBringForward($before, [string]$hint, [int]$waitMs) {
+  $seen = New-Object 'System.Collections.Generic.HashSet[long]'
+  foreach ($b in @($before)) { try { [void]$seen.Add([long]$b) } catch {} }
+  $asker = TzAskerPid
+  $words = TzHintWords $hint
+  $t0 = [Environment]::TickCount
+  $tried = New-Object 'System.Collections.Generic.HashSet[long]'
+  while (([Environment]::TickCount - $t0) -lt $waitMs) {
+    $cand = [long]0
+    $wins = [TzAgent]::AppWindows()
+    # A new window, not the asker's: what was just opened.
+    foreach ($h in $wins) {
+      if ($seen.Contains($h)) { continue }
+      $wp = TzWinPid $h
+      if ($wp -eq $PID -or ($asker -gt 0 -and $wp -eq $asker)) { continue }
+      $cand = $h; break
+    }
+    # Nothing new after a moment: a window already there that answers to the name.
+    if ($cand -eq 0 -and ([Environment]::TickCount - $t0) -gt 700) {
+      foreach ($h in $wins) {
+        $wp = TzWinPid $h
+        if ($wp -eq $PID -or ($asker -gt 0 -and $wp -eq $asker)) { continue }
+        if (TzWinAnswers $h $words) { $cand = $h; break }
+      }
+    }
+    if ($cand -ne 0) {
+      $fg = [TzAgent]::GetForegroundWindow().ToInt64()
+      if ($fg -eq $cand) { return @{ front = $true; title = (TzWinTitle $cand) } }
+      if ([TzAgent]::ForceForeground([IntPtr]$cand)) { return @{ front = $true; title = (TzWinTitle $cand) } }
+      [void]$tried.Add($cand)
+    }
+    Start-Sleep -Milliseconds 120
+  }
+  return @{ front = $false }
+}
+
 function TzOpen([string]$name) {
   if ([string]::IsNullOrWhiteSpace($name)) { return @{ ok = $false; error = 'no_app' } }
   $name = $name.Trim()
@@ -1803,6 +1912,9 @@ function TzOpen([string]$name) {
     if ($loose) { $target = $loose.FullName }
   }
 
+  # What was on the desktop before, to know the app's window when it comes.
+  $before = @()
+  try { $before = [TzAgent]::AppWindows() } catch {}
   $launched = $false
   if ($target) {
     try { Start-Process -FilePath $target -ErrorAction Stop; $launched = $true } catch {}
@@ -1810,15 +1922,11 @@ function TzOpen([string]$name) {
     try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('shell:AppsFolder\' + $appId) -ErrorAction Stop; $launched = $true } catch {}
   }
   if (-not $launched) { return @{ ok = $false; error = 'not_found' } }
-  # Best effort: once the new window exists, bring it forward past the
-  # foreground lock the same way key/click do (SetForegroundWindow alone fails).
-  try {
-    Start-Sleep -Milliseconds 300
-    $short = [System.IO.Path]::GetFileNameWithoutExtension($name)
-    $win = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.ProcessName -ilike "*$short*" -or $_.MainWindowTitle -ilike "*$name*") } | Select-Object -First 1
-    if ($win) { [void][TzAgent]::ForceForeground($win.MainWindowHandle) }
-  } catch {}
-  return @{ ok = $true }
+  # In front, not left in the taskbar: waited for (an app can take a few seconds to show its window), restored if it
+  # was minimised, brought forward past the foreground lock. Best effort: opened is opened either way.
+  $f = @{ front = $false }
+  try { $f = TzBringForward $before $name 4500 } catch {}
+  return @{ ok = $true; front = [bool]$f.front }
 }
 
 # ---- Look -----------------------------------------------------------------------
@@ -2543,6 +2651,24 @@ while ($true) {
 
       'open' {
         $r = TzOpen "$($msg.app)"; $r.id = $id; TzReply $r; break
+      }
+
+      # The app windows now (their handles), noted before the device opens a page or a document itself.
+      'windows' {
+        $w = @()
+        try { $w = @([TzAgent]::AppWindows()) } catch {}
+        TzReply @{ id = $id; ok = $true; windows = $w }; break
+      }
+
+      # After the device opened something itself (a page in the browser, a file in its app): the new window, or the
+      # one answering to the hint ("browser", or the file's name), brought to the front.
+      'front' {
+        $hint = "$($msg.hint)"
+        if ($hint.Length -gt 120) { $hint = $hint.Substring(0, 120) }
+        $wait = 4000
+        try { $wait = [Math]::Max(300, [Math]::Min(8000, [int]$msg.waitMs)) } catch {}
+        $f = TzBringForward @($msg.before) $hint $wait
+        TzReply @{ id = $id; ok = $true; front = [bool]$f.front }; break
       }
 
       'look' {

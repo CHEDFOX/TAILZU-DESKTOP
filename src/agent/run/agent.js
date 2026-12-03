@@ -82,7 +82,8 @@ const frontApp = require("../../context/frontApp.js");
 const resolver = require("../resolver.js");
 const localFiles = require("../localfiles.js");
 const { TEXT } = require("./text.js");
-const { safeOpenUrl } = require("./openLink.js");
+const { safeOpenUrl, openableUrl } = require("./openLink.js");
+const { appCandidates, siteFor } = require("./apps.js");
 const { isTaskRoute, CARD_BUTTONS, approvalOf } = require("./approval.js");
 const { str, squash, clip, errText, isFrame, elementsOf, focusedOf, within, sleep, WEB_APPS } = require("./helpers.js");
 const { MAX_ELEMENTS, SCREEN_CHARS, frameMap, ADDRESS_BAR, stripUrls, HAS_URL_TAIL, toRequestElements } = require("./screen.js");
@@ -98,7 +99,12 @@ const { needsWhole } = require("../../context/pageRead.js");
 /** What a device result may carry back, as the server reads it. */
 const DEVICE_DATA_MAX = 5000;
 /** The first words of a command to do something (saysDo), English; the server's desktop.agent.doWords replaces them. */
-const DO_WORDS = Object.freeze(["send", "post", "submit", "reply", "tell", "message", "text", "email", "write", "open", "launch", "click", "press", "turn", "go", "start", "play", "type", "search", "close", "switch", "set", "add", "create", "make", "book", "call", "save", "share", "forward"]);
+const DO_WORDS = Object.freeze(["send", "post", "submit", "reply", "tell", "message", "text", "email", "write", "open", "launch", "click", "press", "turn", "go", "start", "play", "type", "search", "close", "switch", "set", "add", "create", "make", "book", "call", "save", "share", "forward",
+  "move", "copy", "rename", "organise", "organize", "sort", "tidy", "clean", "put", "fill", "enter", "select", "choose", "pick", "tap", "hit",
+  "mute", "unmute", "pause", "resume", "stop", "skip", "next", "like", "follow", "join", "answer", "mark", "archive", "pin", "star",
+  "paste", "translate", "rewrite", "summarise", "summarize", "navigate", "visit", "browse", "watch", "listen", "show", "find", "get",
+  "download", "upload", "attach", "schedule", "remind", "enable", "disable", "change", "update", "edit", "insert", "format", "reload", "refresh",
+  "zoom", "maximise", "maximize", "minimise", "minimize", "scroll", "undo", "redo", "accept", "decline", "ping", "dm", "draft", "compose"]);
 /** A long job's plan, and the facts it keeps (the server takes the same: AgentJob). */
 const JOB_PLAN_MAX = 12;
 const JOB_NOTES_MAX = 8;
@@ -636,7 +642,11 @@ function createAgent(deps) {
       req.flow = can.length ? { v: 1, can } : { v: 1 };
     }
     // "This computer": the person's own files, offered to the planner only when this copy can do them.
-    if (canDevice()) req.capabilities = ["DeviceFiles"];
+    // What this copy can do beyond the basics: the person's files, and several actions from one answer (chain).
+    // OpenUrl: an OPEN may be a web page by its address (openPage), opened in the browser as a step of the run.
+    const caps = [...(canDevice() ? ["DeviceFiles"] : []), ...(bool("desktop.agent.batch", true) ? ["ActionBatch"] : []),
+      ...(typeof d.open === "function" && bool("desktop.agent.openUrl", true) ? ["OpenUrl"] : [])];
+    if (caps.length) req.capabilities = caps;
     if (run.history.length) req.history = run.history.slice(-historyMax()).map((h) => Object.assign({}, h));
     if (run.job) req.job = { goal: run.job.goal, plan: run.job.plan.slice(), done: run.job.done.slice(), notes: run.job.notes.slice() };
     // The whole page, on step 0 only, and never from a screen that must not be read.
@@ -1042,7 +1052,7 @@ function createAgent(deps) {
       log(`agent ${run.tag}: guide.confirm failed: ${errText(e)}`);
       return false;
     });
-    const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 30000), false));
+    const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 60000), false));
     return answer === true;
   }
 
@@ -1161,12 +1171,46 @@ function createAgent(deps) {
         return drive("scroll", id, dir, Math.max(1, num("desktop.agent.scrollLines", 5)));
       }
       case "focus": return drive("focus", id);
-      case "open": {
-        const app = squash(a.app || a.text);
-        return app ? drive("open", app) : { ok: false, error: "no app" };
-      }
+      case "open": return a.url ? openPage(run, str(a.url), squash(a.app || "")) : openApp(squash(a.app || a.text));
       default: return { ok: false, error: "unknown action" };
     }
+  }
+
+  /**
+   * OPEN, BY ITS ADDRESS: a web page as one step of a run ("search Google for flights" is its results page, "open
+   * github.com/x" that page), in their browser, brought to the front, and the run goes on from it. Only a page
+   * openableUrl allows: the known sites and hand-offs, a site's own search, or a site they named themselves. Anything
+   * else is tried as the site's name, the way an older server's OPEN would have come.
+   */
+  async function openPage(run, url, name) {
+    const page = openableUrl(url, saidSoFar(run));
+    if (page && typeof d.open === "function") {
+      try { if ((await d.open(page)) !== false) return { ok: true, page: true }; } catch (e) { log(`agent ${run.tag}: page open failed: ${errText(e)}`); }
+      return { ok: false, error: "open failed" };
+    }
+    log(`agent ${run.tag}: a page this app does not open as a step; trying the site's name`);
+    return name ? openApp(name) : { ok: false, error: "not_found" };
+  }
+
+  /**
+   * OPEN, BY THE NAME THEY SAID. Each name the app may be installed under (apps.js), until one opens; then, when none
+   * is an app here, the site it may be ("open YouTube"), from the fixed list, in the browser. Only a name the driver
+   * did not find moves on to the next: an app that was found and would not start is said as it is.
+   */
+  async function openApp(app) {
+    if (!app) return { ok: false, error: "no app" };
+    let last = null;
+    for (const name of appCandidates(app, platform).slice(0, 6)) {
+      const r = await drive("open", name);
+      if (r && r.ok) return r;
+      last = r;
+      if (!r || r.error !== "not_found") break;
+    }
+    const site = siteFor(app);
+    if (site && typeof d.open === "function") {
+      try { if ((await d.open(site)) !== false) return { ok: true, app, site: true }; } catch (e) { log(`agent: site open failed: ${errText(e)}`); }
+    }
+    return last || { ok: false, error: "not_found" };
   }
 
   /**
@@ -1174,8 +1218,12 @@ function createAgent(deps) {
    * question ("what does this say?"). The verbs are a knob (desktop.agent.doWords), English by default.
    */
   function saysDo(words) {
-    const t = squash(words).trim().toLowerCase().replace(/^(?:(?:ok(?:ay)?|hey|so|now|and|then|please|just)[\s,]+)+/u, "");
-    if (!t || /\?\s*$/u.test(t)) return false;
+    const raw = squash(words).trim().toLowerCase();
+    // "Can you open Slack?", "could you please send it": a request, however it is punctuated, not a question.
+    const polite = /^(?:(?:ok(?:ay)?|hey|hi|so|now|and|then|please|just)[\s,]+)*(?:hey\s+\S+(?:\s+bot)?[\s,]+)?(?:(?:can|could|would|will)\s+(?:you|u)(?:\s+please)?|i\s+(?:want|need)\s+you\s+to|go\s+ahead\s+and)\s+/u;
+    const asked = polite.test(raw);
+    const t = raw.replace(polite, "").replace(/^(?:(?:ok(?:ay)?|hey|so|now|and|then|please|just|kindly)[\s,]+)+/u, "");
+    if (!t || (!asked && /\?\s*$/u.test(t))) return false;
     const first = t.split(/[\s,.!]+/u)[0];
     return list("desktop.agent.doWords", DO_WORDS).some((w) => w.toLowerCase() === first);
   }
@@ -1232,7 +1280,7 @@ function createAgent(deps) {
       return null;
     }
 
-    const mine = classifyRisk(a, run.snapshot, { startApp: startApps(run), said: saidSoFar(run), trusted: run.trusted === true });
+    const mine = classifyRisk(a, run.snapshot, { startApp: startApps(run), said: saidSoFar(run), trusted: run.trusted === true, confirmOpen: bool("desktop.agent.confirmOpen", false) });
     // ASKED FOR ALREADY, the server's side too: the send they asked to send is marked "confirm" by the server as every send
     // is. A task or a message they gave in so many words (trusted) takes that as their yes, unless the words on the target or
     // in the text are themselves risky (pay, delete…) or the server says "always". Found end to end: a trusted message still
@@ -1391,7 +1439,9 @@ function createAgent(deps) {
       const big = (p.count || 0) > DEVICE_BIG;
       // A name in the person's files can say anything (a download's name is whoever sent it's text), and the planner
       // has read names in this run: so a change that follows a look at them asks, said yes to before or not.
-      const known = risk === "write" && !big && !run.sawNames && typeof dev.remembered === "function" && (() => { try { return dev.remembered(tool) === true; } catch { return false; } })();
+      // A command in their own words (trusted) that names the change is their say-so even after a look; a kind they have never
+      // said yes to, the Trash and a big change still ask.
+      const known = risk === "write" && !big && (!run.sawNames || run.trusted === true) && typeof dev.remembered === "function" && (() => { try { return dev.remembered(tool) === true; } catch { return false; } })();
       if (!known) {
         const showCard = guide && guide.approve;
         if (typeof showCard !== "function") { log(`agent ${run.tag}: no card to ask on`); finish(run, "done", w.left); return null; }
@@ -1402,7 +1452,7 @@ function createAgent(deps) {
           log(`agent ${run.tag}: plan card failed: ${errText(e)}`);
           return "";
         });
-        const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 30000), ""));
+        const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 60000), ""));
         if (!alive(run) || answer === ABORTED) return null;
         if (answer !== "approve") {
           log(`agent ${run.tag}: ${tool} not approved`);
@@ -1451,7 +1501,7 @@ function createAgent(deps) {
       log(`agent ${run.tag}: guide.approve failed: ${errText(e)}`);
       return "";
     });
-    const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 30000), ""));
+    const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 60000), ""));
     if (!alive(run) || answer === ABORTED) return null;
     // No answer leaves it waiting, where Tasks can still say yes within the hour.
     if (!answer) { log(`agent ${run.tag}: approval unanswered`); finish(run, "done", card.after.left || undefined); return null; }
@@ -1612,9 +1662,41 @@ function createAgent(deps) {
         return device(run, terminal);
       case "handover":
         return handover(run, terminal);
-      default:
-        return act(run, terminal);
+      default: {
+        // The screen the step was planned on: the batch's ids are this one's, and the first action replaces it.
+        const planned = run.byId;
+        const r = await act(run, terminal);
+        if (r === null || !Array.isArray(terminal.more) || !terminal.more.length) return r;
+        return chain(run, terminal.more, planned);
+      }
     }
+  }
+
+  /**
+   * THE REST OF A BATCH (the action event's `more`): each action in turn, through act() and every check it makes (its
+   * own risk, the yes it may need, the focus read again), on the screen as it is by then. The ids are the screen's the
+   * step was planned on, which the first action renumbered: each target is found again by its role and label, and the
+   * batch stops, for the next step to plan from what is there, at the first that is not there once and only once, at
+   * an action that did not go through, or at the batch's size. A run that ended (a no, a refusal) ends here too.
+   */
+  async function chain(run, more, planned) {
+    const max = Math.max(0, Math.min(7, num("desktop.agent.batchMax", 7)));
+    for (const raw of more.slice(0, max)) {
+      if (!alive(run)) return null;
+      const last = run.history[run.history.length - 1];
+      if (!last || (last.result !== "ok" && last.result !== "nochange")) break;
+      const a = raw && typeof raw === "object" ? Object.assign({}, raw) : null;
+      if (!a || !ACTION_KINDS.has(a.kind)) break;
+      if (a.id != null) {
+        const was = planned.get(str(a.id));
+        const now = was ? [...run.byId.values()].filter((e) => e.role === was.role && squash(e.label) === squash(was.label) && !e.ocr) : [];
+        if (now.length !== 1) { log(`agent ${run.tag}: batch stopped: ${clip(str(a.id), 12)} is not on the screen once`); break; }
+        a.id = now[0].id;
+      }
+      const r = await act(run, a);
+      if (r === null) return null;
+    }
+    return {};
   }
 
   // ---- the picture path -------------------------------------------------------
@@ -1648,7 +1730,7 @@ function createAgent(deps) {
       log(`agent ${run.tag}: permit() failed: ${errText(e)}`);
       return "no";
     });
-    const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 30000), "no"));
+    const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 60000), "no"));
     if (!alive(run)) return false;
     run.permit = answer === "once" || answer === "always" ? answer : "no";
     log(`agent ${run.tag}: picture ${run.permit === "no" ? "not allowed" : `allowed (${run.permit})`}`);

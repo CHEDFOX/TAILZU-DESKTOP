@@ -113,6 +113,31 @@ test("every action verb reaches the helper and resolves", async () => {
   } finally { d.stop(); }
 });
 
+test("windows and front: what was opened is brought forward, with only handles and a short hint sent", async () => {
+  const d = fakeDriver("normal");
+  try {
+    assert.deepStrictEqual((await d.windows()).windows, [101, 102]);
+    const r = await d.front([101, 102, "x", NaN], "browser", 99999);
+    assert.strictEqual(r.front, true);
+    assert.deepStrictEqual(r.asked, { before: [101, 102], hint: "browser", waitMs: 8000 });
+    assert.strictEqual((await d.front(null, "y".repeat(500))).asked.hint.length, 120);
+  } finally { d.stop(); }
+});
+
+test("the helper waits for what it opened and brings it forward, restoring it from the taskbar", () => {
+  const ps = fs.readFileSync(scriptPath(), "utf8");
+  // Not 300 ms and a guess by name: the windows before, then a few seconds for the new one.
+  assert.match(ps, /\$before = \[TzAgent\]::AppWindows\(\)/);
+  assert.match(ps, /TzBringForward \$before \$name 4500/);
+  assert.doesNotMatch(ps, /Start-Sleep -Milliseconds 300\s*\n\s*\$short/);
+  // A minimised window is restored before it is brought forward.
+  assert.match(ps, /if \(IsIconic\(target\)\) ShowWindow\(target, 9\);/);
+  // Never the asking app's own windows (its card).
+  assert.match(ps, /\$wp -eq \$asker/);
+  assert.match(ps, /'windows' \{/);
+  assert.match(ps, /'front' \{/);
+});
+
 // ---- look (v2 §A) ----------------------------------------------------------------
 test("look answers in the §A shape, with the contract's defaults sent", async () => {
   const d = fakeDriver("normal");

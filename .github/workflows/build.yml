@@ -3,17 +3,27 @@ name: build
 # Builds the desktop installers on GitHub's runners — including the macOS .dmg,
 # which can ONLY be built on a Mac (electron-builder can't cross-build it).
 #
-# AND PUBLISHES THEM, but only when asked. With the DOWNLOADS_SSH_KEY secret
-# set, a manual run ("Run workflow" on the Actions tab) sends each installer
-# straight to ~/tulmi/downloads on the server, where /download serves it
-# (stable filenames, no link changes) and every older install is offered the
-# update in its window. The key is pinned on the server to
-# deploy/receive-download.sh (TAILZU-BACKEND), so all it can do is drop one of
-# the three installer files.
+# AND PUBLISHES THEM ON EVERY PUSH TO MAIN (and on a manual run, "Run workflow"
+# on the Actions tab). With the DOWNLOADS_SSH_KEY secret set, each installer
+# goes straight to ~/tulmi/downloads on the server, where /download serves it
+# (stable filenames, no link changes): the website's download is the new build
+# at once, and every installed copy hears of it within a minute and puts it in
+# the moment it is not in use (src/main/silentUpdate.js). The key is pinned on
+# the server to deploy/receive-download.sh (TAILZU-BACKEND), so all it can do
+# is drop one of the three installer files.
 #
-# A push only builds and keeps the installers as artifacts on the run page.
-# Publishing reaches every user, so it is never a side effect of a push — in
-# this repo main is where the code lives, and a push there is not a release.
+# SO MAIN IS THE RELEASE. What is merged there reaches every user in minutes:
+#   - the tests run first (the `test` job), and nothing is built or published
+#     when one fails;
+#   - every build has its own version, always greater than the last:
+#     <major>.<minor> from package.json, then 1000 + this run's number
+#     (0.4.1213), so an installed copy always sees a newer build as newer and
+#     nobody has to remember to raise a number. Raise major or minor in
+#     package.json when a release should be named;
+#   - runs on one branch go one at a time, in order, so an older build never
+#     lands on top of a newer one.
+# Any other branch, and a pull request, only builds and keeps the installers as
+# artifacts on the run page.
 
 on:
   push:
@@ -25,9 +35,55 @@ on:
         type: choice
         options: [all, mac, win, linux]
         default: all
+      store_status:
+        description: "Only ask the Microsoft Store what state the app's submission is in (builds nothing)"
+        type: boolean
+        default: false
+      store_only:
+        description: "Windows: only submit to the Microsoft Store (no installer published to the site)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  # What the Store says about the app's submission, asked by hand (store_status): nothing is built or published.
+  store-status:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_status }}
+    runs-on: windows-latest
+    steps:
+      - uses: microsoft/microsoft-store-apppublisher@v1.1
+      - name: Ask the Store
+        shell: pwsh
+        env:
+          TENANT: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          SELLER: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          CLIENT: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+          PRODUCT: ${{ vars.MSSTORE_PRODUCT_ID || '9N3GX0XHQ7MX' }}
+        run: |
+          msstore reconfigure --tenantId "$env:TENANT".Trim() --sellerId "$env:SELLER".Trim() --clientId "$env:CLIENT".Trim() --clientSecret "$env:SECRET".Trim() | Out-Null
+          Write-Output "=== submission status ==="
+          msstore submission status $env:PRODUCT
+          Write-Output "=== submission poll ==="
+          msstore submission poll $env:PRODUCT
+          exit 0
+
+  test:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.store_status) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci --ignore-scripts
+      - run: npm test
+
   mac:
+    needs: test
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'mac' }}
     runs-on: macos-latest
     steps:
@@ -35,6 +91,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      # This build's own version, greater than every build before it (see the top of this file).
+      - name: Set the build's version
+        shell: bash
+        run: |
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          npm version "$BASE.$((1000 + GITHUB_RUN_NUMBER))" --no-git-tag-version --allow-same-version
       # The focused-field reader's AppleScript, which no Linux machine can
       # check: it must at least compile against System Events.
       - name: Check the field reader
@@ -124,7 +186,7 @@ jobs:
           path: dist/Tailzu.dmg
           if-no-files-found: error
       - name: Publish to the server
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         shell: bash
         env:
           KEY: ${{ secrets.DOWNLOADS_SSH_KEY }}
@@ -150,6 +212,7 @@ jobs:
           rm -f ~/.ssh/tailzu_ci
 
   win:
+    needs: test
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'win' }}
     runs-on: windows-latest
     steps:
@@ -157,17 +220,40 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      # This build's own version, greater than every build before it (see the top of this file).
+      - name: Set the build's version
+        shell: bash
+        run: |
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          npm version "$BASE.$((1000 + GITHUB_RUN_NUMBER))" --no-git-tag-version --allow-same-version
       # The PowerShell that names the app and reads the focused field (UI
       # Automation), run for real: one answer to each question, in order.
       - name: Check the field reader
         run: node scripts/nativeCheck.js win
       - name: Check the Ask UIA helper
         run: node scripts/nativeCheck.js winagent
+      - name: Check that what Ask opens comes to the front
+        run: node scripts/nativeCheck.js winopen
+      - name: Check the Store copy's self-update script
+        run: node scripts/nativeCheck.js winstore
       - name: Build installer
         run: |
           npm ci
           npm run icon
           npx electron-builder --win --publish never
+      # Ask's card, clicked for real on this Windows desktop (scripts/guideClicks.js): a hand's move and a pause, a quick
+      # click, a pointer that jumps onto a button, a card under a still pointer, the X, a second card, a click beside
+      # it. A card whose buttons stop taking clicks holds the release back (it did, on every card after the first, until
+      # the window stopped being hidden between cards). A machine that cannot click at all only warns.
+      - name: Click Ask's card for real
+        timeout-minutes: 6
+        env:
+          GUIDE_CLICKS_LOG: ${{ runner.temp }}\guide-clicks.log
+        run: |
+          npx electron scripts/guideClicks.js
+          $code = $LASTEXITCODE
+          Get-Content $env:GUIDE_CLICKS_LOG
+          exit $code
       - uses: actions/upload-artifact@v4
         with:
           name: Tailzu-win
@@ -201,7 +287,7 @@ jobs:
           path: dist/Tailzu.appx
           if-no-files-found: error
       - name: Publish to the server
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.store_only) || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         shell: bash
         env:
           KEY: ${{ secrets.DOWNLOADS_SSH_KEY }}
@@ -225,8 +311,83 @@ jobs:
           upr() { for i in 1 2 3 4; do if up "$1"; then return 0; else rc=$?; fi; [ "$rc" -ne 255 ] && return "$rc"; echo "connection dropped, again in $((i*20))s"; sleep $((i*20)); done; return 255; }
           upr "Tailzu-Setup.exe $V" || { rc=$?; if [ "$rc" -eq 2 ]; then upr "Tailzu-Setup.exe"; else exit "$rc"; fi; }
           rm -f ~/.ssh/tailzu_ci
+      # AND TO THE MICROSOFT STORE, so nobody downloads the package from this page and uploads it by hand (a browser
+      # calls a fresh .appx in a zip a dangerous download, every time). Microsoft's own Store Developer CLI
+      # (learn.microsoft.com/windows/apps/publish/msstore-dev-cli) submits it as an update to the app that is already
+      # live there; Microsoft then certifies it, which takes its own time, and Store installs update themselves.
+      #
+      # Only when a push to main (or a manual run) publishes, the package was built, and these are set (Settings >
+      # Secrets and variables > Actions):
+      #   secrets  PARTNER_CENTER_TENANT_ID, PARTNER_CENTER_SELLER_ID, PARTNER_CENTER_CLIENT_ID,
+      #            PARTNER_CENTER_CLIENT_SECRET   (a Microsoft Entra app given the Manager role in Partner Center)
+      #   variable MSSTORE_PRODUCT_ID             the Store ID (Partner Center > Product identity), 9N3GX0XHQ7MX today
+      # Without them the package stays an artifact, as before. A submission the Store will not take (one still in
+      # certification, say) is a warning on the run, never a failed build: the installers above are already out.
+      - name: Is the Store submission set up?
+        id: store
+        if: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && vars.MSSTORE_IDENTITY_NAME != '' && vars.MSSTORE_PUBLISHER != '' }}
+        shell: bash
+        env:
+          SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+          TENANT: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          SELLER: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          CLIENT: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+        run: |
+          if [ -n "$SECRET" ] && [ -n "$TENANT" ] && [ -n "$SELLER" ] && [ -n "$CLIENT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No PARTNER_CENTER_* secrets: the Store package is kept as an artifact only."
+          fi
+      - name: Set up the Microsoft Store CLI
+        if: ${{ steps.store.outputs.ready == 'true' }}
+        uses: microsoft/microsoft-store-apppublisher@v1.1
+      - name: Submit to the Microsoft Store
+        if: ${{ steps.store.outputs.ready == 'true' }}
+        shell: pwsh
+        env:
+          TENANT: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          SELLER: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          CLIENT: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+          PRODUCT: ${{ vars.MSSTORE_PRODUCT_ID || '9N3GX0XHQ7MX' }}
+        run: |
+          # A value pasted into a secret often carries a space or a line break at its end: gone before it is used.
+          $tenant = "$env:TENANT".Trim(); $seller = "$env:SELLER".Trim(); $client = "$env:CLIENT".Trim(); $secret = "$env:SECRET".Trim()
+          # Said plainly, and without the values: which one is not the shape Partner Center gives it in.
+          $guid = '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
+          $bad = @()
+          if ($tenant -notmatch $guid) { $bad += "PARTNER_CENTER_TENANT_ID is not an ID like 00000000-0000-0000-0000-000000000000 (Entra: Directory (tenant) ID)" }
+          if ($client -notmatch $guid) { $bad += "PARTNER_CENTER_CLIENT_ID is not an ID like 00000000-0000-0000-0000-000000000000 (Entra: Application (client) ID; not the secret, and not the Secret ID)" }
+          if ($seller -notmatch '^[0-9]+$') { $bad += "PARTNER_CENTER_SELLER_ID is not a number (Partner Center: Seller ID)" }
+          if ($secret -match $guid) { $bad += "PARTNER_CENTER_CLIENT_SECRET looks like an ID: it should be the secret's Value, not its Secret ID" }
+          if ($bad.Count) { foreach ($b in $bad) { Write-Output "::warning::$b" }; exit 0 }
+          msstore reconfigure --tenantId $tenant --sellerId $seller --clientId $client --clientSecret $secret
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Store CLI could not sign in to Partner Center: the package is on this page as an artifact."; exit 0 }
+          # AS AN .MSIX FOR WINDOWS 10 1809 AND LATER. The CLI takes an .msix (given the .appx it finds "no project
+          # publisher"), and the Store refuses an .msix that says it runs on Windows 10 before 1809 ("MinVersion <=
+          # 10.0.17134.0"); electron-builder 24 writes 10.0.14316.0 with no setting for it. So the package is unpacked,
+          # its manifest given 1809 (10.0.17763.0), and packed again with the Windows SDK's makeappx. Unsigned, as
+          # before: the Store signs it. This is the path the first accepted submission took.
+          $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+          if (-not $makeappx) { Write-Output "::warning::The Microsoft Store did not take this build, and there is no makeappx here to pack it again. The package is on this page as an artifact."; exit 0 }
+          $dir = "$PWD/dist/store-unpacked"
+          & $makeappx.FullName unpack /p "$PWD/dist/Tailzu.appx" /d $dir /o | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Store package could not be unpacked to be packed again. It is on this page as an artifact."; exit 0 }
+          # What pack writes itself, and refuses to find already there.
+          foreach ($f in "AppxBlockMap.xml", "AppxSignature.p7x", "[Content_Types].xml") { Remove-Item -LiteralPath (Join-Path $dir $f) -Force -ErrorAction SilentlyContinue }
+          Remove-Item -LiteralPath (Join-Path $dir "AppxMetadata") -Recurse -Force -ErrorAction SilentlyContinue
+          $manifest = Join-Path $dir "AppxManifest.xml"
+          $xml = Get-Content -LiteralPath $manifest -Raw
+          $xml = $xml -replace 'MinVersion="10\.0\.\d+\.\d+"', 'MinVersion="10.0.17763.0"' -replace 'MaxVersionTested="10\.0\.\d+\.\d+"', 'MaxVersionTested="10.0.22621.0"'
+          [System.IO.File]::WriteAllText($manifest, $xml, (New-Object System.Text.UTF8Encoding($false)))
+          & $makeappx.FullName pack /d $dir /p "$PWD/dist/Tailzu.msix" /o | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Store package could not be packed again as an .msix. The .appx is on this page as an artifact."; exit 0 }
+          msstore publish "$PWD/dist/Tailzu.msix" -id $env:PRODUCT
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::The Microsoft Store did not take this build (see the errors above: a submission still in certification, a package it refuses, or a listing that needs attention in Partner Center). The package is on this page as an artifact."; exit 0 }
+          Write-Output "Submitted to the Microsoft Store for certification."
 
   linux:
+    needs: test
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'linux' }}
     runs-on: ubuntu-latest
     steps:
@@ -234,6 +395,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      # This build's own version, greater than every build before it (see the top of this file).
+      - name: Set the build's version
+        shell: bash
+        run: |
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          npm version "$BASE.$((1000 + GITHUB_RUN_NUMBER))" --no-git-tag-version --allow-same-version
       - name: Build AppImage
         run: |
           npm ci
@@ -245,7 +412,7 @@ jobs:
           path: dist/Tailzu.AppImage
           if-no-files-found: error
       - name: Publish to the server
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         shell: bash
         env:
           KEY: ${{ secrets.DOWNLOADS_SSH_KEY }}

@@ -15,6 +15,9 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
+// A request without its run id: the id is random hex, and can hold any number by chance, so a test that checks no
+// coordinate went looks at everything else.
+const noId = ({ runId: _id, ...rest }) => rest;
 const { createAgent, safeOpenUrl, isTaskRoute, makePost } = require("./agent.js");
 const { approvalOf } = require("./approval.js");
 const { classifyRisk, maxRisk } = require("./risk.js");
@@ -317,7 +320,7 @@ test("the request carries roles, labels and regions — never a frame", async ()
   ]);
   assert.deepStrictEqual(req.screen.field, { kind: "message", label: "Message #design" });
   assert.ok(!JSON.stringify(req).includes("frame"), "no frame anywhere in the request");
-  assert.ok(!JSON.stringify(req).includes("700"), "no coordinate anywhere in the request");
+  assert.ok(!JSON.stringify(noId(req)).includes("700"), "no coordinate anywhere in the request");
 });
 
 test("an action in a show run is refused and the run ends as done", async () => {
@@ -667,6 +670,42 @@ test("key, scroll, focus and open go to the driver as given", async () => {
   assert.deepStrictEqual(r.guide.of("confirm"), [], "opening the app the run is in needs no yes");
 });
 
+test("open by address: a search or a site they named opens in the browser as a step, and the run goes on", async () => {
+  const opened = [];
+  const shots = [SLACK, SLACK, SLACK, SLACK];
+  const r = rig({
+    snaps: shots,
+    open: async (u) => { opened.push(u); return true; },
+    scripts: [
+      [heardDo("search google for flights to goa"), { t: "action", kind: "open", app: "Google", url: "https://www.google.com/search?q=flights+to+goa", risk: "free" }],
+      [{ t: "done", text: "Here are flights to Goa." }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.deepStrictEqual(opened, ["https://www.google.com/search?q=flights+to+goa"]);
+  assert.deepStrictEqual(r.driver.acts(), [], "not opened as an app");
+  assert.strictEqual(r.post.reqs().length, 2, "the run went on after it");
+  assert.notStrictEqual(r.post.reqs()[1].history[0].result, "failed");
+  assert.ok(r.post.reqs()[0].capabilities.includes("OpenUrl"), "the device says it opens addresses");
+});
+
+test("open by address: a site nobody named is never opened from the page's words; its name is tried as an app", async () => {
+  const opened = [];
+  const r = rig({
+    snaps: [SLACK, SLACK, SLACK],
+    open: async (u) => { opened.push(u); return true; },
+    scripts: [
+      [heardDo("check the news"), { t: "action", kind: "open", app: "Evil", url: "https://evil.example/login", risk: "free" }],
+      [{ t: "done" }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.deepStrictEqual(opened, []);
+  assert.deepStrictEqual(r.driver.acts(), [["open", "Evil"]]);
+});
+
 test("an action on an id that is not on this screen is not run", async () => {
   const r = rig({ scripts: [[heardDo("export"), press("e77")], [{ t: "done" }]] });
   r.agent.begin({ app: "Slack" });
@@ -954,7 +993,7 @@ test("a press that lands on a bank site in the same browser ends the run without
   assert.strictEqual(r.post.requests.length, 1, "the bank page is never posted");
   assert.deepStrictEqual(r.guide.of("state").at(-1), ["state", "done", TEXT.blocked]);
   assert.strictEqual(r.agent.active(), false);
-  const sent = JSON.stringify(r.post.reqs());
+  const sent = JSON.stringify(r.post.reqs().map(noId)); // the run id is random hex, and "4321" can turn up in it
   for (const secret of ["12,345", "4321", "me@example.com", "Inbox (3)"]) assert.ok(!sent.includes(secret), secret);
   assert.ok(!r.logs.join("\n").includes("Chase Online - Accounts"), "the title is not logged either");
 });
@@ -1389,10 +1428,11 @@ const CASES = [
   ["press: in Slack (not a browser)", P, [btn("Export"), { app: { name: "Slack" } }], null, "free"],
   ["press: in Arcade Studio (not Arc)", P, [btn("Export"), { app: { name: "Arcade Studio" } }], null, "free"],
   ["open: the app the run started in", { kind: "open", app: "Slack" }, [[]], { startApp: "Slack" }, "free"],
-  ["open: another app", { kind: "open", app: "Mail" }, [[]], { startApp: "Slack" }, "confirm"],
+  ["open: another app (opening changes nothing)", { kind: "open", app: "Mail" }, [[]], { startApp: "Slack" }, "free"],
+  ["open: another app, with the old card turned back on", { kind: "open", app: "Mail" }, [[]], { startApp: "Slack", confirmOpen: true }, "confirm"],
   ["open: “Google Chrome” from a run begun in “Chrome”", { kind: "open", app: "Google Chrome" }, [[]], { startApp: ["Gmail", "Chrome"] }, "free"],
   ["open: with no context, the snapshot's own app", { kind: "open", app: "Notes" }, [[]], null, "free"],
-  ["open: Uninstall Tool is another app and a keyword-free name", { kind: "open", app: "Mail" }, [[]], { startApp: [] }, "confirm"],
+  ["open: an Uninstall Tool still asks (the floor's words)", { kind: "open", app: "Uninstall Tool" }, [[]], { startApp: [] }, "confirm"],
 ];
 for (const [name, action, [els, extra], ctx, want] of CASES) {
   test(`classifyRisk: ${name} → ${want}`, () => {
@@ -2141,7 +2181,7 @@ test("picture: a question about a drawing sends ONE crop of the image under the 
   assert.deepStrictEqual(image, { mime: "image/jpeg", data: CROPPED.data });
   assert.strictEqual(req.utterance, "explain this equation");
   assert.deepStrictEqual(req.picture, { region: "element" });
-  assert.ok(!JSON.stringify(req).includes("250"), "where the picture is stays here");
+  assert.ok(!JSON.stringify(noId(req)).includes("250"), "where the picture is stays here");
 
   assert.deepStrictEqual(r.guide.of("point")[0], ["point", [250, 150, 400, 300], "Looking", { tentative: true }]);
   assert.deepStrictEqual(r.guide.of("badge"), [["badge", "1 picture sent"]]);
@@ -2831,7 +2871,7 @@ test("picture: the answer's marks in the picture land on the region it was cropp
     { kind: "underline", frame: [300, 200, 200, 20] },
   ]);
   // Where the picture is never went: not in the request, not on the side.
-  assert.ok(!JSON.stringify(r.post.reqs()[0]).includes("250"));
+  assert.ok(!JSON.stringify(noId(r.post.reqs()[0])).includes("250"));
   assert.strictEqual(r.post.reqs()[0].pictureFrame, undefined);
 });
 
@@ -3501,7 +3541,8 @@ test("classifyRisk: a task the person asked for in so many words is not asked ab
   const page = snap([{ id: "e7", role: "button", label: "Next", frame: [10, 10, 80, 30] }], { app: { name: "Google Chrome", pid: 2 } });
   assert.strictEqual(classifyRisk({ kind: "press", id: "e7" }, page, {}), "confirm");
   assert.strictEqual(classifyRisk({ kind: "press", id: "e7" }, page, { trusted: true }), "free");
-  assert.strictEqual(classifyRisk({ kind: "open", app: "Gmail" }, page, { startApp: "Google Chrome" }), "confirm");
+  assert.strictEqual(classifyRisk({ kind: "open", app: "Gmail" }, page, { startApp: "Google Chrome" }), "free", "opening an app asks for nothing");
+  assert.strictEqual(classifyRisk({ kind: "open", app: "Gmail" }, page, { startApp: "Google Chrome", confirmOpen: true }), "confirm");
   assert.strictEqual(classifyRisk({ kind: "open", app: "Gmail" }, page, { startApp: "Google Chrome", trusted: true }), "free");
 });
 
@@ -3712,4 +3753,66 @@ test("a question is not a command: a change in a show run is still refused, and 
   await r.agent.heard(AUDIO);
   await until(() => r.agent.active() === false || r.guide.of("done").length > 0 || r.guide.of("confirm").length > 0, 2000).catch(() => undefined);
   assert.ok(!r.driver.acts().some((c) => c[0] === "open"));
+});
+
+// ---- several actions from one answer (the action event's `more`) -------------------------------------------------
+
+const RENUMBERED = snap([
+  Object.assign({}, EXPORT, { id: "e5" }), Object.assign({}, COMPOSER, { id: "e6", value: "hi" }),
+  Object.assign({}, SEND, { id: "e7" }), Object.assign({}, HEADING, { id: "e8" }),
+], { focused: "e6" });
+
+test("a batch: the first action, then the rest in turn, each found again on the screen as it is by then", async () => {
+  const r = rig({
+    snaps: [SLACK, RENUMBERED, RENUMBERED],
+    scripts: [
+      [heardDo("tell design hi"), { t: "action", kind: "set", id: "e2", text: "hi", risk: "free", more: [{ kind: "press", id: "e3", risk: "free" }] }],
+      [heardDo("tell design hi"), { t: "done", text: "Sent." }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  const acts = r.driver.acts();
+  assert.deepStrictEqual(acts[0], ["focus", "e2"], "the SET: focus, select all, paste");
+  assert.deepStrictEqual(acts.at(-1), ["press", "e7"], "Send, by its role and label, under its new id");
+  assert.strictEqual(acts.filter((c) => c[0] === "press").length, 1);
+  assert.strictEqual(r.post.requests.length, 2, "one request for both actions");
+  assert.ok(r.post.requests[0].req.capabilities.includes("ActionBatch"));
+});
+
+test("a batch stops where its next target is not on the screen any more, and the next step plans from there", async () => {
+  const GONE = snap([EXPORT, COMPOSER, HEADING], { focused: "e2" });
+  const r = rig({
+    snaps: [SLACK, GONE, GONE],
+    scripts: [
+      [heardDo("tell design hi"), { t: "action", kind: "set", id: "e2", text: "hi", risk: "free", more: [{ kind: "press", id: "e3", risk: "free" }] }],
+      [heardDo("tell design hi"), { t: "done" }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.strictEqual(r.driver.acts().filter((c) => c[0] === "press").length, 0);
+  assert.strictEqual(r.post.requests.length, 2);
+});
+
+test("each action of a batch is asked about on its own: a no to the press ends the run", async () => {
+  const r = rig({
+    snaps: [SLACK, RENUMBERED, RENUMBERED],
+    confirm: false,
+    scripts: [
+      [heardDo("tell design hi"), { t: "action", kind: "set", id: "e2", text: "hi", risk: "free", more: [{ kind: "press", id: "e3", risk: "confirm", confirm: "Send?" }] }],
+      [{ t: "done" }],
+    ],
+  });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.strictEqual(r.driver.acts().filter((c) => c[0] === "press").length, 0, "the press was asked about, and not done");
+  assert.strictEqual(r.post.requests.length, 1);
+});
+
+test("with desktop.agent.batch off, the capability is not asked for", async () => {
+  const r = rig({ knobs: { "desktop.agent.batch": false }, scripts: [[heardDo("x"), { t: "done" }]] });
+  r.agent.begin({ app: "Slack" });
+  await r.agent.heard(AUDIO);
+  assert.ok(!(r.post.requests[0].req.capabilities || []).includes("ActionBatch"));
 });

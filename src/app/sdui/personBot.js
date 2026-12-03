@@ -44,10 +44,13 @@ function pbRead(p) {
   const c = typeof o.color === "string" ? o.color.trim() : "";
   return {
     seed: typeof o.seed === "string" || typeof o.seed === "number" ? String(o.seed) : "",
-    avatar: typeof o.avatar === "string" ? o.avatar : "",
+    // An id in the catalog, or a look of its own over Blip (a Wall bot's face; core.js PersonBotLook).
+    avatar: typeof o.avatar === "string" ? o.avatar : o.avatar && typeof o.avatar === "object" && !Array.isArray(o.avatar) ? o.avatar : "",
     color: /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c) ? c : PB.ink,
     size,
     live: o.live !== false,
+    // His own gestures (a Wall bot's signature move), instead of everyone's.
+    gestures: Array.isArray(o.gestures) ? o.gestures.filter((g) => typeof g === "string" && g.length > 0 && g.length <= 40).slice(0, 4) : [],
     label: typeof o.label === "string" ? String(label(o.label) || "") : "",
   };
 }
@@ -293,7 +296,7 @@ function pbTick() {
   for (const m of [...PB_LOOP.members]) {
     if (!m.seen) continue;
     try {
-      m.life.idle.frame(dt, now / 1000, gestures, PB_GATE);
+      m.life.idle.frame(dt, now / 1000, pbOwnGestures(m.life) || gestures, PB_GATE);
       m.paint();
       m.faults = 0;
     } catch (e) {
@@ -301,6 +304,15 @@ function pbTick() {
     }
   }
   if (!PB_LOOP.raf && !document.hidden && pbAnySeen()) PB_LOOP.raf = requestAnimationFrame(pbTick);
+}
+
+/** One bot's own gestures, when his node named any this build can play; null: everyone's. Read once a catalog. */
+function pbOwnGestures(life) {
+  if (!life.own || !life.own.length) return null;
+  const L = btLooks();
+  if (!L) return null;
+  if (life.ownFor !== L) { life.ownFor = L; life.ownMoments = life.own.map((id) => L.moment(id)).filter(Boolean); }
+  return life.ownMoments.length ? life.ownMoments : null;
 }
 
 /** The catalog's gestures this build can play (the server's list, else the phone's). */
@@ -334,6 +346,7 @@ function pbLife(scope, o, salt) {
     // A new catalog re-skins him where he stands.
     L.bot.setAvatar(avatar);
   }
+  if (String(L.own || "") !== String(o.gestures || "")) { L.own = o.gestures || []; L.ownFor = null; }
   return L;
 }
 

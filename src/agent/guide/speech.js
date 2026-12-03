@@ -2,6 +2,31 @@
 "use strict";
 
 let tts = null;   // { ctx, src } while the server's voice plays
+// HOW LOUD HE IS RIGHT NOW, for his mouth (frame.js hands it to blip.talk): the server's voice measured as it plays
+// (an analyser between it and the speakers), or, in the computer's own voice, which gives no sound to measure, a pulse at
+// each word it says with a syllable's rhythm in it. 0 when he is quiet.
+let analyser = null, abuf = null, wordAt = -1e9, boundaries = false;
+function speechLevel() {
+  if (analyser) {
+    try {
+      analyser.getByteTimeDomainData(abuf);
+      let sum = 0;
+      for (let i = 0; i < abuf.length; i++) { const v = (abuf[i] - 128) / 128; sum += v * v; }
+      return Math.max(0, Math.min(1, Math.sqrt(sum / abuf.length) * 4.2));
+    } catch { return 0; }
+  }
+  if (!blipSpeaking) return 0;
+  const t = now();
+  // A voice that says where its words are: open at each, closing over 280 ms, a syllable's flutter in it.
+  if (boundaries) {
+    const since = t - wordAt;
+    return since < 0 || since > 600 ? 0 : Math.exp(-since / 280) * (.6 + .4 * Math.abs(Math.sin(since / 1000 * Math.PI * 7)));
+  }
+  // One that does not: a steady speaking rhythm.
+  return .25 + .55 * Math.abs(Math.sin(t / 1000 * Math.PI * 4.6)) * (.6 + .4 * Math.sin(t / 1000 * 1.7));
+}
+let blipSpeaking = false;
+function setSpeaking(on) { blipSpeaking = !!on; blip.speaking(on); }
 // Which sentence is being said. The main process sends the next one when
 // this page says the last has been heard, so only the one still being said
 // may say so: one stopped by a hush or by a newer sentence is told it was
@@ -12,13 +37,14 @@ function stopSpeaking() {
   saying++;
   try { window.speechSynthesis && speechSynthesis.cancel(); } catch { /* none */ }
   if (tts) { try { tts.src && tts.src.stop(); } catch { /* ended */ } try { tts.ctx.close(); } catch { /* closed */ } tts = null; }
-  blip.speaking(false);
+  analyser = null; boundaries = false;
+  setSpeaking(false);
 }
 function speak(m) {
   stopSpeaking();
   const n = saying;
   let over = false;
-  const done = () => { if (over || n !== saying) return; over = true; blip.speaking(false); bridge.spoken(); };
+  const done = () => { if (over || n !== saying) return; over = true; analyser = null; setSpeaking(false); bridge.spoken(); };
   // The server's voice, when the main process fetched it (/v1/speak, the
   // read-aloud voice chosen in Settings, in whatever language the answer is
   // in), played through Web Audio as the desk plays it: no blob: URL.
@@ -29,10 +55,17 @@ function speak(m) {
     ctxA.decodeAudioData(bytes.slice(0)).then((buf) => {
       if (tts !== mine) return;
       const src = ctxA.createBufferSource();
-      src.buffer = buf; src.connect(ctxA.destination);
+      src.buffer = buf;
+      // Through an analyser on the way to the speakers: how loud each moment is, for his mouth.
+      try {
+        const an = ctxA.createAnalyser();
+        an.fftSize = 512;
+        src.connect(an); an.connect(ctxA.destination);
+        analyser = an; abuf = new Uint8Array(an.fftSize);
+      } catch { src.connect(ctxA.destination); }
       src.onended = () => { if (tts === mine) { try { ctxA.close(); } catch { /* closed */ } tts = null; } done(); };
       mine.src = src; src.start();
-      blip.speaking(true);
+      setSpeaking(true);
     }).catch(() => { if (tts === mine) { try { ctxA.close(); } catch { /* closed */ } tts = null; } builtIn(); });
     return;
   }
@@ -53,7 +86,9 @@ function speak(m) {
       if (v) u.voice = v;
     }
     u.rate = typeof m.rate === "number" ? m.rate : 1;
-    u.onstart = () => { if (n === saying) blip.speaking(true); };
+    u.onstart = () => { if (n === saying) setSpeaking(true); };
+    // Where each word starts, for his mouth (speechLevel), where the voice says.
+    u.onboundary = (e) => { if (n !== saying) return; if (!e || !e.name || e.name === "word") { boundaries = true; wordAt = now(); } };
     u.onend = u.onerror = done;
     speechSynthesis.speak(u);
   }

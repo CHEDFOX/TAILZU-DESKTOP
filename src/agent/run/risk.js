@@ -202,8 +202,8 @@ function wordsRisk(action, snapshot, asked) {
  *            the keystrokes become the app's shortcuts
  *   browser  every PRESS in a browser: a page's author writes its labels, and
  *            "Delete account" can be labelled "Export"
- *   open     an app other than the one the run started in; the run reads
- *            whatever comes up next, and it was not asked about that app
+ *   open     only with ctx.confirmOpen: an app other than the one the run
+ *            started in (off by default: opening an app changes nothing)
  *   copying  TYPE/SET text carrying COPY_MIN characters lifted verbatim from
  *            elsewhere on the screen, or a code or email address that is on
  *            screen and was not in what they said
@@ -238,7 +238,11 @@ function classifyRisk(action, snapshot, ctx) {
   if (kind === "press" && !asked && BROWSERS.test(squash(snapshot && snapshot.app && snapshot.app.name))) {
     risk = maxRisk(risk, "confirm");
   }
-  if (kind === "open" && !asked) {
+  // OPEN asks for nothing by itself: launching an installed app, or bringing one forward, changes nothing in it. What the
+  // run does there next is checked like any other step, in that app (desktop.agent.confirmOpen turns the old card back on).
+  // An app whose very name uninstalls, deletes or pays ("Uninstall Tool", "CleanMyMac Remove") still asks.
+  if (kind === "open") risk = maxRisk(risk, keywordRisk(action.app || action.text));
+  if (kind === "open" && !asked && c.confirmOpen === true) {
     const given = c.startApp != null ? [].concat(c.startApp) : [snapshot && snapshot.app && snapshot.app.name];
     const starts = given.filter((s) => typeof s === "string" && s.trim());
     if (!sameApp(action.app || action.text, starts)) risk = maxRisk(risk, "confirm");

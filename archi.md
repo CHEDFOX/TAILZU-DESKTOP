@@ -71,7 +71,8 @@ src/
     shell.js            the tray's and notifications' built-in words, and their merge with the server's
     oauth.js            Apple/Google sign-in without a window: authorize URL, loopback page, code exchange
     links.js            which screen a tulmi:// link may open
-    sessionFile.js      session.json (the account's tokens): sealed with safeStorage where it can be, else the plain 0600 file
+    sessionFile.js      session.json (the account's tokens): sealed with safeStorage where it can be, else the plain 0600 file; written whole (a temporary file renamed over it)
+    sessionRefresh.js   renewing the sign-in: one at a time, none while quitting or an update goes in, a spent token checked against the file, signed out only on Supabase's own no
     notices.js          the server's notifications on this computer (Plan Ease's reminders and day notes): a /v1/live socket of
                         its own, "notices" and "here" said on it, a notice shown with its buttons on a Mac, a press answered at
                         the act door and kept until it lands
@@ -81,6 +82,7 @@ src/
   dictation/            one-key dictation
     oneKey.js           the one key: choice and first default per OS, the Fn helper's protocol, the hold/tap/two-tap gesture
     tapDetector.js      double-tap on a modifier without false positives
+    askPair.js          Ask's pair beside the one key: Alt twice asks, the one key's own code never half of it
     router.js           where the words go (type, Ask, notes, a bot), from cheap local signals; words that point at the screen
     addThis.js          "add this": what is on the screen (the selection, else the page) to Plan Ease's one box with the words
     routing.js          doing it, session by session; the server's brain when on; undoing pastes ("Ask instead")
@@ -163,7 +165,8 @@ src/
       backend.js        capability handshake, authorised requests, bootstrap, fetching a screen
       theme.js          theme, labels, conditions, style to CSS
       nodes.js          node(): one server node to markup; a stack's `hint` (HoverHint) drawn as a small card on hover or focus; a
-                        node's on.onAppear, run once as it comes onto the screen (navigation.js appearNew), as on the phones
+                        node's on.onAppear, run once as it comes onto the screen (navigation.js appearNew), as on the phones; a
+                        node's on.onSwipeLeft / onSwipeRight (Swipe1, swipeWrap): a sideways drag, or the arrow keys when it has focus
       askSetupCard.js   DeskAskSetup (Keylessbord's first-run Accessibility row)
       bots.js           BotTiles, BotCard, BotBuddy (with ../../botTiles.js)
       homeHead.js       WriteOn, LiveMark, HeadBar

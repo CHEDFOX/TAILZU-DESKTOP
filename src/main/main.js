@@ -25,6 +25,7 @@ const fs = require("fs");
 const crypto = require("crypto");
 const os = require("os");
 const { createTapDetector } = require("../dictation/tapDetector.js");
+const { createAskPair } = require("../dictation/askPair.js");
 // The one key (hold to talk, tap for hands-free) and where its words go (oneKey.js, router.js, routing.js).
 const oneKey = require("../dictation/oneKey.js");
 const { createRouting, undoCommand } = require("../dictation/routing.js");
@@ -37,6 +38,7 @@ const updater = require("./updater.js");
 // The new build fetched in the background and put in at a quiet moment (silentUpdate.js).
 const { createSilentUpdate } = require("./silentUpdate.js");
 const { compareVersions } = require("./updateRules.js");
+const { createStoreUpdate, scriptFor: storeUpdateScript, readAnswer: readStoreAnswer } = require("./storeUpdate.js");
 const frontApp = require("../context/frontApp.js");
 const screenRead = require("../context/screenRead.js");
 const driver = require("../agent/driver/driver.js");
@@ -50,6 +52,7 @@ const { createLocalFiles } = require("../agent/localfiles.js");
 // Tailzu Code on this computer: the person's own computer as a runner for Xode (runner/).
 const { createRunner } = require("../runner/index.js");
 const { createSessionFile } = require("./sessionFile.js");
+const { createRefresher } = require("./sessionRefresh.js");
 const { createBlipSync } = require("./blipSync.js");
 // The overlay windows' pages (the pill, Ask's card, Blip at rest), from the server's UI bundle when it has one (uiBundle.js).
 const { createUiBundle, SCHEME: UI_SCHEME, SCHEME_PRIVILEGES: UI_SCHEME_PRIVILEGES } = require("./uiBundle.js");
@@ -85,16 +88,29 @@ const { screenFromLink } = require("./links.js");
 // was. Once: after that the folder exists, and nothing is copied again. (A
 // reinstall finds the old folder only where the site's version still keeps
 // it, signed in on this same PC.)
+//
+// BUT NEVER A SIGN-IN THE SITE'S COPY IS STILL USING. Supabase gives a new refresh token at every renewal and stops the
+// old one, and a stopped one presented again is read as stolen: the whole sign-in is ended, on every copy holding it.
+// With the site's copy still installed beside this one (the site's own button installs this copy), bringing its
+// session.json over left two apps renewing one sign-in, and the first renewal after the second signed both out. So with
+// the site's copy installed, everything comes over but the sign-in, and this copy is signed in on its own.
+let storeMoveNote = "";
 if (process.windowsStore) {
   const shared = app.getPath("userData");
   const own = path.join(app.getPath("appData"), "Tailzu Store");
   try {
     if (!fs.existsSync(own)) {
       fs.mkdirSync(own, { recursive: true });
+      const local = process.env.LOCALAPPDATA || path.join(app.getPath("home"), "AppData", "Local");
+      const siteInstalled = ["X0 Bot", "Tailzu", "tailzu-desktop"].some((d) => {
+        try { return fs.readdirSync(path.join(local, "Programs", d)).some((f) => /\.exe$/i.test(f) && !/^uninstall/i.test(f)); } catch { return false; }
+      });
+      const files = ["Local State", "config.json", "desktop-state.json", "bootstrap.json", "shell.json", ...(siteInstalled ? [] : ["session.json"])];
       // "Local State" holds the key safeStorage sealed session.json with: without it the copy could not be opened.
-      for (const f of ["session.json", "Local State", "config.json", "desktop-state.json", "bootstrap.json", "shell.json"]) {
+      for (const f of files) {
         try { fs.copyFileSync(path.join(shared, f), path.join(own, f)); } catch { /* not there: nothing to bring */ }
       }
+      storeMoveNote = siteInstalled ? "first launch: the site's copy is installed, so its sign-in was left with it" : "first launch: brought over what the old folder kept";
     }
     app.setPath("userData", own);
   } catch { /* the default still works */ }
@@ -122,6 +138,22 @@ const sessionPath = app.isPackaged
 // plain 0600 file where there is not (sessionFile.js). A sealed file opens only
 // after `ready`: read again then, and an older build's plain file sealed.
 const sessionFile = createSessionFile({ fs, file: sessionPath, safeStorage, isReady: () => app.isReady(), platform: process.platform });
+
+/**
+ * WHY IT SIGNED OUT, written down: auth.log in the app's data folder, the last 300 lines. Every renewal Supabase refused
+ * (with its own error words), every sign-out and where it came from, a saved sign-in that could not be opened, a sign-in
+ * from the window. Never a token or an email: statuses, Supabase's error codes, and what this app did.
+ */
+const authLogPath = path.join(app.getPath("userData"), "auth.log");
+function authLog(line) {
+  const row = `${new Date().toISOString()} ${app.getVersion()}${process.windowsStore ? " store" : ""} ${String(line).replace(/[\r\n]+/g, " ").slice(0, 400)}`;
+  try {
+    let old = [];
+    try { old = fs.readFileSync(authLogPath, "utf8").split("\n").filter(Boolean); } catch { old = []; }
+    fs.writeFileSync(authLogPath, old.slice(-299).concat(row).join("\n") + "\n");
+  } catch { /* the log is no reason to stop */ }
+}
+if (storeMoveNote) authLog(storeMoveNote);
 function loadSession() { return sessionFile.load(); }
 function saveSession(v) { sessionFile.save(v); }
 
@@ -351,6 +383,34 @@ function scheduleBootRefresh() {
   bootTimer = setTimeout(() => { void refreshBoot().then(scheduleBootRefresh); }, every);
 }
 
+/**
+ * A BUILD PUBLISHED A MOMENT AGO IS HEARD OF AT ONCE. The bootstrap says which build is current, but it is the whole of
+ * the server's word on everything and is asked for only every ten minutes. So, between those, one small question every
+ * minute (desktop.update.checkMs; zero or less is off): which build is current for this OS? A version newer than this
+ * copy's, and not the one already asked about, fetches the bootstrap now, and the update goes on from there exactly as
+ * it always has (checkForUpdate, the silent updater, their checks). The answer itself is trusted for nothing else.
+ */
+let latestTimer = null;
+let latestAsked = "";
+async function checkLatestBuild() {
+  try {
+    const res = await fetch(cfg.baseUrl + "/v1/app/desktop/latest?os=" + encodeURIComponent(process.platform), { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return;
+    const j = await res.json().catch(() => null);
+    const latest = j && typeof j.latest === "string" ? j.latest : "";
+    if (!/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(latest) || latest === latestAsked) return;
+    if (compareVersions(app.getVersion(), latest) >= 0) return;
+    latestAsked = latest;
+    await refreshBoot();
+  } catch { /* offline, or a server from before this question: the bootstrap's own round still comes */ }
+}
+function scheduleLatestCheck() {
+  clearTimeout(latestTimer);
+  const every = num("desktop.update.checkMs", 60000);
+  if (!(every > 0)) { latestTimer = setTimeout(scheduleLatestCheck, 600000); return; }
+  latestTimer = setTimeout(() => { void checkLatestBuild().then(scheduleLatestCheck); }, Math.max(15000, every));
+}
+
 // ---- Updates ---------------------------------------------------------------
 // The server says which build is current and which is the oldest it still
 // supports, and this says so to the user. A copy that can install its own
@@ -372,6 +432,18 @@ function checkForUpdate() {
   let quiet = false;
   try { quiet = silentUpdate().offer(u); } catch { quiet = false; }
   if (quiet) return;
+  // THE STORE'S COPY puts its own updates in (storeUpdate.js). Never the site's installer: over a Store install it
+  // would leave two copies. Only a build the server requires is said, and it opens the Store's own Library.
+  if (process.windowsStore) {
+    let taken = false;
+    try { taken = storeUpdate().offer(u); } catch { taken = false; }
+    if (min && compareVersions(current, min) < 0 && requiredAnnounced !== min) {
+      requiredAnnounced = min;
+      notify(txt("desktop.notify.storeUpdateRequired", "This version of X0 Bot ({current}) is no longer supported. Click to update it in the Microsoft Store.", vars),
+        () => { shell.openExternal(STORE_UPDATES_LINK).catch(() => {}); });
+    }
+    if (taken || !min) return;
+  }
   if (min && compareVersions(current, min) < 0) {
     if (requiredAnnounced === min) return;
     requiredAnnounced = min;
@@ -406,7 +478,12 @@ function silentUpdate() {
     isStore: () => !!process.windowsStore,
     get: (url, o) => updater.netGet(url, o),
     prepare: (file, version) => updater.prepare(file, undefined, version),
-    commit: (h, o) => updater.commit(h, o),
+    // The sign-in first: a renewal under way finishes and is saved, and none starts, before the installer can close this app
+    // (sessionRefresh.js). If the installer does not start after all, renewing goes on.
+    commit: async (h, o) => {
+      await refresher.settle();
+      try { return await updater.commit(h, o); } catch (err) { refresher.release(); throw err; }
+    },
     discard: (h) => updater.discard(h),
     claim: () => (updater.claim ? updater.claim() : true),
     release: () => { if (updater.release) updater.release(); },
@@ -420,7 +497,8 @@ function silentUpdate() {
     windowShown: () => !!appWin && !appWin.isDestroyed() && appWin.isVisible(),
     settings: () => ({
       silent: bool("desktop.update.silent", true),
-      idleMinutes: num("desktop.update.idleMinutes", 15),
+      // 0: a build goes in the moment nothing of ours is running (updateBusy), whatever the keyboard is doing elsewhere.
+      idleMinutes: num("desktop.update.idleMinutes", 0),
       requiredIdleMinutes: num("desktop.update.requiredIdleMinutes", 1),
       maxRetries: num("desktop.update.maxRetries", 6),
       retryMs: num("desktop.update.retryMs", 60000),
@@ -434,6 +512,96 @@ function silentUpdate() {
       "X0 Bot {latest} is required. It installs when you are not using it, or click to restart now.", { latest: version }),
     () => { void silentUpdate().installNow().then((r) => { if (r.ok) { quitInstall = "done"; quitting = true; app.quit(); } }); }),
     log: (line) => console.warn("[update] " + line),
+  }));
+}
+
+// ---- The Microsoft Store copy's own updates (storeUpdate.js) ---------------------------------------------------
+// The Store's Library (Downloads and updates), for a notice that sends the person there.
+const STORE_UPDATES_LINK = "ms-windows-store://downloadsandupdates";
+/** X0 Bot's own page in the Store app, at its Update button: where the card sends someone the Store cannot be asked for. */
+function storeProductLink() {
+  const v = str("desktop.storeUpdate.productUrl", "ms-windows-store://pdp/?ProductId=9N3GX0XHQ7MX");
+  return /^ms-windows-store:\/\/[\w/?=&.-]+$/i.test(v) ? v : "ms-windows-store://pdp/?ProductId=9N3GX0XHQ7MX";
+}
+const storeLogPath = path.join(app.getPath("userData"), "store-update.log");
+/** One line to store-update.log, the last 300 kept: what a Store copy that does not update says about why. */
+function storeLog(line) {
+  const row = new Date().toISOString() + " " + String(line).replace(/[\r\n]+/g, " ").slice(0, 600);
+  console.warn("[store-update] " + line);
+  try {
+    let old = [];
+    try { old = fs.readFileSync(storeLogPath, "utf8").split("\n").filter(Boolean); } catch { old = []; }
+    fs.writeFileSync(storeLogPath, old.slice(-299).concat(row).join("\n") + "\n");
+  } catch { /* the log is no reason to stop */ }
+}
+/** A window of ours, as the number Windows knows it by: the owner the Store asks for (IInitializeWithWindow). */
+function ownWindowHandle() {
+  for (const w of [pillWin, appWin, overlayWin]) {
+    try {
+      if (!w || w.isDestroyed()) continue;
+      const b = w.getNativeWindowHandle();
+      return b.length >= 8 ? b.readBigUInt64LE(0).toString() : String(b.readUInt32LE(0));
+    } catch { /* the next one */ }
+  }
+  return "0";
+}
+/** One step of the Store's update in Windows PowerShell, which runs inside the package: its one JSON line, or null. */
+function runStoreStep(action, o = {}) {
+  const timeoutMs = action === "check" ? 120_000 : 30 * 60_000;
+  const script = storeUpdateScript(action, {
+    hwnd: ownWindowHandle(), appPid: process.pid, appId: "Tailzu", exeName: path.basename(process.execPath, ".exe"),
+    relaunch: !!o.relaunch, timeoutMs: timeoutMs - 30_000,
+  });
+  return new Promise((resolve) => {
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+      "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+    { timeout: timeoutMs, windowsHide: true, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
+      const answer = readStoreAnswer(stdout);
+      if (!answer) storeLog(`${action}: no answer${err ? ` (${(err && err.message) || err})` : ""}${stderr ? `: ${String(stderr).slice(0, 300)}` : ""}`);
+      else if (answer.window) storeLog(`${action}: the owner window was not set: ${answer.window}`);
+      resolve(answer);
+    });
+  });
+}
+let storeUpdater = null;
+function storeUpdate() {
+  return storeUpdater || (storeUpdater = createStoreUpdate({
+    isStore: () => !!process.windowsStore,
+    version: () => app.getVersion(),
+    // Installing closes this app by force, as the site's installer does: a renewal under way is finished and saved, and none
+    // starts, before the Store is asked to put the update in (sessionRefresh.js). Still here after it: renewing goes on.
+    run: async (action, opts) => {
+      const installs = action === "install" || action === "request";
+      if (installs) { await refresher.settle(); authLog(`the Store's update is going in (${action}); renewals held`); }
+      try { return await runStoreStep(action, opts); } finally { if (installs) refresher.release(); }
+    },
+    settings: () => ({
+      enabled: bool("desktop.storeUpdate.enabled", true),
+      retryMinutes: num("desktop.storeUpdate.retryMinutes", 45),
+      periodicHours: num("desktop.storeUpdate.periodicHours", 6),
+      maxChecksPerDay: num("desktop.storeUpdate.maxChecksPerDay", 8),
+      // The site's build's quiet moment, the same knob: an update never lands on top of anything of ours.
+      idleMinutes: num("desktop.update.idleMinutes", 0),
+      pollMs: num("desktop.update.pollMs", 60000),
+    }),
+    idleSeconds: () => powerMonitor.getSystemIdleTime(),
+    busy: updateBusy,
+    loadState: () => localState.storeUpdate,
+    saveState: (st) => { localState.storeUpdate = st; saveLocalState(); },
+    restart: ({ relaunch }) => {
+      if (relaunch) { relaunchAsked = true; app.relaunch(); }
+      quitting = true;
+      app.quit();
+    },
+    // "Update apps automatically" off in the Store, or a metered network: said once per version, and the click opens
+    // the window, where the update card is (its button asks the Store: app:installUpdate).
+    notAllowed: (version) => notify(txt("desktop.notify.storeUpdateReady", "X0 Bot {latest} is ready. Click to update.", { latest: version || "" }),
+      () => openAppWindow()),
+    // The card comes and goes with it: the window, when it is open, draws its page again with the version in.
+    onReady: (version) => {
+      try { if (appWin && !appWin.isDestroyed()) appWin.webContents.send("app:storeUpdate", version || ""); } catch { /* window gone */ }
+    },
+    log: storeLog,
   }));
 }
 
@@ -488,12 +656,30 @@ app.on("before-quit", (e) => {
   const cap = new Promise((res) => setTimeout(res, num("desktop.update.quitWaitMs", 90000)));
   quitInstall = Promise.race([job, cap]).catch(() => {}).finally(() => { quitInstall = "done"; app.quit(); });
 });
+// And the Store's copy, the same way: a staged update goes in at a quit (installing closes the app anyway).
+app.on("before-quit", (e) => {
+  if (!process.windowsStore || !storeUpdater || quitInstall || systemEnding || relaunchAsked) return;
+  let job = null;
+  try { job = storeUpdater.atQuit(); } catch { job = null; }
+  if (!job) return;
+  e.preventDefault();
+  try { if (tray) { tray.destroy(); tray = null; } } catch { /* going anyway */ }
+  for (const w of [appWin, pillWin, overlayWin, notesWin, runnerWin]) { try { if (w && !w.isDestroyed()) w.hide(); } catch { /* going */ } }
+  const cap = new Promise((res) => setTimeout(res, num("desktop.update.quitWaitMs", 90000)));
+  quitInstall = Promise.race([job, cap]).catch(() => {}).finally(() => { quitInstall = "done"; app.quit(); });
+});
 app.on("session-end", () => { systemEnding = true; });   // Windows: logging off or shutting down
 
 /** Once at launch: the build we just put in, said quietly. Whether the window stays hidden. */
 function afterUpdateLaunch() {
   let r = null;
   try { r = silentUpdate().afterLaunch(); } catch { r = null; }
+  // The Store's copy, back on the version it just put in (storeUpdate.js): the same quiet notice, the window as it was.
+  if ((!r || !r.updated) && process.windowsStore) {
+    try { r = storeUpdate().afterLaunch(); } catch { r = null; }
+    // Put in from the card: the window it was asked from comes back with it.
+    if (r && r.updated) r.reopenWindow = !!r.fromCard;
+  }
   if (!r || !r.updated) return { hidden: false };
   if (bool("desktop.update.notice", true)) {
     try { notify(txt("desktop.notify.updated", "Updated to {version}.", { version: r.updated }), null, { silent: true }); } catch { /* best effort */ }
@@ -681,11 +867,12 @@ let authSession = loadSession();   // { access_token, refresh_token, expires_at 
 app.whenReady().then(() => {
   if (!authSession && sessionFile.locked()) authSession = loadSession();
   else if (authSession && sessionFile.plain() && sessionFile.canSeal()) saveSession(authSession);
+  // A saved sign-in that is there and cannot be opened (the system's key for it changed or was lost): signed out, and said why.
+  if (!authSession && sessionFile.unreadable()) authLog("signed out: the saved sign-in is there but could not be opened (its key changed)");
 });
 let accountTone = null;            // last value read from the account
 let accountPreset = null;          // the voice it belongs to (personality.activePresetId), when one was read
 let accountNickname = "";          // their own name for the assistant ("Jarvis"), "" when none
-let refreshing = null;             // in-flight refresh, so N callers make 1 POST
 
 /** True when the stored access token is spent (or about to be). An expiry we
  *  do not have counts as spent: guessing it is still good is how a tray ends
@@ -752,29 +939,26 @@ const forWindow = (s) => (s ? { access_token: s.access_token, expires_at: s.expi
  * laptop waking before its Wi-Fi, a 5xx — leaves the session as it was, to be
  * tried again; it used to sign the account out as well.
  */
+// One renewal at a time, none while the app quits or an update goes in, a spent token checked against the file before giving up, and
+// signed out only when Supabase itself says so (sessionRefresh.js: how an update used to sign people out).
+const refresher = createRefresher({
+  fetch: (url, init) => fetch(url, init),
+  url: SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token",
+  anonKey: SUPABASE_ANON_KEY,
+  get: () => authSession,
+  adopt: (raw) => adoptSession(raw),
+  reload: () => loadSession(),
+  stale: () => tokenStale(),
+  // Signed out for real: fall back to the device tone rather than keep showing an account this process can no longer reach.
+  signedOut: () => { signedOut(); refreshTray(); },
+  log: authLog,
+});
 async function refreshSession() {
-  if (!tokenStale() || !authSession.refresh_token) return;
-  if (refreshing) return refreshing;
-  refreshing = (async () => {
-    try {
-      const res = await fetch(SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY },
-        body: JSON.stringify({ refresh_token: authSession.refresh_token }),
-      });
-      if (res.ok) adoptSession(await res.json());
-      else if (res.status >= 400 && res.status < 500 && res.status !== 429) {
-        // Signed out for real: fall back to the device tone rather than keep
-        // showing an account this process can no longer reach.
-        adoptSession(null);
-        signedOut();
-        refreshTray();
-      }
-    } catch { /* unreachable, not refused: keep the session and try again */ }
-    finally { refreshing = null; }
-  })();
-  return refreshing;
+  if (!authSession || !authSession.refresh_token) return;
+  return refresher.refresh();
 }
+// Really quitting (no handler held the quit back): nothing renews on the way out, so nothing is renewed and then lost.
+app.on("will-quit", () => { refresher.hold(); });
 
 async function apiJson(path, init) {
   await refreshSession();
@@ -959,6 +1143,9 @@ let overlayWin = null;
 let recording = false;
 let holdActive = false;
 let tapActive = false;
+// Ask's own pair while the one key is on (makeAskPair, askPair.js); nothing until the hook is up.
+const NO_ASK_PAIR = Object.freeze({ active: false, keyDown() {}, keyUp() {}, other() {} });
+let askPair = NO_ASK_PAIR;
 let uiohookRef = null;
 // The one key as it is bound and working ("Fn", "Right Ctrl"), or "" while it
 // is not (the old keys, or the fallback chord after it could not be bound).
@@ -1532,6 +1719,8 @@ ipcMain.on("pill:hover", (e, on) => {
   // Over the pill: it takes the click. Anywhere else: the click goes through
   // to whatever is under it, and the pointer is still reported so the pill
   // knows when it is over it again.
+  // The card above it takes its own clicks first: its buttons sit over this window's top edge (ask.js takingClicks).
+  if (on && ask && typeof ask.takingClicks === "function" && ask.takingClicks()) on = false;
   if (on) pillWin.setIgnoreMouseEvents(false);
   else pillWin.setIgnoreMouseEvents(true, { forward: true });
 });
@@ -1934,7 +2123,7 @@ function buildMenu() {
     // One microphone: while a dictation records it is the dictation's, and
     // a question started now would throw its words away.
     ...(askOn() ? [{
-      label: cfg.tap && tapActive && !cfg.oneKey ? txt("desktop.tray.ask", "Ask about this screen (tap {key} twice)", { key: askKey() })
+      label: (cfg.oneKey ? askPair.active : cfg.tap && tapActive) ? txt("desktop.tray.ask", "Ask about this screen (tap {key} twice)", { key: askKey() })
         : txt("desktop.tray.askNoTap", "Ask about this screen"),
       enabled: signedIn() && !recording,
       click: () => { if (!recording) void ask.tap({ menu: true }); }, row: "ask",
@@ -2357,6 +2546,10 @@ ipcMain.handle("app:env", (e) => {
     selfUpdate: updater.canSelfUpdate(),
     // Installed from the Microsoft Store, which keeps it up to date itself.
     store: !!process.windowsStore,
+    // A Store copy's update the Store will not put in by itself: the version waiting ("" when none). The window tells
+    // the server, which draws the update card; its button asks the Store (app:installUpdate). Present at all only from a
+    // main process that can ask.
+    ...(process.windowsStore ? { storeUpdate: (() => { try { return storeUpdate().ready(); } catch { return ""; } })() } : {}),
     // The cached knobs, so the first paint is already the server's.
     knobs: knobsPayload(),
     // A screen the main process asked for before the page could hear it.
@@ -2398,6 +2591,7 @@ ipcMain.handle("app:setConfig", (e, key, value) => {
 });
 ipcMain.handle("app:setSession", (e, v) => {
   if (!fromApp(e)) return null;
+  authLog(v && typeof v === "object" ? "signed in from the window" : "signed out from the window (they chose to)");
   // The window signed in or out. The tray shares the session, so it adopts it
   // here — and signing out drops the tone too, or the tray would go on
   // showing (and dictating with) the tone of an account nobody is in.
@@ -2499,6 +2693,17 @@ ipcMain.handle("app:installUpdate", async (e, u) => {
   if (!fromApp(e)) return { ok: false, reason: "refused" };
   const version = String((u && u.version) || "");
   if (compareVersions(app.getVersion(), version) >= 0) return { ok: false, reason: "current" };
+  // THE STORE'S COPY: never a file of ours over it. The Store is asked, in its own window over ours, and the app comes
+  // back on the new version. A "no" there is the person's; anything else opens the Store on X0 Bot's page, at its
+  // Update button, so the click always ends somewhere it can be done.
+  if (process.windowsStore) {
+    let r;
+    try { r = await storeUpdate().request(); } catch (err) { r = { ok: false, reason: "failed" }; storeLog(`asked from the card: ${(err && err.message) || err}`); }
+    if (r.ok || r.reason === "canceled") return r;
+    shell.openExternal(storeProductLink()).catch(() => {});
+    storeLog(`the Store's page opened instead (${r.reason})`);
+    return { ok: false, reason: "opened" };
+  }
   // Already fetched and checked in the background: put in now, no second download.
   if (silentUpdater && silentUpdater.staged() === version) {
     const r = await silentUpdater.installNow();
@@ -2506,8 +2711,12 @@ ipcMain.handle("app:installUpdate", async (e, u) => {
     if (r.ok || r.reason === "busy") return r;
   }
   const send = (p) => { try { if (!e.sender.isDestroyed()) e.sender.send("app:updateProgress", p); } catch { /* window gone */ } };
-  const r = await updater.update({ url: u && u.url, version, sha512: u && u.sha512 }, send);
+  // The sign-in settled first, as on a silent update (sessionRefresh.js); renewing goes on if the update does not go in.
+  await refresher.settle();
+  let r;
+  try { r = await updater.update({ url: u && u.url, version, sha512: u && u.sha512 }, send); } catch (err) { refresher.release(); throw err; }
   if (r.ok) setTimeout(() => { quitting = true; app.quit(); }, 300);
+  else refresher.release();
   return r;
 });
 // Apple / Google. The window asks; the main process owns the browser window,
@@ -2916,10 +3125,37 @@ function tzkeyPath() {
   return app.isPackaged ? path.join(process.resourcesPath, "tzkey") : path.join(__dirname, "..", "..", "build", "tzkey");
 }
 /** Bind cfg.oneKey (again): the last binding goes first. */
+/**
+ * ASK'S PAIR WHILE THE ONE KEY IS ON (askPair.js): Alt twice asks. Made again whenever the one key is bound, because the
+ * one key's own keycode is never half of it (Right Alt as the one key leaves Left Alt twice for Ask). Nothing while there
+ * is no hook, or with desktop.agent.pairWithOneKey off. Never mid-dictation, in talk mode or while the bot on X0's screen
+ * listens: one microphone. A card that is up is answered, and a run at work stopped, as the pair always did (ask.tap).
+ */
+function makeAskPair() {
+  askPair = NO_ASK_PAIR;
+  if (!oneKeyHook || !cfg.oneKey || !bool("desktop.agent.pairWithOneKey", true)) return;
+  askPair = createAskPair({
+    UiohookKey: oneKeyHook.UiohookKey, platform: process.platform, key: askKey(),
+    oneKeyCode: oneKey.hookCode(cfg.oneKey, oneKeyHook.UiohookKey),
+    onAsk: () => {
+      if (!askOn() || recording) return;
+      if ((talk && talk.active()) || (winVoice && winVoice.active())) return;
+      void ask.tap();
+    },
+    // The server's timings, read on every tap, as the dictation pairs' are.
+    timings: {
+      altGrMs: () => num("desktop.tap.altGrMs", 30), maxHoldMs: () => num("desktop.tap.maxHoldMs", 350),
+      gapMs: () => num("desktop.tap.gapMs", 400), minGapMs: () => num("desktop.tap.minGapMs", 70),
+      otherKeyTtlMs: () => num("desktop.tap.otherKeyTtlMs", 8000),
+    },
+  });
+}
+
 function bindOneKeyNow() {
   if (oneKeyWatch) { oneKeyWatch.stop(); oneKeyWatch = null; }
   oneKeyGesture.reset();
   oneKeyBound = "";
+  makeAskPair();
   if (!cfg.oneKey) { oneKeyState = "off"; return; }
   oneKeyState = "binding";
   const key = cfg.oneKey, label = oneKey.keyLabel(key, process.platform);
@@ -2988,10 +3224,29 @@ function setupKeyHook() {
     return;
   }
 
-  // THE ONE KEY, and nothing else: no hold key, no double-taps, no Ask pair.
+  // ASK'S CARD TAKES ITS CLICK THE MOMENT THE POINTER IS ON IT. The card's window lets clicks through except over the
+  // card, and it learned the pointer had arrived from a check every 30 ms (ask.js feedCursor), or a move the window
+  // was handed: a pointer that landed on Do it and clicked at once could still be in that gap, and the click went to
+  // the app under the card. Every move the hook sees is handed over too, as it happens.
+  uIOhook.on("mousemove", (e) => {
+    if (!ask || typeof ask.pointerAt !== "function" || !ask.cardUp()) return;
+    try {
+      const p = process.platform === "win32" && typeof screen.screenToDipPoint === "function" ? screen.screenToDipPoint({ x: e.x, y: e.y }) : { x: e.x, y: e.y };
+      ask.pointerAt(p.x, p.y);
+    } catch { /* the 30 ms check still runs */ }
+  });
+
+  // THE ONE KEY: no hold key and no pair that dictates. Ask's own pair stays beside it (askPair.js): "tap Alt twice" is
+  // what the site and Ask's cards say, and with the one key on (the default) it used to do nothing at all.
   if (cfg.oneKey) {
-    // Esc still stops a question, or what Ask is doing.
-    uIOhook.on("keydown", (e) => { if (e.keycode === UiohookKey.Escape) escPressed(); });
+    uIOhook.on("keydown", (e) => {
+      // Esc still stops a question, or what Ask is doing.
+      if (e.keycode === UiohookKey.Escape) escPressed();
+      askPair.keyDown(e.keycode);
+    });
+    uIOhook.on("keyup", (e) => askPair.keyUp(e.keycode));
+    uIOhook.on("mousedown", () => askPair.other());
+    uIOhook.on("wheel", () => askPair.other());
     try { uIOhook.start(); uiohookRef = uIOhook; oneKeyHook = { uIOhook, UiohookKey }; } catch { oneKeyHook = null; }
     bindOneKeyNow();
     return;
@@ -3237,15 +3492,41 @@ function forgetPictures(app) {
 
 // ASK'S "THIS COMPUTER" (localfiles.js): the person's own files, found, sorted,
 // moved and so on here, only inside the usual folders (Downloads, Desktop and
-// Documents). There is no setting for them: nothing is asked before Ask may
+// Documents, plus Pictures, Videos and Music, where the system keeps them). There is no setting for them: nothing is asked before Ask may
 // work there, it is said in the privacy policy (x0bot.com/privacy section 10).
 // The kinds of change they said yes to once are kept here, on this computer.
+/**
+ * OPENED, AND IN FRONT. A page opened in the browser or a document opened in its app came up behind the app they were
+ * in, or only flashed in the taskbar, on Windows: the system lets only the program with the user's last input put a
+ * window in front, and that was not us. So on Windows the app windows are noted first, and after the opening the
+ * helper brings the new one (or the one answering to `hint`: "browser", a file's name) forward (uia-agent.ps1
+ * TzBringForward). Elsewhere, and if the helper cannot, it is only opened, as before.
+ */
+async function openInFront(open, hint) {
+  const d = process.platform === "win32" ? driver : null;
+  let before = null;
+  if (d && typeof d.windows === "function" && typeof d.front === "function" && bool("desktop.agent.bringToFront", true)) {
+    try { const w = await d.windows(); before = w && w.ok && Array.isArray(w.windows) ? w.windows : null; } catch { before = null; }
+  }
+  const r = await open();
+  if (before) void Promise.resolve(d.front(before, hint, num("desktop.agent.frontWaitMs", 4000))).catch(() => {});
+  return r;
+}
+
 const localFiles = createLocalFiles({
   shell, userData: app.getPath("userData"), home: app.getPath("home"),
+  // A file opened from here comes to the front in its app (openInFront), by its name in the window's title.
+  inFront: (open, name) => openInFront(open, name),
   // This program and where it lives are never touched, wherever it was put (a Downloads folder, say).
   protect: [process.execPath, path.dirname(process.execPath), typeof app.getAppPath === "function" ? app.getAppPath() : ""],
-  // The usual three, always (null): no list of the person's own is kept any more.
+  // The usual folders, always (null): no list of the person's own is kept any more.
   roots: () => null,
+  // Where the system really keeps them: a Windows Desktop or Documents moved into OneDrive, a Mac's in iCloud Drive.
+  // Pictures, Videos and Music too while desktop.files.moreFolders is on (the server's switch).
+  more: () => bool("desktop.files.moreFolders", true),
+  // The rest of the home folder and the other drives, never their system or app parts (desktop.files.everywhere).
+  everywhere: () => bool("desktop.files.everywhere", true),
+  usual: () => ["downloads", "desktop", "documents", ...(bool("desktop.files.moreFolders", true) ? ["pictures", "videos", "music"] : [])].map((n) => { try { return app.getPath(n); } catch { return ""; } }).filter(Boolean),
   // Its refusals' words: the server's labels (desktop.files.*), today's as the fallback.
   txt,
 });
@@ -3355,6 +3636,12 @@ function setupAsk() {
     openPanel: () => { openAppWindow({ screenId: "bots.sites", params: {} }); },
     // The guide's window is raised under the pill, not over it (raiseGuide).
     webPrefs, hardenWindow, raisePill: raiseGuide, setBoundsExactly,
+    // The card takes clicks: the pill, whose window lies over the card's foot, lets them through meanwhile.
+    cardTakesClicks: (on) => {
+      if (!on || !pillWin || pillWin.isDestroyed()) return;
+      pillWin.setIgnoreMouseEvents(true, { forward: true });
+      try { pillWin.webContents.send("pill", { unhover: true }); } catch { /* not loaded yet */ }
+    },
     // The card's page: the server's UI bundle when there is one to use, the one built in otherwise (uiBundle.js).
     loadPage: (w, page) => uiBundle().load(w, page),
     // The question's card grows out of the pill, and the pill follows its
@@ -3399,7 +3686,9 @@ function setupAsk() {
     // The server's hand-off: ask.js has already checked that this is a link
     // run/openLink.js safeOpenUrl allows (an email, a message, a search or a route)
     // and nothing else.
-    openExternal: (url) => shell.openExternal(url).then(() => true, () => false),
+    // In the browser, and the browser in front (openInFront): a page that opened behind the app they were in was a
+    // page they never saw.
+    openExternal: (url) => openInFront(() => shell.openExternal(url).then(() => true, () => false), "browser"),
     // A question's picture is cropped here, from the window the driver
     // captured at Alt twice, before anything of it leaves (ask.js crop).
     nativeImage,
@@ -4137,6 +4426,7 @@ app.whenReady().then(() => {
   powerMonitor.on("shutdown", () => { systemEnding = true; });   // macOS, Linux
   const updatedNow = afterUpdateLaunch();
   void refreshBoot().then(scheduleBootRefresh);
+  scheduleLatestCheck();
   try { checkForUpdate(); } catch { /* a notice the OS refuses is not a failed launch */ }
 
   // THE WINDOW OPENS BEFORE ANYTHING THAT CAN FAIL.
@@ -4177,7 +4467,7 @@ app.whenReady().then(() => {
   // tokenNow() is valid when a key is pressed; renewing on demand would spend
   // a network round-trip out of the start of someone's sentence.
   const keepFresh = setInterval(() => { void refreshSession(); }, num("desktop.auth.keepFreshMs", 600000));
-  app.on("will-quit", () => { clearInterval(keepFresh); clearTimeout(bootTimer); frontApp.shutDown(); });
+  app.on("will-quit", () => { clearInterval(keepFresh); clearTimeout(bootTimer); clearTimeout(latestTimer); frontApp.shutDown(); });
 
   if (app.isPackaged && cfg.autoStart) {
     // Registry writes fail on locked-down machines. That is a setting not

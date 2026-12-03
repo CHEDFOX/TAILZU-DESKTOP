@@ -145,6 +145,7 @@ function harness(opts = {}) {
     hardenWindow() {}, raisePill() {}, setBoundsExactly(w, b) { w.bounds = b; },
     // main.js's pillAsk, when a test plays the pill (fakePill).
     pillAsk: opts.pill ? opts.pill.pillAsk : undefined,
+    cardTakesClicks: opts.cardTakesClicks,
     driver,
     sendToRecorder: (ch, p) => { recorder.push([ch, p]); log.push("recorder:" + ch); },
     createRecorderWindow() {},
@@ -357,7 +358,7 @@ test("the tray's Ask item never answers a card: it stops the run", async () => {
 });
 
 test("a card nobody answered in confirmMs lets go: the next Alt twice is a new question", async () => {
-  const h = harness({ steps: RISKY, knobs: { "desktop.agent.thread": false, "desktop.agent.confirmMs": 40, "desktop.agent.doneMs": 5000 } });
+  const h = harness({ steps: RISKY, knobs: { "desktop.agent.thread": false, "desktop.agent.confirmMs": 40, "desktop.agent.doneMs": 5000, "desktop.agent.voiceConfirm": false } });
   await h.ask.tap();
   h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
   await until(() => h.types().includes("confirm"));
@@ -1704,7 +1705,7 @@ test("a new question while the last card is still up, the pointer now on another
 
 test("Esc folds the card into the pill and then gives it back; a crashed guide gives it back at once", async () => {
   const pill = fakePill();
-  const h = harness({ pill, knobs: FAST });
+  const h = harness({ pill, knobs: Object.assign({ "desktop.agent.voiceConfirm": false }, FAST) });
   await h.ask.tap();
   await until(() => h.types().includes("show"));
   assert.ok(h.ask.escape());
@@ -1714,7 +1715,7 @@ test("Esc folds the card into the pill and then gives it back; a crashed guide g
   assert.strictEqual(pill.state, "rest");
 
   const pill2 = fakePill();
-  const h2 = harness({ pill: pill2, steps: RISKY });
+  const h2 = harness({ pill: pill2, steps: RISKY, knobs: { "desktop.agent.voiceConfirm": false } });
   await h2.ask.tap();
   h2.clip();
   await until(() => h2.types().includes("confirm"));
@@ -3002,7 +3003,7 @@ test("a card answers only with its own buttons: an id it was not given is no ans
 
 test("the guide's Approve, Not now and Edit are each answers of their own", async () => {
   for (const [answer, path] of [[true, "/v1/tasks/t1/approve"], ["deny", "/v1/tasks/t1/deny"], ["edit", "/v1/tasks/t1/deny"]]) {
-    const h = harness({ steps: APPROVE });
+    const h = harness({ steps: APPROVE, knobs: { "desktop.agent.voiceConfirm": false } });
     await askAndWaitForCard(h);
     h.ipc.emit("guide:confirm", { sender: h.windows[0].webContents }, answer);
     await until(() => h.taskCalls.length > 0);
@@ -3588,4 +3589,96 @@ test("flow askReplyMic: key makes an ASK in a conversation wait for the key; ope
   await open.ask.tap();
   open.clip();
   await until(() => open.starts() === 2);
+});
+
+// ---- a card answered out loud ------------------------------------------------------
+
+test("a Do it card is answered by saying yes: the microphone opens once it has been said, and the yes does it", async () => {
+  const h = harness({ steps: RISKY, knobs: { "desktop.agent.thread": false } });
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer, text: "send it" });
+  await until(() => h.types().includes("confirm"));
+  await until(() => h.starts() === 2);
+  assert.ok(h.sent.some((m) => m.type === "badge" && m.text === "Say yes or no"));
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer, text: "yes, do it" });
+  await until(() => h.actions.length === 1);
+  assert.strictEqual(h.actions[0][0], "press");
+});
+
+test("saying no to a Do it card leaves it; anything that is not an answer leaves the card waiting for its buttons", async () => {
+  const no = harness({ steps: RISKY, knobs: { "desktop.agent.thread": false } });
+  await no.ask.tap();
+  no.ask.audioIn({ session: no.lastSession(), data: new Uint8Array([1]).buffer, text: "send it" });
+  await until(() => no.starts() === 2);
+  no.ask.audioIn({ session: no.lastSession(), data: new Uint8Array([1]).buffer, text: "nahi" });
+  await until(() => no.sent.some((m) => m.type === "state" && m.state === "done"));
+  assert.deepStrictEqual(no.actions, []);
+
+  const other = harness({ steps: RISKY, knobs: { "desktop.agent.thread": false } });
+  await other.ask.tap();
+  other.ask.audioIn({ session: other.lastSession(), data: new Uint8Array([1]).buffer, text: "send it" });
+  await until(() => other.starts() === 2);
+  other.ask.audioIn({ session: other.lastSession(), data: new Uint8Array([1]).buffer, text: "what's the weather like today" });
+  await sleep(600);
+  assert.deepStrictEqual(other.actions, []);
+  other.ipc.emit("guide:confirm", { sender: other.windows[0].webContents }, true);
+  await until(() => other.actions.length === 1);
+});
+
+test("a connected app's card: no is its Deny, out loud", async () => {
+  const h = harness({ steps: APPROVE });
+  await askAndWaitForCard(h);
+  await until(() => h.starts() === 2);
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer, text: "not now" });
+  await until(() => h.taskCalls.length > 0);
+  assert.strictEqual(h.taskCalls[0].path, "/v1/tasks/t1/deny");
+  h.ask.cancel("test over");
+});
+
+test("with desktop.agent.voiceConfirm off, a card never opens the microphone", async () => {
+  const h = harness({ steps: RISKY, knobs: { "desktop.agent.thread": false, "desktop.agent.voiceConfirm": false } });
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer, text: "send it" });
+  await until(() => h.types().includes("confirm"));
+  await sleep(300);
+  assert.strictEqual(h.starts(), 1);
+  h.ask.cancel("test over");
+});
+
+// ---- the card takes its own clicks --------------------------------------------------
+
+test("a card that comes up under a pointer that never moves takes its click: main tests the pointer against the card's box", async () => {
+  const told = [];
+  const h = harness({ steps: RISKY, knobs: { "desktop.agent.thread": false, "desktop.agent.voiceConfirm": false }, cardTakesClicks: (on) => told.push(on) });
+  h.setPoint(() => ({ x: 510, y: 410 }));
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.types().includes("confirm"));
+  const win = h.windows[0];
+  win.ignore.length = 0;
+  // The page says where the card is; the pointer is already on it and does not move.
+  h.ipc.emit("guide:box", { sender: win.webContents }, { x: 400, y: 300, w: 300, h: 200, slack: 28 });
+  assert.deepStrictEqual(win.ignore.at(-1), [false, undefined], "clicks taken at once, with no move");
+  assert.strictEqual(h.ask.takingClicks(), true);
+  assert.strictEqual(told.at(-1), true, "the pill is told to let the card's clicks through");
+  // The page saying the pointer left is not enough while main sees it on the card.
+  h.ipc.emit("guide:mouse", { sender: win.webContents }, false);
+  assert.deepStrictEqual(win.ignore.at(-1), [false, undefined]);
+  // Off the card (and the page agreeing): through again.
+  h.setPoint(() => ({ x: 50, y: 50 }));
+  await until(() => win.ignore.at(-1)[0] === true);
+  assert.strictEqual(h.ask.takingClicks(), false);
+  h.ask.cancel("test over");
+});
+
+test("a box from anywhere but the guide's own window, or one that is no box, is not taken", async () => {
+  const h = harness();
+  h.setPoint(() => ({ x: 510, y: 410 }));
+  await h.ask.tap();
+  const win = h.windows[0];
+  win.ignore.length = 0;
+  h.ipc.emit("guide:box", { sender: {} }, { x: 400, y: 300, w: 300, h: 200, slack: 4 });
+  h.ipc.emit("guide:box", { sender: win.webContents }, { x: "a", y: 300, w: 300, h: 200 });
+  assert.ok(!win.ignore.some((c) => c[0] === false));
+  h.ask.cancel("test over");
 });

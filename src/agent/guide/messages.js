@@ -25,6 +25,8 @@ function show(m) {
   const more = m.thread === true && !first;
   if (!more) {
     S.slid = false; clearTurns();
+    // A new card: Blip picks where he first peeks from (frame.js roamStep).
+    S.cardSeq = (S.cardSeq || 0) + 1;
     // A conversation says so itself, right after (mute): until then this is
     // a question's card, with no microphone button and no chat.
     delete card.dataset.convo; $("mute").hidden = true; S.muteKey = "";
@@ -104,7 +106,7 @@ const handlers = {
   // The label, when there is one, is what it is doing ("Pressing Export"),
   // in the eyebrow.
   state: (m) => { if (m.risk) S.risk = m.risk; setState(m.state, m.label ? String(m.label).slice(0, 34) : ""); fit(); },
-  level: (m) => { S.levelTo = Math.max(0, Math.min(1, Number(m.v) || 0)); },
+  level: (m) => { S.levelTo = Math.max(0, Math.min(1, Number(m.v) || 0)); waveHeard(m, now() / 1000); },
   // In a conversation their words are a chat bubble, not a quotation.
   heard: (m) => { S.heard = m.text ? String(m.text) : ""; $("heard").textContent = S.heard && !inConvo() ? "“" + S.heard + "”" : S.heard; fit(); },
   // A CONVERSATION'S MICROPHONE (ask.js MUTE): this card is a conversation's
@@ -330,9 +332,15 @@ function setWays(buttons) {
     const el = document.createElement("button");
     el.type = "button";
     el.textContent = String(b.label);
+    let pressedAt = -1e9;
+    el.addEventListener("click", () => {
+      if (performance.now() - pressedAt < 1500 || S.state !== "confirm") return;
+      bridge.confirm(String(b.id));
+    });
     el.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || S.state !== "confirm") return;
       e.preventDefault();
+      pressedAt = performance.now();
       bridge.confirm(String(b.id));
       // The card stays up: starting a way in is the beginning of their part, not the end, and the main process sends the
       // card again. `doing` would hide the answers they still have to give.
@@ -341,11 +349,25 @@ function setWays(buttons) {
   }
 }
 
-const press = (id, fn) => $(id).addEventListener("pointerdown", (e) => {
-  if (e.button !== 0) return;
-  e.preventDefault();
-  fn();
-});
+// A BUTTON ANSWERS ON ITS PRESS, OR ITS CLICK. The press is quickest, and a card that changes under the pointer after it
+// cannot take the answer back; the click is there for a press that never arrived (a Mac spends the first press on a
+// window that is not the active one on making it so, whatever it is told) and for the keyboard (Enter, Space). Once
+// either has answered, the other does nothing.
+const press = (id, fn) => {
+  const el = $(id);
+  let pressedAt = -1e9;
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    pressedAt = performance.now();
+    fn();
+  });
+  el.addEventListener("click", (e) => {
+    if (performance.now() - pressedAt < 1500) return;
+    e.preventDefault();
+    fn();
+  });
+};
 press("yes", () => {
   if (S.state !== "confirm") return;
   // A card with boxes answers with what was typed into them; any other answers as it always did.
@@ -384,7 +406,23 @@ const PTR = { x: -1, y: -1, inside: false };
 // A card waiting on an answer (its buttons up) takes clicks a little before the pointer reaches it, so the switch from
 // letting clicks through is done by the time the pointer is on a button; any other card only when the pointer is on it.
 const ANSWERING = new Set(["confirm", "permission"]);
+// THE CARD'S BOX, told to main whenever it changes, so main can take clicks for it with no move of the pointer at all
+// (ask.js cardBox): the only way in before was a move, here or reported, and a card that came up under a still pointer
+// let its click through to the app below. Checked a few times a second; sent only when it is different.
+let boxSent = "";
+function sendBox() {
+  if (!bridge.cardBox) return;
+  const r = card.getBoundingClientRect();
+  const up = S.shown && card.classList.contains("on") && r.width > 0 && r.height > 0;
+  const b = up ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), slack: ANSWERING.has(S.state) ? 28 : 4 } : null;
+  const key = JSON.stringify(b);
+  if (key === boxSent) return;
+  boxSent = key;
+  bridge.cardBox(b);
+}
+setInterval(sendBox, 60);
 function hitTest() {
+  sendBox();
   const r = card.getBoundingClientRect();
   const slack = ANSWERING.has(S.state) ? 28 : 4;
   const inside = S.shown && card.classList.contains("on") && r.width > 0 &&

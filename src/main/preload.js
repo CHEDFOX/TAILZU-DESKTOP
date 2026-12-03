@@ -143,6 +143,8 @@ contextBridge.exposeInMainWorld("tailzuApp", {
   // main process checks the address and the checksum; progress comes back.
   installUpdate: (u) => ipcRenderer.invoke("app:installUpdate", u),
   onUpdateProgress: (cb) => ipcRenderer.on("app:updateProgress", (_e, p) => cb(p)),
+  // A Store copy: the version the Store has waiting for the update card, "" when none (main.js storeUpdate onReady).
+  onStoreUpdate: (cb) => ipcRenderer.on("app:storeUpdate", (_e, v) => cb(typeof v === "string" ? v : "")),
 });
 
 // The guide's window (guide.html): what to show, and what the person did
@@ -151,6 +153,10 @@ contextBridge.exposeInMainWorld("tailzuGuide", {
   onGuide: (cb) => ipcRenderer.on("guide", (_e, m) => cb(m)),
   // Over the card (take clicks) or not (let them through to the app).
   mouse: (inside) => ipcRenderer.send("guide:mouse", !!inside),
+  // Where the card is, in the window's own coordinates ({ x, y, w, h, slack }), or null when there is none: main
+  // tests the pointer against it itself, every tick, so the card takes its click under a pointer that never moved.
+  cardBox: (b) => ipcRenderer.send("guide:box", b && typeof b === "object"
+    ? { x: Number(b.x) || 0, y: Number(b.y) || 0, w: Number(b.w) || 0, h: Number(b.h) || 0, slack: Number(b.slack) || 0 } : null),
   // true or false; on the server's card also "edit" and "deny" (its Not now).
   // true is the card's main answer; "edit" and "deny" are its two named ones; anything else is a BUTTON ID the card was
   // given (agent.js's ways in). An id is let through as a short plain word so the main process can match it against the

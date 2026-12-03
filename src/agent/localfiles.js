@@ -43,8 +43,17 @@ const nodeOs = require("node:os");
 const MAX_FILES = 500;
 const FIND_DEFAULT = 25;
 const FIND_MAX = 50;
-const WALK_DEPTH = 6;
-const WALK_VISITED = 20000;
+const WALK_DEPTH = 8;
+const WALK_VISITED = 60000;
+/** The home folder's own parts that keep the computer and its apps running: never searched, opened or changed. */
+const HOME_DENY = new Set(["library", "appdata", "application data", "local settings", "applications", "cookies", "nethood", "printhood",
+  "recent", "sendto", "start menu", "templates", "my documents", "snap", "go", "miniconda3", "anaconda3", "opt"]);
+/** A drive's own system folders. */
+const DRIVE_DENY = new Set(["windows", "program files", "program files (x86)", "programdata", "$recycle.bin", "system volume information", "recovery",
+  "perflogs", "$windows.~bt", "$windows.~ws", "boot", "config.msi", "msocache", "backups.backupdb", "system", "library", "applications", "private"]);
+/** Folders a search never goes into: tools' own trees, thousands of files nobody means by "my files". */
+const HEAVY_DIRS = new Set(["node_modules", "__pycache__", "venv", "site-packages", "bower_components", "vendor", "dist", "build", "target", "pods", "deriveddata"]);
+/** The folders Ask works in when none were chosen: the system's own, wherever it keeps them (OneDrive, iCloud). */
 const RESULT_CHARS = 4500;
 const CARD_LINES = 12;
 const UNDO_BATCHES = 10;
@@ -141,6 +150,78 @@ const monthText = (ms) => dayText(ms).slice(0, 7);
 /** Words for matching a file name: lower case, no accents, split on anything that is not a letter or digit. */
 const wordsIn = (s) => str(s).normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
+/**
+ * WHAT PEOPLE CALL A FILE, AND WHAT IT IS NAMED. A find is loose: "my resume" finds CV_2025.pdf, "the budget sheet" finds
+ * Budget-Q3.xlsx, "tax pdf" finds a PDF with "tax" in its name. Only a find is: what is moved, copied or put in the Trash
+ * is still picked by every word (filterOf), so a loose match never changes a file nobody meant.
+ */
+const SAME_WORDS = [
+  ["resume", "cv", "biodata", "curriculum"], ["invoice", "invoices", "bill", "bills", "receipt", "receipts"],
+  ["photo", "photos", "picture", "pictures", "pic", "pics", "img", "image", "images"], ["screenshot", "screenshots", "screen shot", "capture"],
+  ["video", "videos", "movie", "movies", "clip", "recording"], ["song", "songs", "music", "track", "audio"],
+  ["passport", "visa"], ["aadhaar", "aadhar"], ["pan", "pancard"], ["tax", "taxes", "itr", "w2", "1099", "form16"],
+  ["contract", "agreement"], ["report", "reports"], ["notes", "note"], ["slides", "deck", "presentation"],
+  ["budget", "expenses", "expense"], ["statement", "statements"], ["salary", "payslip", "paystub"], ["offer", "offerletter"],
+  ["ticket", "tickets", "boarding"], ["certificate", "certificates", "cert"], ["marksheet", "transcript"],
+];
+const SAME = new Map();
+for (const group of SAME_WORDS) for (const w of group) SAME.set(w, group);
+/** Words in a query that say what kind of file it is ("pdf", "spreadsheet"), not what it is called. */
+const KIND_WORDS = {
+  pdf: "pdf", pdfs: "pdf", spreadsheet: "spreadsheet", spreadsheets: "spreadsheet", sheet: "spreadsheet", excel: "spreadsheet", csv: "spreadsheet",
+  doc: "document", docs: "document", document: "document", documents: "document", word: "document",
+  ppt: "presentation", powerpoint: "presentation", presentation: "presentation", deck: "presentation", slides: "presentation",
+  photo: "image", photos: "image", picture: "image", pictures: "image", image: "image", images: "image", pic: "image", pics: "image", screenshot: "image", screenshots: "image",
+  video: "video", videos: "video", movie: "video", movies: "video", song: "audio", songs: "audio", audio: "audio", music: "audio",
+  zip: "archive", archive: "archive", installer: "installer", setup: "installer",
+};
+/** Words that say nothing about which file: "my", "the", "file". */
+const NOISE = new Set(["my", "the", "a", "an", "file", "files", "folder", "folders", "of", "for", "from", "with", "and", "in", "on", "to", "that", "this", "i", "me", "mine", "named", "called"]);
+
+/** One edit apart (a slip of the ear: "recieve", "reciept"), for words long enough to be told apart. */
+function nearly(a, b) {
+  if (a.length < 5 || b.length < 5 || Math.abs(a.length - b.length) > 1) return false;
+  // Two letters swapped ("reciept") is one slip, not two.
+  if (a.length === b.length) {
+    const d = [];
+    for (let k = 0; k < a.length && d.length < 3; k++) if (a[k] !== b[k]) d.push(k);
+    if (d.length === 2 && d[1] === d[0] + 1 && a[d[0]] === b[d[1]] && a[d[1]] === b[d[0]]) return true;
+  }
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
+/** How well a name answers a loose query (0: not at all). Every name word counts; the kind words count when the kind is right. */
+function looseScore(query, e) {
+  const q = wordsIn(query).filter((w) => !NOISE.has(w));
+  if (!q.length) return 1;
+  const have = wordsIn(e.name);
+  const joined = have.join("");
+  let score = 0, hits = 0, named = 0, namedHits = 0;
+  for (const w of q) {
+    const kindWord = Object.hasOwn(KIND_WORDS, w) ? KIND_WORDS[w] : "";
+    if (!kindWord) named++;
+    let best = 0;
+    if (have.includes(w)) best = 3;
+    else if (have.some((h) => h.startsWith(w) || (w.length >= 4 && h.includes(w)))) best = 2;
+    else if (w.length >= 4 && joined.includes(w)) best = 2;
+    else if ((SAME.get(w) || []).some((x) => have.some((h) => h === x || h.startsWith(x)))) best = 2;
+    else if (have.some((h) => nearly(w, h))) best = 1;
+    if (!best && kindWord && (e.kind === kindWord || (kindWord === "document" && e.kind === "pdf"))) best = 1;
+    if (best) { hits++; score += best; if (!kindWord) namedHits++; }
+  }
+  // Most of the words that name it must be in the name ("tax return 2024" may miss the year, not two words of three). A query
+  // of kind words alone ("my pdfs") is answered by the kind.
+  if (!hits) return 0;
+  if (named && namedHits < Math.max(1, Math.ceil(named * 0.6))) return 0;
+  return score + (e.dir ? 0 : 0.5);
+}
+
 // ---- the module -------------------------------------------------------------------
 
 function createLocalFiles(opts) {
@@ -154,6 +235,9 @@ function createLocalFiles(opts) {
   const now = typeof o.now === "function" ? o.now : Date.now;
   const insensitive = typeof o.caseInsensitive === "boolean" ? o.caseInsensitive : platform === "darwin" || platform === "win32";
   const chosen = typeof o.roots === "function" ? o.roots : () => null;
+  // The system's own places for the usual folders (main.js: Electron's app.getPath, which follows a Windows known folder
+  // moved into OneDrive and a Mac's iCloud Desktop and Documents). Each is tried, then the folder of that name in home.
+  const usualAt = typeof o.usual === "function" ? o.usual : () => [];
   const sep = path.sep;
   // THE REFUSALS' WORDS are labels (desktop.files.*, through `o.txt`, the knobs' reader), so the server words
   // and translates them; the words below are today's, and the fallback. The rules themselves stay here.
@@ -264,7 +348,19 @@ function createLocalFiles(opts) {
     let list = null;
     try { list = chosen(); } catch { list = null; }
     // Nothing chosen (null) is the usual three; a list the person made, even an empty one, is theirs.
-    const asked = Array.isArray(list) ? list.filter((p) => typeof p === "string") : ["Downloads", "Desktop", "Documents"].map((n) => path.join(home, n));
+    let asked;
+    if (Array.isArray(list)) asked = list.filter((p) => typeof p === "string");
+    else {
+      let sys = [];
+      try { sys = (usualAt() || []).filter((p) => typeof p === "string" && p); } catch { sys = []; }
+      let more = true;
+      try { more = typeof o.more === "function" ? o.more() !== false : true; } catch { more = true; }
+      const names = ["Downloads", "Desktop", "Documents", ...(more ? ["Pictures", "Videos", "Music"] : [])];
+      // The system's place first; the home folder's own one too, when it is somewhere else and really there (a Desktop
+      // left behind when OneDrive took over keeps what was on it).
+      const have = new Set(sys.map((p) => path.basename(p).toLowerCase()));
+      asked = [...sys, ...names.filter((n) => !have.has(n.toLowerCase())).map((n) => path.join(home, n))];
+    }
     const out = [];
     const labels = new Set();
     for (const p of asked) {
@@ -277,7 +373,59 @@ function createLocalFiles(opts) {
       labels.add(fold(label));
       out.push({ label, path: r });
     }
+    // EVERYWHERE ELSE THAT IS THEIRS (desktop.files.everywhere, the server's switch): the rest of the home folder, as
+    // "Home", and every other drive or volume ("Drive D", "My Passport"), after the usual folders, so a file in Downloads
+    // is still "Downloads/a.pdf". Never what keeps the computer or its apps running: the system's folders, Library and
+    // AppData, hidden folders, this app's own, each refused wherever it is met (denied, guard, files).
+    if (!Array.isArray(list) && everywhereOn()) {
+      const take = (p, label, deny) => {
+        let r;
+        try { r = real(p); if (!fs.statSync(r).isDirectory()) return; } catch { return; }
+        if (path.parse(r).root === r && platform !== "win32") return;   // a Mac's boot volume, seen in /Volumes, is "/"
+        if (out.some((x) => fold(x.path) === fold(r))) return;
+        let l = label, n = 2;
+        while (labels.has(fold(l))) l = `${label} ${n++}`;
+        labels.add(fold(l));
+        out.push({ label: l, path: r, deny, wide: true });
+      };
+      take(home, txt("desktop.files.homeLabel", "Home"), HOME_DENY);
+      for (const d of otherDrives()) take(d.path, d.label, DRIVE_DENY);
+    }
     return out;
+  }
+  function everywhereOn() {
+    try { return typeof o.everywhere === "function" ? o.everywhere() !== false : false; } catch { return false; }
+  }
+  /** The other drives and volumes: Windows' lettered drives but the system's own, a Mac's /Volumes, Linux's mounts. */
+  function otherDrives() {
+    if (typeof o.drives === "function") { try { return (o.drives() || []).filter((d) => d && typeof d.path === "string"); } catch { return []; } }
+    const out = [];
+    try {
+      if (platform === "win32") {
+        const sys = str(process.env.SystemDrive || "C:").slice(0, 1).toUpperCase();
+        for (const c of "DEFGHIJKLMNOPQRSTUVWXYZ") {
+          if (c === sys) continue;
+          const p = `${c}:\\`;
+          if (fs.existsSync(p)) out.push({ path: p, label: txt("desktop.files.driveLabel", "Drive {letter}", { letter: c }) });
+        }
+      } else {
+        const bases = platform === "darwin" ? ["/Volumes"] : ["/media", "/mnt", path.join("/media", path.basename(home))];
+        for (const b of bases) {
+          let names = [];
+          try { names = fs.readdirSync(b, { withFileTypes: true }); } catch { continue; }
+          for (const d of names) if (!badName(d.name) && (d.isDirectory() || d.isSymbolicLink())) out.push({ path: path.join(b, d.name), label: d.name });
+        }
+      }
+    } catch { /* none */ }
+    return out;
+  }
+  /** Whether `rel` (a path below root `r`, split) goes into something that root shuts out. */
+  function denied(r, parts) {
+    if (!r || !r.deny || !parts.length) return false;
+    const first = parts[0].toLowerCase();
+    if (r.deny.has(first)) return true;
+    if (r.deny === HOME_DENY && /^ntuser\./i.test(first)) return true;
+    return false;
   }
 
   /** A folder offered for the allowed list: { ok, path } resolved, or { ok: false, why }. */
@@ -336,6 +484,8 @@ function createLocalFiles(opts) {
     if (!root) return { ok: false, why: txt("desktop.files.outside", "That's outside the folders Ask may use.") };
     const rel = relTo(root.path, resolved);
     if (rel && rel.split(sep).some(badName)) return { ok: false, why: txt("desktop.files.intoHidden", "Ask doesn't go into hidden or app folders.") };
+    if (rel && denied(root, rel.split(sep))) return { ok: false, why: txt("desktop.files.systemOrApp", "That's a system or app folder, so I leave it alone.") };
+    if (root.wide && realData && isInside(resolved, realData)) return { ok: false, why: txt("desktop.files.ownFolder", "That's X0 Bot's own folder.") };
     if (isApp(resolved, rs)) return { ok: false, why: txt("desktop.files.tailzuItself", "That's part of X0 Bot itself.") };
     if (rest.some((x) => CONTROL.test(x)) || CONTROL.test(base)) return { ok: false, why: txt("desktop.files.badPath", "That isn't a usable path.") };
     const st = lstat(resolved);
@@ -404,12 +554,16 @@ function createLocalFiles(opts) {
   const hasFilter = (a) => !!(a.name || a.kind || a.since || a.until || typeof a.min_mb === "number" || typeof a.max_mb === "number");
 
   /** Files under the given folders, newest first: no hidden or app folders, no links, bounded in depth and in how much is looked at. */
-  function files(from, rs, keep, cap) {
+  function files(from, rs, keep, cap, keepDirs, rank) {
     const hits = [];
     let visited = 0, truncated = false;
+    // Nearest first: a file at the top of Documents is found before one six folders down, when the walk has to stop.
     const stack = from.map((g) => ({ dir: g.real, depth: 0 }));
-    while (stack.length) {
-      const { dir, depth } = stack.pop();
+    const depthRoot = new Map(from.map((g) => [g.real, rs.find((r) => fold(r.path) === fold(g.real)) || null]));
+    // A folder walked on its own (Downloads, when the whole of Home is searched too) is not walked again inside another.
+    const rootPaths = new Set(from.map((g) => fold(g.real)));
+    for (let at = 0; at < stack.length; at++) {
+      const { dir, depth } = stack[at];
       let names;
       try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
       for (const d of names) {
@@ -418,8 +572,21 @@ function createLocalFiles(opts) {
         if (++visited > WALK_VISITED) { truncated = true; break; }
         const p = path.join(dir, d.name);
         if (protect.length && isApp(p, rs)) continue;
-        if (d.isDirectory()) { if (depth + 1 < WALK_DEPTH) stack.push({ dir: p, depth: depth + 1 }); continue; }
+        if (d.isDirectory()) {
+          // A wide root's own shut-out parts, another root met inside it (Downloads inside Home: searched as itself), our data.
+          const owner = depthRoot.get(dir);
+          if (owner && owner.deny && depth === 0 && denied(owner, [d.name])) continue;
+          if (rootPaths.has(fold(p))) continue;
+          if (realData && fold(p) === fold(realData)) continue;
+          if (keepDirs && keepDirs(d.name)) {
+            const st = lstat(p);
+            if (st) { const e = describe(p, st, rs); if (keep(e)) hits.push(e); }
+          }
+          if (depth + 1 < WALK_DEPTH && !HEAVY_DIRS.has(d.name.toLowerCase())) stack.push({ dir: p, depth: depth + 1 });
+          continue;
+        }
         if (!d.isFile()) continue;
+        if (depth === 0 && depthRoot.get(dir) && denied(depthRoot.get(dir), [d.name])) continue;
         let st;
         try { st = fs.lstatSync(p); } catch { continue; }
         const e = describe(p, st, rs);
@@ -427,7 +594,7 @@ function createLocalFiles(opts) {
       }
       if (truncated) break;
     }
-    hits.sort((a, b) => b.mtime - a.mtime || a.show.localeCompare(b.show));
+    hits.sort((a, b) => (rank ? rank(b) - rank(a) : 0) || b.mtime - a.mtime || a.show.localeCompare(b.show));
     if (hits.length > cap) { truncated = true; hits.length = cap; }
     return { hits, truncated };
   }
@@ -626,7 +793,13 @@ function createLocalFiles(opts) {
     return {
       ok: true, risk: "read", count: 0, lines: [],
       run: async () => {
-        const found = files(sc.from, rs, filterOf(args), limit + 1);
+        // The name loose and ranked (looseScore), the other filters as they are. A name also finds folders called that.
+        const strict = filterOf(Object.assign({}, args, { name: undefined }));
+        const q = args.name ? str(args.name) : "";
+        const keep = q ? (e) => strict(e) && looseScore(q, e) > 0 : strict;
+        const onlyName = q && !args.kind && !args.since && !args.until && typeof args.min_mb !== "number" && typeof args.max_mb !== "number";
+        const keepDirs = onlyName ? (n) => !badName(n) && !HEAVY_DIRS.has(n.toLowerCase()) : null;
+        const found = files(sc.from, rs, (e) => (e.dir ? looseScore(q, e) > 0 : keep(e)), limit + 1, keepDirs, q ? (e) => looseScore(q, e) : null);
         const more = found.hits.length > limit || found.truncated;
         const hits = found.hits.slice(0, limit);
         const found2 = txt("desktop.files.found", "{files} found", { files: nFiles(hits.length) });
@@ -690,7 +863,8 @@ function createLocalFiles(opts) {
         const again = guard(args.path);
         if (!again.ok || again.real !== g.real) return { ok: false, text: txt("desktop.files.moved", "It moved, so I didn’t open it."), note: txt("desktop.files.movedNote", "it moved"), done: 0, failed: 1 };
         if (reveal) { shell.showItemInFolder(g.real); return { ok: true, text: txt("desktop.files.showing", "Showing {name}.", { name: shown(g) }), note: txt("desktop.files.shownNote", "shown"), done: 1, failed: 0 }; }
-        const err = await shell.openPath(g.real);
+        // In front in its app, not behind the one they were in (main.js openInFront), where that can be done.
+        const err = typeof o.inFront === "function" ? await o.inFront(() => shell.openPath(g.real), path.parse(g.real).name) : await shell.openPath(g.real);
         return err ? { ok: false, text: txt("desktop.files.wontOpen", "It wouldn’t open."), note: txt("desktop.files.wontOpenNote", "wouldn’t open"), done: 0, failed: 1 }
           : { ok: true, text: txt("desktop.files.opened", "Opened {name}.", { name: shown(g) }), note: txt("desktop.files.openedNote", "opened"), done: 1, failed: 0 };
       },
@@ -971,4 +1145,4 @@ function createLocalFiles(opts) {
 const RANK = { "": 0, read: 1, write: 2, destructive: 3 };
 const higher = (a, b) => ((RANK[a] || 0) >= (RANK[b] || 0) ? a : b);
 
-module.exports = { createLocalFiles, higher, fill, EN_WORDS, RISK, MAX_FILES, KIND_FOLDER };
+module.exports = { looseScore, createLocalFiles, higher, fill, EN_WORDS, RISK, MAX_FILES, KIND_FOLDER };

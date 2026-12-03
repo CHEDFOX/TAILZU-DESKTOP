@@ -1,6 +1,8 @@
 // The server's "open" event: the only links a run may open (a mail draft, a
 // chat with a message written in), checked here before anything opens.
 
+const { SITE_URLS } = require("./apps.js");
+
 /** Longest link the server's `open` event may carry: a mail draft or a message, not a download. */
 const OPEN_URL_MAX = 8000;
 /** The only parts of a mailto: link that are an email. `attach` and the like are not. */
@@ -64,6 +66,8 @@ function safeOpenUrl(raw) {
   try { u = new URL(raw); } catch { return null; }
   if (u.protocol === "https:") {
     if (u.username || u.password || u.port) return null;
+    // A site's own home page, exactly as apps.js lists it ("open YouTube" when no app is called that).
+    if (SITE_URLS.has(raw) && !u.search && !u.hash) return u.href;
     const link = OPEN_LINKS.find((l) => l.host === u.hostname && under(u.pathname, l.path)
       && (!l.query || u.searchParams.get(l.query[0]) === l.query[1]));
     return link || (u.hostname === "t.me" && telegramChat(u)) ? u.href : null;
@@ -75,4 +79,59 @@ function safeOpenUrl(raw) {
   return null;
 }
 
-module.exports = { safeOpenUrl };
+/**
+ * SEARCHES, opened as a step of a run ("search Google for flights", "play lofi on YouTube"): a site's own results page
+ * for the words, and nothing that acts by itself. Exact host, path under it.
+ */
+const SEARCH_LINKS = [
+  { host: "www.google.com", path: "/search" },
+  { host: "www.bing.com", path: "/search" },
+  { host: "duckduckgo.com", path: "/" },
+  { host: "www.youtube.com", path: "/results" },
+  { host: "www.youtube.com", path: "/watch" },
+  { host: "music.youtube.com", path: "/search" },
+  { host: "open.spotify.com", path: "/search" },
+  { host: "www.amazon.in", path: "/s" },
+  { host: "www.amazon.com", path: "/s" },
+  { host: "www.flipkart.com", path: "/search" },
+  { host: "en.wikipedia.org", path: "/wiki/" },
+  { host: "www.google.com", path: "/maps" },
+  { host: "github.com", path: "/search" },
+  { host: "www.reddit.com", path: "/search" },
+];
+
+/** A host's name as people say it: "www.github.com" → "github", "docs.python.org" → "python". */
+function hostWord(host) {
+  const parts = String(host).toLowerCase().replace(/^www\./, "").split(".");
+  if (parts.length < 2) return "";
+  const sld = parts[parts.length - 2];
+  return parts.length > 2 && sld.length <= 3 ? parts[parts.length - 3] : sld;
+}
+
+/**
+ * A WEB PAGE A RUN MAY OPEN AS ONE OF ITS STEPS (the planner's "OPEN https://…", an "open" action with a url), or null.
+ * https only (an http link they named is taken as https), no name or password, no port, and one of:
+ *   - a link the server's `open` may already carry (safeOpenUrl: home pages, hand-offs, a t.me chat);
+ *   - a site's own search (SEARCH_LINKS);
+ *   - a site they NAMED: its name ("github", "netflix") or its address ("example.org") is in their own words (`said`).
+ * So text on a page or in a file name, which the planner reads, can never send them to a site they did not name: that is
+ * what the third keeps out. The page opens in their browser like a link they clicked.
+ */
+function openableUrl(raw, said) {
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > 2000) return null;
+  if (/[\u0000-\u0020\u007f]/.test(raw)) return null;
+  let u;
+  try { u = new URL(raw.replace(/^http:\/\//i, "https://")); } catch { return null; }
+  if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+  if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(u.hostname)) return null;
+  const known = safeOpenUrl(u.href);
+  if (known) return known;
+  if (SEARCH_LINKS.some((l) => l.host === u.hostname && under(u.pathname, l.path))) return u.href;
+  const words = String(said || "").toLowerCase();
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  const word = hostWord(host);
+  const named = words.includes(host) || (word.length >= 3 && new RegExp(`(?:^|[^\\p{L}\\p{N}])${word.replace(/[-]/g, "[- ]?")}(?:$|[^\\p{L}\\p{N}])`, "u").test(words));
+  return named ? u.href : null;
+}
+
+module.exports = { safeOpenUrl, openableUrl, SEARCH_LINKS };
