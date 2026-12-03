@@ -468,6 +468,7 @@ function repaint(screen) {
   repaint._target = target;
   handlers = [];
   SUBMITS = [];
+  PASTES = [];
   APPEARS = [];
   BT_PENDING = [];
   // Whatever was turning words over belongs to the DOM about to be replaced.
@@ -524,6 +525,11 @@ function repaint(screen) {
     const path = el.getAttribute("data-bind");
     if (!path) return;
     el.addEventListener("input", () => { setStatePath(path, valueOf(el)); });
+  });
+  // A picture or a file pasted into a box that takes one goes on the message (media.js mediaPasted); words paste as words.
+  view.querySelectorAll("[data-pf]").forEach((el) => {
+    const act = PASTES[Number(el.getAttribute("data-pf")) - 1];
+    if (act && typeof mediaPasted === "function") el.addEventListener("paste", (e) => { void mediaPasted(e, act); });
   });
   // A committed pill. `onComplete` is the phones' name for it and the catalog
   // sends the same tree to both, so the name is honoured rather than renamed.

@@ -119,6 +119,8 @@ function mfLife(life) {
   MF_LIVES.set(life, L);
   input.addEventListener("input", () => mfTyped(L));
   input.addEventListener("keydown", (e) => mfKey(L, e));
+  // A picture or a file pasted goes on the message, where the box takes one (on.onPasteFiles; media.js mediaPasted).
+  input.addEventListener("paste", (e) => { if (L.on && L.on.onPasteFiles && typeof mediaPasted === "function") void mediaPasted(e, L.on.onPasteFiles); });
   input.addEventListener("click", () => mfTyped(L));
   input.addEventListener("blur", () => { setTimeout(() => { if (document.activeElement !== L.input && !L.list.contains(document.activeElement)) mfCloseSoon(L); }, 0); });
   send.addEventListener("click", () => { void mfSubmit(L); });

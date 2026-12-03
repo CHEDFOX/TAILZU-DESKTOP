@@ -68,6 +68,7 @@ src/
     main.js             entry: lifecycle, config, session, bootstrap, windows, tray, keys, paste, IPC
     preload.js          the bridges every window of ours gets (window.tailzu, tailzuApp, ...)
     windows.js          web preferences, hardening, and the floating windows' bounds
+    contextMenu.js      the app window's right-click menu: Copy, Copy Image, Copy Link, and editing a box
     shell.js            the tray's and notifications' built-in words, and their merge with the server's
     oauth.js            Apple/Google sign-in without a window: authorize URL, loopback page, code exchange
     links.js            which screen a tulmi:// link may open
@@ -188,7 +189,7 @@ src/
       field.js          the neural field (neuralField.html in a frame)
       chrome.js         flip lines, tabs, masthead, the look, the first frame
       gate.js           the sign-in gate      boot.js   where the window lands; the start
-    media.js            send a file, play a sound
+    media.js            send a file (picked, or pasted into a box: mediaPasted), play a sound
     linkSignIn.js       sign in with the phone (QR)
     shareIn.js          files, links or text dropped on the window (on the Plan page: from=plan, the capture card with no bot picker)
     live.js             live updates over /v1/live

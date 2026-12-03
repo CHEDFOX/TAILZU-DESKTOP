@@ -68,6 +68,7 @@ const { setupLiveViews } = require("../app/liveViewMain.js");
 const { setKnobs, txt, num, bool, str, color, list, obj } = require("../../knobs.js");
 // Parts of the main process with no state of their own, each in its own file.
 const { SHELL_DEFAULTS, mergeShell, shellOf } = require("./shell.js");
+const { menuFor } = require("./contextMenu.js");
 const { SUPABASE_URL, SUPABASE_ANON_KEY, redirectUrl, loopbackUrl, awaitLoopbackCode, b64url, authorizeUrl, exchangeCode } = require("./oauth.js");
 const { webPrefs, fitToDisplay, hardenWindow, overlayBounds, pillBounds, setBoundsExactly } = require("./windows.js");
 const { screenFromLink } = require("./links.js");
@@ -1259,6 +1260,17 @@ function openAppWindow(screenId) {
   });
   appWin.once("ready-to-show", () => { if (appWin && !appWin.isDestroyed()) { appWin.show(); appWin.focus(); } });
   hardenWindow(appWin);
+  // A right-click copies what is under it — words, a picture, a link — and edits a box being typed in (contextMenu.js).
+  const win = appWin;
+  win.webContents.on("context-menu", (_e, params) => {
+    if (win.isDestroyed()) return;
+    const items = menuFor(params, txt, {
+      copyImage: (x, y) => { if (!win.isDestroyed()) win.webContents.copyImageAt(x, y); },
+      copyLink: (url) => clipboard.writeText(url),
+      replace: (word) => { if (!win.isDestroyed()) win.webContents.replaceMisspelling(word); },
+    });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
   // Ask's setup card re-reads what is allowed whenever the window comes
   // back to the front: the person is coming back from System Settings, and
   // a row they just turned on turns to "On" without a restart.
@@ -2582,6 +2594,15 @@ const SETTABLE = { pill: "boolean", pauseFlush: "boolean", autoStart: "boolean",
 ipcMain.handle("app:config", (e) => (fromApp(e) ? localSettings() : null));
 // Ask's Paste: the clipboard's text, to the app's own window only, and not without end.
 ipcMain.handle("app:readClipboard", (e) => (fromApp(e) ? clipboard.readText().slice(0, 20000) : ""));
+// The insert card's Paste with a picture on the clipboard (media.js mediaFromClipboard): the picture as a PNG, to the app's
+// own window only, and not past what an upload may be. Nothing there (or words only): null.
+ipcMain.handle("app:readClipboardImage", (e) => {
+  if (!fromApp(e) || typeof clipboard.readImage !== "function") return null;
+  const img = clipboard.readImage();
+  if (!img || img.isEmpty()) return null;
+  const bytes = img.toPNG();
+  return bytes && bytes.length > 0 && bytes.length <= 50 * 1024 * 1024 ? { bytes, name: "Pasted picture.png" } : null;
+});
 ipcMain.handle("app:setConfig", (e, key, value) => {
   if (!fromApp(e)) return null;
   if (Object.prototype.hasOwnProperty.call(SETTABLE, key) && typeof value === SETTABLE[key]) setLocal(key, value);

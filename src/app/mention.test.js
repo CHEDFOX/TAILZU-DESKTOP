@@ -29,7 +29,7 @@ function page(o = {}) {
   });
   p.run("ENV = { baseUrl: 'https://api.test' }; SESSION = null");
   p.view.rect = { left: 0, top: 0, width: 720, height: 800 };
-  p.ctx.__sc = { screenId: "bots.spaces", look: "bots", root: { type: "Stack", children: [field(o.props)] }, state: { draft: { text: "", toId: "", toName: "", bot: "", botName: "", thingId: "", thingTitle: "" } } };
+  p.ctx.__sc = { screenId: "bots.spaces", look: "bots", root: { type: "Stack", children: [Object.assign(field(o.props), o.on ? { on: o.on } : {}), ...(o.more || [])] }, state: { draft: { text: "", toId: "", toName: "", bot: "", botName: "", thingId: "", thingTitle: "" } } };
   p.run("STACK = [{ screenId: 'bots.spaces', params: { id: 's1' } }]; STATE = Object.assign({}, __sc.state); repaint(__sc)");
   // Count the repaints from here.
   p.run("var __paints = 0; var __repaint = repaint; repaint = function (s) { __paints++; return __repaint(s); }");
@@ -279,4 +279,33 @@ test("the window says it draws Xobe's bar: MentionCommands and MentionAdd", () =
   const { p } = page();
   const caps = p.run("capabilities().components");
   assert.ok(caps.includes("MentionCommands") && caps.includes("MentionAdd"));
+});
+
+test("a picture pasted into the box goes to its on.onPasteFiles (media.js mediaPasted); a plain field's too, after every paint", () => {
+  const add = { kind: "uploadFile", pick: "clipboard", path: "/v1/files" };
+  const { p, input } = page({
+    on: { onSubmit: { kind: "setState", path: "submitted", value: "$state.draft" }, onPasteFiles: add },
+    more: [{ type: "TextField", bind: { value: "note" }, props: { placeholder: "Note" }, on: { onPasteFiles: { kind: "uploadFile", pick: "clipboard", path: "/v1/other" } } }],
+  });
+  p.run("globalThis.__pasted = []; globalThis.mediaPasted = function (e, a) { __pasted.push(a.path); e.preventDefault(); return Promise.resolve(true); }");
+  const ev = (t) => ({ type: t, bubbles: true, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });
+  const e1 = ev("paste");
+  input().dispatchEvent(e1);
+  assert.ok(e1.defaultPrevented);
+  // A repaint keeps the @ field (it is moved, not rebuilt): its paste is not wired twice.
+  p.run("repaint(__sc)");
+  input().dispatchEvent(ev("paste"));
+  const plain = p.view.querySelectorAll("input").find((el) => el.getAttribute("data-pf"));
+  assert.ok(plain, "the plain field says it takes one");
+  plain.dispatchEvent(ev("paste"));
+  assert.deepStrictEqual(JSON.parse(p.run("JSON.stringify(__pasted)")), ["/v1/files", "/v1/files", "/v1/other"]);
+});
+
+test("a box with no on.onPasteFiles leaves a paste to itself", () => {
+  const { p, input } = page();
+  p.run("globalThis.__pasted = []; globalThis.mediaPasted = function (e, a) { __pasted.push(a); return Promise.resolve(true); }");
+  const e = { type: "paste", bubbles: true, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  input().dispatchEvent(e);
+  assert.strictEqual(e.defaultPrevented, false);
+  assert.strictEqual(p.run("__pasted.length"), 0);
 });

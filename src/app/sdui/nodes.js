@@ -3,6 +3,7 @@
 
 let handlers = [];        // [{ id, action }] — bound after innerHTML lands
 let SUBMITS = [];         // actions an Enter in a desk field runs, by 1-based index
+let PASTES = [];          // actions a pasted picture or file in a field runs (on.onPasteFiles; media.js mediaPasted), by 1-based index
 let APPEARS = [];         // [{ key, action }]: the nodes with on.onAppear this paint drew (navigation.js appearNew runs them)
 
 /**
@@ -58,6 +59,11 @@ function svgShapes(p, s) {
   }).join("");
   const aria = p.accessibilityLabel ? ' role="img" aria-label="' + esc(label(p.accessibilityLabel)) + '"' : ' aria-hidden="true"';
   return '<svg viewBox="' + esc(p.viewBox || "0 0 24 24") + '"' + aria + ' style="' + s + ';display:block;flex:none;overflow:visible">' + shapes + "</svg>";
+}
+
+/** A field that takes a pasted picture or file (on.onPasteFiles): its action, found again by navigation.js after the paint. */
+function pasteAttr(n) {
+  return n.on && n.on.onPasteFiles ? ' data-pf="' + PASTES.push(n.on.onPasteFiles) + '"' : "";
 }
 
 function bind(action) {
@@ -323,7 +329,9 @@ function nodeDraw(n) {
       const lines = Number(p.numberOfLines) > 0 ? Math.floor(Number(p.numberOfLines)) : 0;
       const clip = lines === 1 ? "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
         : lines > 1 ? "display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:" + lines + ";overflow:hidden;" : "";
+      // TextSelect: a chat's words (the person's, a bot's answer) are said to be selectable, and are, whatever a parent says.
       return '<span' + bind(press) + rolePress(press) + ((IN_STAGE || IN_KIT) && n.bind && n.bind.content ? ' data-tb="' + esc(String(n.bind.content)) + '"' : "") + ' style="white-space:pre-wrap;' +
+        (p.selectable === true ? "user-select:text;-webkit-user-select:text;cursor:text;" : "") +
         role(p.variant || "body", "color:var(--text)") + ";" +
         (press ? "cursor:pointer;" : "") + s + (clip ? ";" + clip : "") + '">' + (live != null ? esc(String(live)) : txt) + "</span>";
 
@@ -360,12 +368,12 @@ function nodeDraw(n) {
       const multi = p.multiline === true;
       const extra = fieldExtras(n, p, path, multi);
       if (p.cls && !multi) {
-        const submit = n.on && n.on.onSubmit ? ' data-s="' + SUBMITS.push(n.on.onSubmit) + '"' : "";
+        const submit = (n.on && n.on.onSubmit ? ' data-s="' + SUBMITS.push(n.on.onSubmit) + '"' : "") + pasteAttr(n);
         return '<input value="' + esc(val) + '" data-bind="' + esc(path) + '"' + submit + extra + cls(p) +
           ' placeholder="' + esc(label(p.placeholder) || "") + '" aria-label="' + esc(label(p.placeholder) || "") + '" style="' + s + '">';
       }
       // Enter runs on.onSubmit (the Bots app's ask bar), as it does on a desk field.
-      const submit = n.on && n.on.onSubmit && !multi ? ' data-s="' + SUBMITS.push(n.on.onSubmit) + '"' : "";
+      const submit = (n.on && n.on.onSubmit && !multi ? ' data-s="' + SUBMITS.push(n.on.onSubmit) + '"' : "") + pasteAttr(n);
       const common = submit + extra + ' data-bind="' + esc(path) + '" placeholder="' + esc(label(p.placeholder) || "") +
         '" style="width:100%;background:var(--input);border:1px solid var(--border);border-radius:13px;' +
         "padding:13px 14px;color:var(--text);font:inherit;outline:none;" + s + '"';

@@ -75,6 +75,8 @@ contextBridge.exposeInMainWorld("tailzuApp", {
   setConfig: (key, value) => ipcRenderer.invoke("app:setConfig", key, value),
   // The clipboard's text, for Ask's Paste (the page itself may not read it).
   readClipboard: () => ipcRenderer.invoke("app:readClipboard"),
+  // The picture on the clipboard, as a PNG, for a Paste that puts it on a message (media.js).
+  readClipboardImage: () => ipcRenderer.invoke("app:readClipboardImage"),
   // Signed in or out: the main process keeps the session and answers with
   // the part the window holds (the access token and its expiry).
   setSession: (v) => ipcRenderer.invoke("app:setSession", v),

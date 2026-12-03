@@ -6,7 +6,9 @@
 //   uploadFile   the system's chooser for the kind asked (a picture, a video,
 //                any file); a screenshot is the Mac's own (drag over an area,
 //                or Space and click a window: main.js app:captureScreen), a
-//                picture where there is none. Sent to the server's path with
+//                picture where there is none; "clipboard" what was pasted into
+//                a box (mediaPasted), or else the picture on the clipboard
+//                (main.js app:readClipboardImage). Sent to the server's path with
 //                the session (multipart, one `file` part) with its progress in
 //                state as it goes, and the answer in state at the end.
 //   playAudio    one sound at a time: a server path fetched with the session,
@@ -152,6 +154,59 @@ async function mediaScreenshot() {
   return mediaChoose("screenshot");
 }
 
+// ---------------------------------------------------------------------------
+// A picture pasted into a box (PasteFiles; backend docs/copy-paste.md)
+// ---------------------------------------------------------------------------
+
+let MEDIA_PASTED = null;    // the file a paste handed over, for the uploadFile (pick "clipboard") the box's on.onPasteFiles runs
+
+/** The files a paste carries: a picture copied from a page or an app, files copied in Finder or Explorer. None for words. */
+function mediaPasteFiles(dt) {
+  if (!dt) return [];
+  const keep = (list) => list.filter((f) => f && f.size > 0);
+  let files = [];
+  try { files = keep(Array.from(dt.files || [])); } catch { files = []; }
+  if (files.length) return files;
+  try { return keep(Array.from(dt.items || []).filter((it) => it.kind === "file").map((it) => it.getAsFile())); } catch { return []; }
+}
+
+/**
+ * A PASTE INTO A BOX THAT TAKES FILES (a field's on.onPasteFiles): the files it carries go on the message, one upload
+ * each, as a picked photo does; true when it took them. Words stay words — a paste that carries words of its own (a
+ * cell from a sheet, a paragraph from a document, which come with a picture of themselves) is left to the box, and only
+ * one whose words are nothing, or just the copied files' names (Finder's), is taken as the files. Decided at once, so
+ * the box's own paste is stopped before any of it is sent.
+ */
+async function mediaPasted(e, action) {
+  const dt = e && e.clipboardData;
+  const files = mediaPasteFiles(dt);
+  if (!files.length || !action) return false;
+  let words = "";
+  try { words = String(dt.getData("text/plain") || ""); } catch { words = ""; }
+  const names = new Set(files.map((f) => String(f.name || "").trim()));
+  if (words.split(/[\r\n]+/).some((w) => w.trim() && !names.has(w.trim()))) return false;
+  e.preventDefault();
+  for (const f of files.slice(0, Math.max(1, K.num("desktop.paste.mostFiles", 8)))) {
+    MEDIA_PASTED = f;
+    try { await run(action); } finally { MEDIA_PASTED = null; }
+  }
+  return true;
+}
+
+/**
+ * The file an uploadFile with pick "clipboard" sends: the one a paste handed over; asked for without one (the insert
+ * card's Paste), the picture on the clipboard, read by the main process (the page may not read the clipboard itself).
+ * Null when there is none, so the action's onCancel runs (Paste then falls back to the clipboard's words).
+ */
+async function mediaFromClipboard() {
+  const f = MEDIA_PASTED;
+  MEDIA_PASTED = null;
+  if (f) return f;
+  const read = window.tailzuApp && typeof window.tailzuApp.readClipboardImage === "function" ? await window.tailzuApp.readClipboardImage() : null;
+  if (!read || !read.bytes || !read.bytes.byteLength) return null;
+  return new File([read.bytes], mediaName(read.name, "Pasted picture.png"), { type: "image/png" });
+}
+
 let MEDIA_SENDING = null;   // { entry, xhr, stopped }
 
 async function mediaUpload(a) {
@@ -159,7 +214,8 @@ async function mediaUpload(a) {
   const entry = mediaTop();
   let file;
   try {
-    file = a.pick === "screenshot" ? await mediaScreenshot() : await mediaChoose(a.pick);
+    file = a.pick === "clipboard" ? await mediaFromClipboard()
+      : a.pick === "screenshot" ? await mediaScreenshot() : await mediaChoose(a.pick);
   } catch {
     return run(a.onError, K.txt("media.pickFailed", "Couldn't open your files. Try again."));
   }
@@ -332,5 +388,8 @@ function mediaLeave(entry) {
 }
 
 // Declared to the server (sdui/backend.js capabilities() reads these lists when it asks).
-COMPONENTS.push("FileUpload", "AudioPlay");
+// TextSelect: a chat's words are drawn selectable. PasteFiles: a box takes a pasted picture or file (mediaPasted), and
+// uploadFile knows pick "clipboard". Not CopyImage: a picture is copied with the window's own right-click Copy Image
+// (main.js), and the window has no long press for the server's copyImage to hang on.
+COMPONENTS.push("FileUpload", "AudioPlay", "TextSelect", "PasteFiles");
 ACTIONS.push("uploadFile", "playAudio", "stopAudio");
