@@ -103,7 +103,8 @@ function vanishNode(p, kids) {
   const gone = !!p.goneWhen && visible(p.goneWhen);
   const was = VN_GONE.has(key) ? VN_GONE.get(key) : null;
   VN_GONE.set(key, gone);
-  const id = BT_PENDING.push({ kind: "vanish", key, gone, was }) - 1;
+  const specks = Number.isFinite(Number(p.specks)) ? Math.max(0, Math.round(Number(p.specks))) : null;
+  const id = BT_PENDING.push({ kind: "vanish", key, gone, was, specks }) - 1;
   // As it was last drawn (gone at once when it is gone at the first draw); the mount plays a change.
   const drawnGone = was === null ? gone : was;
   return '<div class="tz-vn' + (drawnGone ? " gone" : "") + '" data-vn="' + id + '"' + (gone ? ' aria-hidden="true"' : "") + '><div class="tz-vn-in">' + kids + "</div></div>";
@@ -265,6 +266,24 @@ function mountStage(host, cfg, reduced) {
   const cheer = !!p.cheerWhen && visible(p.cheerWhen);
   if (cheer && !L.cheer && !reduced && !out) { if (bot.mo) bot.stopMoment(); bot.cheer(); }
   L.cheer = cheer;
+  // On cue (playWhen, BotStagePlay): each time one turns true he plays its moment once where he stands (news on the first draw counts).
+  const cues = Array.isArray(p.playWhen) ? p.playWhen : [];
+  const wasCues = L.cues || {};
+  const nowCues = {};
+  let cue = "";
+  cues.forEach((c, i) => {
+    if (!c || typeof c.moment !== "string" || !c.moment) return;
+    const key = i + "|" + c.moment;
+    const on = !!c.when && visible(c.when);
+    nowCues[key] = on;
+    if (on && wasCues[key] !== true) cue = c.moment;
+  });
+  L.cues = nowCues;
+  if (cue && !reduced && !out && bot.placed) {
+    const recipe = btLooks() && btLooks().moment(cue);
+    if (bot.mo) bot.stopMoment();
+    if (recipe) bot.playMoment(recipe, "once"); else bot.cheer();
+  }
   // Low: while his thought is open he walks to the middle as his stage goes down to the window's foot. Not while outWhen holds him
   // off the stage: the walk would bring him back in, and he would stay.
   const low = !!th && th.place === "low" && opened;
@@ -644,7 +663,7 @@ function mountVanish(host, cfg, reduced) {
     host.classList.remove("gone");
     host.style.height = h + "px";
     inner.style.transition = "filter " + fadeMs + "ms ease-out, transform " + fadeMs + "ms ease-out, opacity " + fadeMs + "ms ease-out";
-    vnSpecks(host, inner, fadeMs);
+    vnSpecks(host, inner, fadeMs, cfg.specks);
     requestAnimationFrame(() => {
       inner.style.filter = "blur(6px)"; inner.style.transform = "translateY(-8px)"; inner.style.opacity = "0";
       setTimeout(() => {
@@ -674,11 +693,12 @@ function mountVanish(host, cfg, reduced) {
 }
 
 /** Twelve ink specks (2-3 px) from where the words were, drifting up and fading. */
-function vnSpecks(host, inner, ms) {
+function vnSpecks(host, inner, ms, count) {
   const w = inner.offsetWidth || 200, h = inner.offsetHeight || 40;
   let seed = 7;
   const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  for (let i = 0; i < K.num("desktop.stage.vanishSpecks", 12); i++) {
+  const n = typeof count === "number" ? count : K.num("desktop.stage.vanishSpecks", 12);
+  for (let i = 0; i < n; i++) {
     const d = document.createElement("i");
     d.className = "tz-vn-speck";
     const size = 2 + rand();
