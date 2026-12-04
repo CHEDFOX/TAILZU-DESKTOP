@@ -68,6 +68,7 @@ src/
     main.js             entry: lifecycle, config, session, bootstrap, windows, tray, keys, paste, IPC
     preload.js          the bridges every window of ours gets (window.tailzu, tailzuApp, ...)
     windows.js          web preferences, hardening, and the floating windows' bounds
+    contextMenu.js      the app window's right-click menu: Copy, Copy Image, Copy Link, and editing a box
     shell.js            the tray's and notifications' built-in words, and their merge with the server's
     oauth.js            Apple/Google sign-in without a window: authorize URL, loopback page, code exchange
     links.js            which screen a tulmi:// link may open
@@ -174,7 +175,8 @@ src/
       personBot.js      PersonBot: a person as their own tiny bot (never initials), one loop for all of them
       mention.js        MentionField: "@" for a person, "/" for a bot — then that bot's THING to share, or (pick "bot",
                         capability MentionCommands) the bot itself, which is how Talk names where a message goes
-                        (TAILZU-BACKEND/docs/talk-door.md); its own DOM, kept across paints
+                        (TAILZU-BACKEND/docs/talk-door.md); its own DOM, kept across paints. Each bot in "/" is its
+                        own tiny bot (personBot.js, its kind); "@" with nobody: the screen's + "add people" (MentionAdd)
       listen.js         voiceLive / voiceStop and LiveWords (the window's half of windowVoice.js); talkTo; Escape
       chat.js           ChatThread       voice.js     the in-page mic and the spoken session
       charts.js         word meter, pie, bars
@@ -187,7 +189,7 @@ src/
       field.js          the neural field (neuralField.html in a frame)
       chrome.js         flip lines, tabs, masthead, the look, the first frame
       gate.js           the sign-in gate      boot.js   where the window lands; the start
-    media.js            send a file, play a sound
+    media.js            send a file (picked, or pasted into a box: mediaPasted), play a sound
     linkSignIn.js       sign in with the phone (QR)
     shareIn.js          files, links or text dropped on the window (on the Plan page: from=plan, the capture card with no bot picker)
     live.js             live updates over /v1/live

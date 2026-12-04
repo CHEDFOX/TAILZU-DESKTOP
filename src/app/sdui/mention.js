@@ -119,6 +119,8 @@ function mfLife(life) {
   MF_LIVES.set(life, L);
   input.addEventListener("input", () => mfTyped(L));
   input.addEventListener("keydown", (e) => mfKey(L, e));
+  // A picture or a file pasted goes on the message, where the box takes one (on.onPasteFiles; media.js mediaPasted).
+  input.addEventListener("paste", (e) => { if (L.on && L.on.onPasteFiles && typeof mediaPasted === "function") void mediaPasted(e, L.on.onPasteFiles); });
   input.addEventListener("click", () => mfTyped(L));
   input.addEventListener("blur", () => { setTimeout(() => { if (document.activeElement !== L.input && !L.list.contains(document.activeElement)) mfCloseSoon(L); }, 0); });
   send.addEventListener("click", () => { void mfSubmit(L); });
@@ -328,6 +330,26 @@ function mfFace(person, size, salts) {
   return dot;
 }
 
+/** A bot in the "/" list: his own tiny bot (his kind, his colour); a plain dot in his colour where the engine is not there. */
+function mfBotFace(b, size, salts) {
+  const color = String(b.color || "#0a0a0a");
+  if (typeof personBotEl === "function" && window.TailzuBotTiles) {
+    const seed = "bot:" + String(b.slug || b.name || "");
+    const salt = salts.get(seed) || 0;
+    salts.set(seed, salt + 1);
+    return personBotEl({ seed, avatar: "", color, kind: b.kind }, size, "mention", salt);
+  }
+  const dot = document.createElement("span");
+  dot.className = "tz-mf-dot";
+  dot.style.background = color;
+  return dot;
+}
+
+/** The screen's "add people" (MentionFieldProps.addPeople), when it is one: { label, action }; else null. */
+function mentionAdd(a) {
+  return a && typeof a === "object" && typeof a.label === "string" && a.label && a.action ? { label: a.label, action: a.action } : null;
+}
+
 /** The rows of the list now: people, bots and tools, or one bot's things. */
 function mfDrawList(L) {
   const p = L.cfg || {}, words = p.words || {};
@@ -347,7 +369,17 @@ function mfDrawList(L) {
   if (m.kind === "people") {
     head(label(words.people || ""));
     const people = mentionPeople(p.people, m.query);
-    if (!people.length) list.appendChild(mk("div", "tz-mf-empty", label(words.empty || "")));
+    // Nobody to pick (none yet, or none by that name): where the screen offers it, a + and "add people" (Xobe's card), else the words.
+    const add = mentionAdd(p.addPeople);
+    if (!people.length && add) {
+      const r = row("tz-mf-add", () => mfPickTool(L, add));
+      const plus = mk("span", "tz-mf-plus");
+      plus.setAttribute("aria-hidden", "true");
+      plus.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12"><path d="M12 5v14M5 12h14" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg>';
+      r.appendChild(plus);
+      r.appendChild(mk("span", "tz-mf-addw", label(add.label)));
+      list.appendChild(r);
+    } else if (!people.length) list.appendChild(mk("div", "tz-mf-empty", label(words.empty || "")));
     const size = K.num("desktop.mention.botSize", 28);
     const salts = new Map();
     people.forEach((person) => {
@@ -359,11 +391,12 @@ function mfDrawList(L) {
   } else if (m.kind === "bots") {
     head(label(words.bots || ""));
     // Filtered by what follows the "/", as the people are by what follows the "@".
+    // Each bot as his own tiny self (personBot.js, in the look his kind wears), as each person is in "@": never a dot.
+    const botSize = K.num("desktop.mention.botSize", 28);
+    const botSalts = new Map();
     mentionBots(p.bots, m.query).forEach((b) => {
       const r = row("tz-mf-bot", () => void mfPickBot(L, b));
-      const dot = mk("span", "tz-mf-dot");
-      dot.style.background = String(b.color || "#0a0a0a");
-      r.appendChild(dot);
+      r.appendChild(mfBotFace(b, botSize, botSalts));
       r.appendChild(mk("span", "tz-mf-name", b.name));
       list.appendChild(r);
     });

@@ -29,7 +29,7 @@ function page(o = {}) {
   });
   p.run("ENV = { baseUrl: 'https://api.test' }; SESSION = null");
   p.view.rect = { left: 0, top: 0, width: 720, height: 800 };
-  p.ctx.__sc = { screenId: "bots.spaces", look: "bots", root: { type: "Stack", children: [field(o.props)] }, state: { draft: { text: "", toId: "", toName: "", bot: "", botName: "", thingId: "", thingTitle: "" } } };
+  p.ctx.__sc = { screenId: "bots.spaces", look: "bots", root: { type: "Stack", children: [Object.assign(field(o.props), o.on ? { on: o.on } : {}), ...(o.more || [])] }, state: { draft: { text: "", toId: "", toName: "", bot: "", botName: "", thingId: "", thingTitle: "" } } };
   p.run("STACK = [{ screenId: 'bots.spaces', params: { id: 's1' } }]; STATE = Object.assign({}, __sc.state); repaint(__sc)");
   // Count the repaints from here.
   p.run("var __paints = 0; var __repaint = repaint; repaint = function (s) { __paints++; return __repaint(s); }");
@@ -247,4 +247,65 @@ test("the draft written from OUTSIDE the field shows up in it (the insert card's
   // And the field's OWN words are still its own: typing after it is not adopted back over.
   input().type(" and more");
   assert.strictEqual(draft().text, "pasted from the clipboard and more");
+});
+
+test("\"@\" with nobody to show: the screen's + and \"add people\" in place of the words; a pick takes the \"@wo\" out and runs it", () => {
+  const add = { label: "add people", action: { kind: "setState", path: "addingPerson", value: true } };
+  const { p, input, list } = page({ props: { people: [], addPeople: add } });
+  input().type("hi @");
+  assert.strictEqual(list().querySelectorAll(".tz-mf-empty").length, 0, "not the words");
+  const row = list().querySelector(".tz-mf-add");
+  assert.ok(row && row.querySelector(".tz-mf-plus"), "a small +");
+  assert.strictEqual(row.textContent, "add people", "and the tiny words");
+  input().type("zo");
+  row.click();
+  assert.strictEqual(list(), null, "closed");
+  assert.strictEqual(input().value, "hi ", "\"@zo\" taken out, the words before it kept");
+  assert.strictEqual(p.run("STATE.addingPerson"), true, "the screen's action ran (Xobe's card)");
+  // Somebody there who is not by that name: the + too. People to show: their rows, and no +.
+  const two = page({ props: { addPeople: add } });
+  two.input().type("@zz");
+  assert.ok(two.list().querySelector(".tz-mf-add"), "nobody by that name: the +");
+  two.input().setSelectionRange(1, 3);
+  two.input().type("");
+  assert.strictEqual(two.list().querySelector(".tz-mf-add"), null, "people to pick: no +");
+  // A screen that sends none: the words, as always.
+  const old = page({ props: { people: [] } });
+  old.input().type("@");
+  assert.strictEqual(old.list().querySelector(".tz-mf-empty").textContent, "Nothing here yet");
+});
+
+test("the window says it draws Xobe's bar: MentionCommands and MentionAdd", () => {
+  const { p } = page();
+  const caps = p.run("capabilities().components");
+  assert.ok(caps.includes("MentionCommands") && caps.includes("MentionAdd"));
+});
+
+test("a picture pasted into the box goes to its on.onPasteFiles (media.js mediaPasted); a plain field's too, after every paint", () => {
+  const add = { kind: "uploadFile", pick: "clipboard", path: "/v1/files" };
+  const { p, input } = page({
+    on: { onSubmit: { kind: "setState", path: "submitted", value: "$state.draft" }, onPasteFiles: add },
+    more: [{ type: "TextField", bind: { value: "note" }, props: { placeholder: "Note" }, on: { onPasteFiles: { kind: "uploadFile", pick: "clipboard", path: "/v1/other" } } }],
+  });
+  p.run("globalThis.__pasted = []; globalThis.mediaPasted = function (e, a) { __pasted.push(a.path); e.preventDefault(); return Promise.resolve(true); }");
+  const ev = (t) => ({ type: t, bubbles: true, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });
+  const e1 = ev("paste");
+  input().dispatchEvent(e1);
+  assert.ok(e1.defaultPrevented);
+  // A repaint keeps the @ field (it is moved, not rebuilt): its paste is not wired twice.
+  p.run("repaint(__sc)");
+  input().dispatchEvent(ev("paste"));
+  const plain = p.view.querySelectorAll("input").find((el) => el.getAttribute("data-pf"));
+  assert.ok(plain, "the plain field says it takes one");
+  plain.dispatchEvent(ev("paste"));
+  assert.deepStrictEqual(JSON.parse(p.run("JSON.stringify(__pasted)")), ["/v1/files", "/v1/files", "/v1/other"]);
+});
+
+test("a box with no on.onPasteFiles leaves a paste to itself", () => {
+  const { p, input } = page();
+  p.run("globalThis.__pasted = []; globalThis.mediaPasted = function (e, a) { __pasted.push(a); return Promise.resolve(true); }");
+  const e = { type: "paste", bubbles: true, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  input().dispatchEvent(e);
+  assert.strictEqual(e.defaultPrevented, false);
+  assert.strictEqual(p.run("__pasted.length"), 0);
 });

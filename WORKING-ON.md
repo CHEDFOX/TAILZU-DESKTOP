@@ -1,5 +1,23 @@
 # Being built right now (read before you start)
 
+## 3 Dec: COPY AND PASTE IN EVERY CHAT
+
+A right-click now copies what is under it (src/main/contextMenu.js, wired on the app window in main.js): Copy for selected
+words, Copy Image for a picture (`webContents.copyImageAt`), Copy Link for a link, and Cut / Copy / Paste / Select All with the
+spelling's suggestions in a box. A picture or files pasted into a chat's box go on the message (media.js mediaPasted: a field
+with `on.onPasteFiles` carries `data-pf`, sdui/nodes.js, wired in navigation.js; mention.js wires its kept input); a paste with
+words of its own stays words. uploadFile knows pick "clipboard" (the pasted file, else the clipboard's picture from main,
+`app:readClipboardImage`). Declares `TextSelect` and `PasteFiles` (not CopyImage: no long press here). Needs a new installer;
+Copy under answers works on today's build. TAILZU-BACKEND/docs/copy-paste.md.
+
+## 3 Dec: XOBE'S BAR IN THE WINDOW: "/" DRAWS EACH BOT, "@" WITH NOBODY ADDS SOMEBODY
+
+Talk is called Xobe now (the server's words). The window says `MentionCommands` at last (sdui/core.js): mention.js has drawn
+Xobe's field since 20 Nov but the capability was never declared, so the server sent the plain box. In "/" each bot is its own
+tiny bot of its kind (personBot.js reads `kind`; mention.js mfBotFace), never a dot. "@" with nobody to show draws the screen's
+`addPeople`, a small + and "add people" (capability `MentionAdd`, app.html .tz-mf-add), which opens Xobe's add-a-person card.
+Needs a new installer. TAILZU-BACKEND/docs/talk-door.md section 2.
+
 ## 2 Dec: AN UPDATE NO LONGER SIGNS ANYONE OUT
 
 An update could leave the app signed out. The installer closes the app by force, and after a quiet spell (when updates go in) the

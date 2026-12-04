@@ -62,11 +62,14 @@ test("the node: a size x size box with an empty canvas, a label for a screen rea
   assert.strictEqual(a.textContent, "", "never a letter");
   assert.ok(a.querySelector(".tz-pb-c"), "his canvas");
   const read = (v) => JSON.parse(JSON.stringify(p.run("pbRead(" + JSON.stringify(v) + ")")));
-  assert.deepStrictEqual(read({ seed: "u1", avatar: "dot", color: "#6B8E4E" }), { seed: "u1", avatar: "dot", color: "#6B8E4E", size: 32, live: true, gestures: [], label: "" });
+  assert.deepStrictEqual(read({ seed: "u1", avatar: "dot", color: "#6B8E4E" }), { seed: "u1", avatar: "dot", color: "#6B8E4E", kind: "custom", size: 32, live: true, gestures: [], label: "" });
+  // A bot's own kind (the "/" list's rows); anything that is not one is a person's "custom".
+  assert.strictEqual(read({ seed: "b", kind: "plan" }).kind, "plan");
+  assert.strictEqual(read({ seed: "b", kind: "robot" }).kind, "custom");
   // A Wall bot: a look of its own, and its own gestures.
   const own = { extends: "blip", eyes: { style: "two" } };
-  assert.deepStrictEqual(read({ seed: "w", avatar: own, color: "#6B8E4E", gestures: ["dance", 7, ""] }), { seed: "w", avatar: own, color: "#6B8E4E", size: 32, live: true, gestures: ["dance"], label: "" });
-  assert.deepStrictEqual(read({ seed: 7, color: "red", size: 900, live: false }), { seed: "7", avatar: "", color: "#0a0a0a", size: 128, live: false, gestures: [], label: "" }, "a colour that is not one: ink; the size in range");
+  assert.deepStrictEqual(read({ seed: "w", avatar: own, color: "#6B8E4E", gestures: ["dance", 7, ""] }), { seed: "w", avatar: own, color: "#6B8E4E", kind: "custom", size: 32, live: true, gestures: ["dance"], label: "" });
+  assert.deepStrictEqual(read({ seed: 7, color: "red", size: 900, live: false }), { seed: "7", avatar: "", color: "#0a0a0a", kind: "custom", size: 128, live: false, gestures: [], label: "" }, "a colour that is not one: ink; the size in range");
   assert.strictEqual(read({ size: 2 }).size, 12);
   assert.strictEqual(read(null).size, 32);
 });
@@ -240,4 +243,29 @@ test("the \"@\" list: each person their own tiny bot from the row's `bot`, a pla
   input.key("Escape");
   p.tick(100);
   assert.strictEqual(p.run("PB_LOOP.members.size"), 0, "the list gone, so is he from the loop");
+});
+
+test("the \"/\" list: each bot his own tiny bot, of his kind and in his colour; never a dot", () => {
+  const p = fakePage();
+  p.run("ENV = { baseUrl: 'https://api.test' }; SESSION = null");
+  p.view.rect = { left: 0, top: 0, width: 720, height: 800 };
+  const bots = [{ slug: "plan", name: "Nudj", color: "#8F6A1F", kind: "plan" }, { slug: "notes", name: "Notes", color: "#5B6B3A", kind: "notes" }];
+  p.ctx.__sc = {
+    screenId: "bots.talk", look: "bots", state: { draft: {} },
+    root: { type: "Stack", children: [{ type: "MentionField", props: { life: "talk.compose", placeholder: "Say it", draftPath: "draft", people: [], bots, thingsPath: "", pick: "bot", words: { people: "People", bots: "Ask a bot", empty: "Nobody" } } }] },
+  };
+  p.run("STACK = [{ screenId: 'bots.talk', params: {} }]; STATE = { draft: {} }; repaint(__sc)");
+  const input = p.view.querySelector(".tz-mf-in");
+  input.focus();
+  input.type("/");
+  const rows = p.document.body.querySelector(".tz-mf-pop").querySelectorAll(".tz-mf-bot");
+  assert.deepStrictEqual(rows.map((r) => r.textContent), ["Nudj", "Notes"]);
+  assert.strictEqual(p.document.body.querySelectorAll(".tz-mf-dot").length, 0, "no dots");
+  const bot = rows[0].querySelector(".tz-pb");
+  assert.ok(bot && bot.querySelector(".tz-pb-c"), "Nudj's own tiny bot");
+  assert.deepStrictEqual([bot.style.width, bot.style.height], ["28px", "28px"]);
+  const nudj = p.run("PB_LIVES.get('mention|bot:plan|0')");
+  assert.ok(nudj, "a life of the list's own, by the bot's slug");
+  assert.deepStrictEqual([nudj.kind, nudj.bot.kind, nudj.color], ["plan", "plan", "#8F6A1F"], "his kind's look, his colour");
+  assert.strictEqual(p.run("PB_LIVES.get('mention|bot:notes|0').bot.kind"), "notes");
 });

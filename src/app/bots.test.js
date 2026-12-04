@@ -86,6 +86,22 @@ test("Enter in a plain field runs its on.onSubmit", () => {
   assert.doesNotMatch(p.draw({ type: "TextField", bind: { value: "x" }, props: {} }), /data-s=/);
 });
 
+test("a field that takes a pasted picture says so (on.onPasteFiles), for navigation.js to wire; one that does not, does not", () => {
+  const p = page();
+  const add = { kind: "uploadFile", pick: "clipboard", path: "/v1/files" };
+  const html = p.draw({ type: "TextField", bind: { value: "ask" }, props: { placeholder: "Ask any bot…" }, on: { onSubmit: { kind: "refresh" }, onPasteFiles: add } });
+  assert.match(html, /^<input value="" data-s="1" data-pf="1" data-bind="ask"/);
+  assert.strictEqual(JSON.stringify(p.run("PASTES[0]")), JSON.stringify(add));
+  assert.doesNotMatch(p.draw({ type: "TextField", bind: { value: "x" }, props: {}, on: { onSubmit: { kind: "refresh" } } }), /data-pf=/);
+  assert.match(p.draw({ type: "TextField", bind: { value: "x" }, props: { multiline: true }, on: { onPasteFiles: add } }), /^<textarea rows="4" data-pf="2"/);
+});
+
+test("a chat's words drawn selectable are, whatever their parent says", () => {
+  const p = page();
+  assert.match(p.draw({ type: "Text", props: { content: "Goa in March", selectable: true } }), /user-select:text;-webkit-user-select:text;cursor:text;/);
+  assert.doesNotMatch(p.draw({ type: "Text", props: { content: "A label" } }), /user-select/);
+});
+
 test("navigate fills its params from state", async () => {
   const p = page();
   p.run("STATE = { ask: 'How does sign-in work?', asked: { id: 'd1' } }; __went = null; go = (id, params) => { __went = [id, params]; }");

@@ -221,3 +221,82 @@ test("an upload from a screen that went is dropped", async () => {
   assert.ok(p.xhrs[0].aborted);
   assert.equal(p.ran.length, 0);
 });
+
+// ---------------------------------------------------------------------------
+// A picture pasted into a box (PasteFiles; backend docs/copy-paste.md)
+// ---------------------------------------------------------------------------
+
+/** A page whose run() sends an uploadFile for real, as sdui/actions.js hands it to mediaRun. */
+function pastePage(o) {
+  const p = page(o);
+  p.ctx.run = async function (ref, ev) {
+    if (!ref) return undefined;
+    p.ran.push(arguments.length > 1 ? [ref, ev] : [ref]);
+    return ref.kind === "uploadFile" ? p.m.mediaRun(ref) : undefined;
+  };
+  p.pasted = vm.runInContext("mediaPasted", p.ctx);
+  return p;
+}
+/** A paste event carrying these files and words. */
+function pasteOf(files, words = "") {
+  const e = { stopped: false, preventDefault() { e.stopped = true; }, clipboardData: { files, items: [], getData: (t) => (t === "text/plain" ? words : "") } };
+  return e;
+}
+const PASTE_ADD = { kind: "uploadFile", pick: "clipboard", path: "/v1/files", assignTo: "sent", progressTo: "up", onSuccess: { kind: "toast", message: "added" }, onCancel: { kind: "toast", message: "nothing" } };
+
+test("it says its boxes take a pasted picture and its words are selectable, and not that it copies a picture by a long press", () => {
+  const p = page();
+  assert.ok(p.ctx.COMPONENTS.includes("PasteFiles"));
+  assert.ok(p.ctx.COMPONENTS.includes("TextSelect"));
+  assert.ok(!p.ctx.COMPONENTS.includes("CopyImage"), "the right-click menu copies a picture; the window has no long press");
+});
+
+test("a picture pasted into a box goes up as the box's upload, and the box's own paste is stopped", async () => {
+  const p = pastePage();
+  const shot = { name: "image.png", size: 4096, type: "image/png" };
+  const e = pasteOf([shot]);
+  assert.equal(await p.pasted(e, PASTE_ADD), true);
+  assert.ok(e.stopped);
+  assert.equal(p.xhrs.length, 1);
+  assert.equal(p.xhrs[0].form.parts[0][1], shot, "the pasted file itself, not a chooser's");
+  assert.equal(p.xhrs[0].form.parts[0][2], "image.png");
+  assert.deepEqual(p.ran.map((r) => r[0].message || r[0].kind), ["uploadFile", "added"]);
+  // Taken once: a later Paste key with nothing handed over does not send it again.
+  p.ctx.window.tailzuApp = { readClipboardImage: async () => null };
+  await p.m.mediaRun(PASTE_ADD);
+  assert.equal(p.xhrs.length, 1);
+  assert.equal(p.ran[p.ran.length - 1][0].message, "nothing");
+});
+
+test("words stay words: a sheet's cell comes with a picture of itself, and pastes as its words", async () => {
+  const p = pastePage();
+  const e = pasteOf([{ name: "image.png", size: 900, type: "image/png" }], "Revenue\t42,000");
+  assert.equal(await p.pasted(e, PASTE_ADD), false);
+  assert.equal(e.stopped, false);
+  assert.equal(p.xhrs.length, 0);
+  const plain = pasteOf([], "just words");
+  assert.equal(await p.pasted(plain, PASTE_ADD), false);
+  assert.equal(plain.stopped, false);
+});
+
+test("files copied in Finder (their names as the words) go up one by one, in order", async () => {
+  const p = pastePage();
+  const a = { name: "Brief.pdf", size: 2048 }, b = { name: "Logo.png", size: 2048 };
+  const e = pasteOf([a, b], "Brief.pdf\rLogo.png");
+  assert.equal(await p.pasted(e, PASTE_ADD), true);
+  assert.ok(e.stopped);
+  assert.deepEqual(p.xhrs.map((x) => x.form.parts[0][2]), ["Brief.pdf", "Logo.png"]);
+  assert.equal(p.ran.filter((r) => r[0].message === "added").length, 2);
+});
+
+test("the insert card's Paste with no paste in hand reads the picture on the clipboard through the main process", async () => {
+  const p = pastePage({ bridge: { readClipboardImage: async () => ({ bytes: new Uint8Array([137, 80, 78, 71]), name: "Pasted picture.png" }) } });
+  await p.m.mediaRun(PASTE_ADD);
+  assert.equal(p.xhrs.length, 1);
+  assert.equal(p.xhrs[0].form.parts[0][2], "Pasted picture.png");
+  assert.equal(p.xhrs[0].form.parts[0][1].type, "image/png");
+  const none = pastePage({ bridge: {} });
+  await none.m.mediaRun(PASTE_ADD);
+  assert.equal(none.xhrs.length, 0);
+  assert.deepEqual(none.ran.map((r) => r[0].message), ["nothing"], "nothing there: onCancel (the words instead)");
+});
