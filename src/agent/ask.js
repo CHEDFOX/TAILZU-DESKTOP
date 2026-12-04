@@ -77,6 +77,13 @@ function createAsk(ctx) {
   let bounds = null;       // where it is, in screen DIP
   let ready = false;
   const queue = [];        // what to send once it has loaded
+  // THE CARD'S OWN WINDOW (desktop.guide.companion, on): Blip over the pill, his antenna and the card hanging from it, in a
+  // small window that takes its own clicks, while the window over the screen (`win`) only draws the rings and the marks
+  // and never takes one. Decided when the overlay is made; both follow it until they go.
+  let split = false;
+  let cwin = null;         // the card's own window
+  let cready = false;
+  const cqueue = [];
   let session = 0;         // the recorder session that is a question, while one records
   let listening = false;
   let listenTimer = null;
@@ -217,6 +224,7 @@ function createAsk(ctx) {
     ready = false;
     queue.length = 0;
     marksHere = 0;
+    if (!cwin || cwin.isDestroyed()) split = bool("desktop.guide.companion", true) && typeof ctx.loadPage === "function";
     // THE PILL'S RECIPE: never focused (the app you asked about keeps the
     // keyboard, and a paste still lands in it), click-through except over the
     // card, over full-screen apps and every Space. A Mac's frameless panel is
@@ -260,15 +268,168 @@ function createAsk(ctx) {
     // replaced must not forget the new one.
     w.on("closed", () => { if (win === w) { win = null; ready = false; bounds = null; pageInside = false; boxInside = false; box = null; try { if (typeof ctx.cardTakesClicks === "function") ctx.cardTakesClicks(false); } catch { /* none */ } } });
     // The server's UI bundle when main hands a loader in (uiBundle.js), the built-in page otherwise.
-    if (typeof ctx.loadPage === "function") ctx.loadPage(w, "guide"); else w.loadFile("src/agent/guide/guide.html");
+    if (typeof ctx.loadPage === "function") {
+      if (split) ctx.loadPage(w, "guide", { query: { layer: "marks" }, needs: "tailzuGuide.companionShape" }); else ctx.loadPage(w, "guide");
+    } else w.loadFile("src/agent/guide/guide.html");
     send({ type: "area", inset: insetOf(display, bounds) });
     dock();
     return true;
   }
-  function send(m) {
-    if (!win || win.isDestroyed()) return;
-    if (ready) win.webContents.send("guide", m); else queue.push(m);
+  /** Which window a message is for, split in two: the overlay draws what is on the screen (rings, marks, the peek), the
+   *  card's own window everything of the card and Blip; both hear when a question shows and goes. */
+  const OVERLAY_ONLY = new Set(["clear", "area", "point", "unpoint", "peek", "peekLevel", "unpeek", "dock", "cursor"]);
+  function routeOf(m) {
+    if (!split) return "overlay";
+    const t = m && m.type;
+    if (t === "show" || t === "hide") return "both";
+    return OVERLAY_ONLY.has(t) || MARKS.has(t) ? "overlay" : "card";
   }
+  function send(m) {
+    const to = routeOf(m);
+    if (to !== "card" && win && !win.isDestroyed()) { if (ready) win.webContents.send("guide", m); else queue.push(m); }
+    if (to !== "overlay" && cwin && !cwin.isDestroyed()) { if (cready) cwin.webContents.send("guide", m); else cqueue.push(m); }
+  }
+  /**
+   * THE CARD'S OWN WINDOW, made or moved: as wide as the card, as tall as it may grow, standing on the pill (or, with no
+   * pill to stand on, low and centred on the display). Blip is at its foot, over the pill; the card hangs above him.
+   * It is never click-through: what is drawn in it is its shape (guide:shape), so the system itself gives it every click
+   * on Blip or the card and the app below every other one. Where shapes are not offered (a Mac) it lets clicks through
+   * except where its page says the pointer is on one of them (guide:mouse).
+   */
+  /**
+   * WHERE BLIP AND THE CARD STAND: the spot on the display that covers least of what is on it. Each candidate is where his
+   * feet are (the column's bottom middle): the bottom corners and middle, and the sides a little above the middle. What
+   * they would cover is weighed: the answer's rings and marks most (that is what the answer is about), then what has the
+   * cursor and the pointer, then the window's text and controls. The card is counted at the size it was last, open or
+   * not, so opening it never has to move them. They move only for a spot clearly better than where they are.
+   */
+  let busyRects = [];          // what is on the screen, screen DIP: { x, y, w, h, wt }
+  let markRects = [];          // the answer's rings and marks, screen DIP
+  let spotAt = null;           // where they stand now: { cx, bottom, display id }
+  let cardH = 200;             // the card's height when it was last drawn
+  const colW = () => Math.round(Math.max(200, num("desktop.guide.width", 348) + 32));
+  function candidates(area) {
+    const m = num("desktop.guide.companionMargin", 12), w = colW();
+    const left = area.x + w / 2 + m, right = area.x + area.width - w / 2 - m, mid = area.x + area.width / 2;
+    const low = area.y + area.height - m, high = area.y + area.height * .6;
+    return [{ cx: right, bottom: low }, { cx: left, bottom: low }, { cx: mid, bottom: low }, { cx: right, bottom: high }, { cx: left, bottom: high }];
+  }
+  /** What a spot would cover: Blip's box, the antenna's reach and the card above it. */
+  function footprint(c) {
+    const bh = num("desktop.guide.blipHeight", 84), w = num("desktop.guide.width", 348);
+    const blipBox = { x: c.cx - bh * .8, y: c.bottom - bh * 1.25, w: bh * 1.6, h: bh * 1.25 };
+    const top = blipBox.y - num("desktop.guide.antennaReach", 46) - cardH;
+    return [blipBox, { x: c.cx - w / 2, y: top, w, h: cardH }];
+  }
+  const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  function costOf(c) {
+    const parts = footprint(c);
+    let cost = 0;
+    const p = screen.getCursorScreenPoint();
+    const pointer = { x: p.x - 40, y: p.y - 40, w: 80, h: 80, wt: num("desktop.guide.spotPointer", 6) };
+    for (const r of [...busyRects, ...markRects, pointer]) for (const f of parts) cost += overlap(f, r) * r.wt;
+    return cost;
+  }
+  function safestSpot(display) {
+    const area = display.workArea || display.bounds;
+    const all = candidates(area).map((c) => ({ c, cost: costOf(c) }));
+    let best = all[0];
+    for (const o of all) if (o.cost < best.cost) best = o;
+    // Where they are, kept unless another spot is clearly better: no hopping about for a few pixels.
+    if (spotAt && spotAt.display === display.id) {
+      const here = all.find((o) => Math.abs(o.c.cx - spotAt.cx) < 2 && Math.abs(o.c.bottom - spotAt.bottom) < 2);
+      if (here && best.cost > here.cost * num("desktop.guide.spotKeep", .7) - 400) best = here;
+    }
+    return best.c;
+  }
+  function companionBounds(display, spot) {
+    const area = display.workArea || display.bounds;
+    const w = colW();
+    const tall = Math.max(240, Math.min(area.height - 16, num("desktop.guide.companionMaxH", 760)));
+    const x = Math.round(Math.max(area.x, Math.min(area.x + area.width - w, spot.cx - w / 2)));
+    const y = Math.round(Math.max(area.y, spot.bottom - tall));
+    return { x, y, width: w, height: Math.round(spot.bottom - y) };
+  }
+  /** Over to the safest spot, if it is somewhere else: a short glide, not a jump. */
+  let glideTimer = null;
+  function placeCompanion(display) {
+    if (!split || !cwin || cwin.isDestroyed()) return;
+    const cb = cwin.getBounds();
+    const d = display || displayFor({ x: cb.x + cb.width / 2, y: cb.y + cb.height / 2 });
+    const spot = safestSpot(d);
+    const to = companionBounds(d, spot);
+    spotAt = { cx: spot.cx, bottom: spot.bottom, display: d.id };
+    const from = cwin.getBounds();
+    if (sameRect(from, to)) return;
+    clearInterval(glideTimer);
+    if (!cwin.isVisible() || reducedMotion()) { ctx.setBoundsExactly(cwin, to); return; }
+    let i = 0;
+    const steps = 8;
+    glideTimer = setInterval(() => {
+      if (!cwin || cwin.isDestroyed()) { clearInterval(glideTimer); return; }
+      i++;
+      const k = 1 - Math.pow(1 - i / steps, 3);
+      const lerp = (a, b) => Math.round(a + (b - a) * k);
+      try { cwin.setBounds({ x: lerp(from.x, to.x), y: lerp(from.y, to.y), width: to.width, height: to.height }); } catch { /* gone */ }
+      if (i >= steps) { clearInterval(glideTimer); ctx.setBoundsExactly(cwin, to); }
+    }, 20);
+  }
+  const reducedMotion = () => bool("desktop.guide.reducedMotion", false);
+  const shapes = () => platform !== "darwin" && bool("desktop.guide.companionShape", true);
+  function ensureCompanion(display) {
+    if (!split) return;
+    if (cwin && !cwin.isDestroyed()) { placeCompanion(display); return; }
+    const spot = safestSpot(display);
+    spotAt = { cx: spot.cx, bottom: spot.bottom, display: display.id };
+    const b = companionBounds(display, spot);
+    cready = false;
+    cqueue.length = 0;
+    const w = cwin = new BrowserWindow(Object.assign({}, b, {
+      frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true,
+      focusable: false, resizable: false, movable: false, hasShadow: false, show: false,
+      acceptFirstMouse: true,
+      ...(platform === "darwin" ? { type: "panel", enableLargerThanScreen: true } : {}),
+      webPreferences: ctx.webPrefs({ backgroundThrottling: false }),
+    }));
+    try { w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); } catch { /* one space */ }
+    // Nothing drawn yet: nothing of it takes a click (one pixel, since an empty shape is the whole window again).
+    if (shapes() && typeof w.setShape === "function") { try { w.setShape([{ x: 0, y: 0, width: 1, height: 1 }]); } catch { /* no shapes here */ } }
+    else w.setIgnoreMouseEvents(true, { forward: true });
+    if (bool("desktop.guide.contentProtection", false)) { try { w.setContentProtection(true); } catch { /* unsupported */ } }
+    ctx.hardenWindow(w);
+    w.webContents.once("did-finish-load", () => { if (cwin !== w) return; cready = true; for (const m of cqueue.splice(0)) w.webContents.send("guide", m); });
+    w.webContents.on("render-process-gone", () => {
+      if (cwin !== w) return;
+      console.warn("[ask] the card's page went away; a new one is made for the next question");
+      cwin = null; cready = false; cqueue.length = 0;
+      try { w.destroy(); } catch { /* already gone */ }
+      cancel("guide gone");
+    });
+    w.on("closed", () => { if (cwin === w) { cwin = null; cready = false; } });
+    ctx.loadPage(w, "guide", { query: { layer: "card" }, needs: "tailzuGuide.companionShape" });
+  }
+  /** Up, over the pill (its Blip is this one now). */
+  function showCompanion() {
+    if (!split || !cwin || cwin.isDestroyed()) return;
+    if (!cwin.isVisible()) cwin.showInactive();
+    try { cwin.setAlwaysOnTop(true, str("desktop.pill.level", "screen-saver"), 2); cwin.moveTop(); } catch { /* default level */ }
+    if (!blipOut && typeof ctx.blipAway === "function") { try { ctx.blipAway(true); blipOut = true; } catch { /* the pill keeps him */ } }
+  }
+  /**
+   * NOTHING IN IT ANY MORE. On Windows it is never hidden: a window Windows has hidden and shown again took no clicks at all
+   * after it (scripts/guideClicks.js, on CI's Windows desktop: the first card answered, every one after it went nowhere),
+   * as the old guide window did. It stays up with nothing drawn, its shape one pixel (its page sends no parts once Blip is
+   * down), which costs nothing and takes nothing. Elsewhere it is hidden.
+   */
+  function companionAway() {
+    if (!cwin || cwin.isDestroyed()) return;
+    if (platform === "win32" && !bool("desktop.guide.hideCompanionOnWindows", false)) {
+      if (shapes() && typeof cwin.setShape === "function") { try { cwin.setShape([{ x: 0, y: 0, width: 1, height: 1 }]); } catch { /* no shapes here */ } }
+      return;
+    }
+    try { cwin.hide(); } catch { /* gone */ }
+  }
+
   // main.js hands in a raise that leaves the pill over the guide: the thread
   // comes out of the gap between the pill's halves only if the pill is drawn
   // over its first few pixels (main.js raiseGuide).
@@ -277,7 +438,8 @@ function createAsk(ctx) {
     clearTimeout(goneTimer); goneTimer = null;
     if (!win.isVisible()) win.showInactive();
     ctx.raisePill(win);
-    feedCursor();
+    // Split, the overlay never takes a click, and nothing in it needs the pointer.
+    if (split) win.setIgnoreMouseEvents(true, { forward: true }); else feedCursor();
   }
 
   // Where the pointer is, in the window's own coordinates, every frame or two
@@ -346,7 +508,8 @@ function createAsk(ctx) {
   // ---- the pill ------------------------------------------------------------------
   /** Docked: on, and there is a pill to dock to. With desktop.guide.dock off
    *  the card is what it was before it had one, and the pill is left alone. */
-  const docking = () => typeof ctx.pillAsk === "function" && bool("desktop.guide.dock", true);
+  // Split, the pill has no part in a question: Blip and the card are their own (and find their own place).
+  const docking = () => !split && typeof ctx.pillAsk === "function" && bool("desktop.guide.dock", true);
   /**
    * The pill to a phase of the question: "listening", "thinking", "showing",
    * "closing". Main says no while a dictation has it (null). Each phase once:
@@ -503,6 +666,20 @@ function createAsk(ctx) {
   // messages. When the card goes away is the agent's to say (hide), except
   // for what only this file knows about (a question nobody said: cardError).
   let shown = false;
+  /**
+   * THE CARD ON DEMAND (desktop.agent.cardOnDemand, on by default). A question is asked, heard, worked on and answered from the
+   * pill and out loud: the guide's window is up (its voice, its rings and marks), but its card is not drawn (`bare`). It opens
+   * when it is wanted: a press on the pill, their asking to see it (the server's CARD), or a card that needs an answer (a
+   * confirm, an approval, the picture card, an offer). With the voice off nothing would show at all, so then it opens as before.
+   */
+  let bare = false;
+  function onDemand() { return bool("desktop.agent.cardOnDemand", true) && bool("desktop.agent.speak", true) && !voiceOff(); }
+  /** The card, drawn now: it grows out of the pill with what the question has said so far. */
+  function openCard() {
+    if (!shown || !bare) return;
+    bare = false;
+    send({ type: "card" });
+  }
   /** A card with a question on it, and the wait for its answer: `pick` turns
    *  what the guide (or Alt twice) answered into what the agent is given,
    *  `silent` is what no answer is. */
@@ -516,9 +693,10 @@ function createAsk(ctx) {
    * the driver's `open`), because only it knows which app that was.
    */
   function keyboard(on) {
-    if (!win || win.isDestroyed()) return;
-    try { win.setFocusable(!!on); } catch { /* a platform that cannot: the boxes simply will not take a key */ }
-    if (on) { try { win.focus(); } catch { /* not focusable here */ } }
+    const kw = split && cwin && !cwin.isDestroyed() ? cwin : win;
+    if (!kw || kw.isDestroyed()) return;
+    try { kw.setFocusable(!!on); } catch { /* a platform that cannot: the boxes simply will not take a key */ }
+    if (on) { try { kw.focus(); } catch { /* not focusable here */ } }
   }
 
   /**
@@ -563,6 +741,8 @@ function createAsk(ctx) {
 
   function holdCard(message, pick, silent, opts) {
     if (confirmWait) confirmWait(false);
+    // A card that needs an answer is always drawn: what it would do has to be seen.
+    openCard();
     phaseTo("showing");
     send(message);
     confirmAt = Date.now();
@@ -602,13 +782,21 @@ function createAsk(ctx) {
       // (`more`): the pill stays where it is, and the card keeps the turns
       // before it. Put under the cursor again, it took the card with it.
       const more = !!convo && convo.kept && shown;
+      // Split or not is decided before the pill is touched, and kept while the windows last.
+      if ((!win || win.isDestroyed()) && (!cwin || cwin.isDestroyed())) split = bool("desktop.guide.companion", true) && typeof ctx.loadPage === "function";
+      // A conversation's next question keeps the card as it is; a new one starts closed, unless it cannot be heard.
+      if (!more) bare = onDemand();
       const r = pillTo(state === "listening" || state === "thinking" ? state : "showing", !more);
       const anchor = (data && data.anchor) || screen.getCursorScreenPoint();
-      if (!ensureWindow(displayFor(r ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : anchor))) dock();
+      const where = displayFor(r ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : anchor);
+      if (!ensureWindow(where)) dock();
       showWindow();
+      // The card's own window, on the pill (a conversation's next question keeps it where it is).
+      if (split && !more) { markRects = []; ensureCompanion(where); }
+      showCompanion();
       shown = true;
       // The key that answers the card: the one key, tapped once, or Ask's own pair.
-      send(Object.assign({ type: "show", state, app: (data && data.app) || "", anchor: localPoint(anchor), key: oneKeyName() || str("desktop.agent.tapKey", "Alt"), once: !!oneKeyName() }, more ? { thread: true } : {}));
+      send(Object.assign({ type: "show", state, app: (data && data.app) || "", anchor: localPoint(anchor), key: oneKeyName() || str("desktop.agent.tapKey", "Alt"), once: !!oneKeyName() }, more ? { thread: true } : {}, bare ? { bare: true } : {}));
       // A conversation's card is a chat from its first question, with the
       // microphone's button (and its key, when that could be had) in it.
       if (convo) send(muteMessage(convo));
@@ -634,6 +822,16 @@ function createAsk(ctx) {
       if (s === "done" && text) guide.say(text);
     },
     heard(t) { permitGone(); send({ type: "heard", text: String(t || "") }); },
+    // What is on the screen now (agent.js adopt): for the spot Blip and the card take, which covers least of it.
+    busy(items) {
+      if (!split) return;
+      const wt = { focus: 6, text: 1, control: .6 };
+      busyRects = (Array.isArray(items) ? items : []).slice(0, 400).map((i) => {
+        const r = i && dip(i.frame);
+        return r ? Object.assign(r, { wt: wt[i.kind] || .6 }) : null;
+      }).filter(Boolean);
+      if (shown) placeCompanion();
+    },
     // A long answer comes a sentence at a time (`append`): each is added to
     // what the card says, and said after the one before it.
     say(t, opts) {
@@ -665,6 +863,8 @@ function createAsk(ctx) {
       const m = { type: "point", frame: local(r), caption: caption || "" };
       if (opts && opts.tentative) m.tentative = true;
       send(m);
+      // What the answer rings is what they must see: Blip and the card stand clear of it.
+      if (split && !(opts && opts.tentative)) { markRects.push(Object.assign({}, r, { wt: 12 })); placeCompanion(); }
     },
     // A word in the card's header about the answer: "1 picture sent".
     badge(t) { permitGone(); send({ type: "badge", text: String(t || "") }); },
@@ -708,12 +908,15 @@ function createAsk(ctx) {
     },
     // The card going is the conversation over, whoever put it away.
     hide() { dropConvo(); hide(); },
+    // They asked to see it written (the server's CARD).
+    card() { openCard(); },
     // A button on the finished card for what stopped the answer: only
     // "screenSettings", the Mac's Screen Recording page (agent.js
     // TEXT.needScreen), and only where this computer can open it. Its click
     // opens that page and nothing else (guide:offer).
     offer(kind) {
       if (kind !== "screenSettings" || typeof ctx.screenSettings !== "function" || !shown) return;
+      openCard();
       offered = kind;
       send({ type: "offer", kind, text: txt("desktop.agent.screenSettingsButton", "Open Screen Recording settings") });
     },
@@ -744,8 +947,10 @@ function createAsk(ctx) {
       m.id = "d" + (++drawSeq);
       marksHere++;
       send(m);
+      // So is what it marks.
+      if (split) { const p = markPlace(mark); if (p) { markRects.push({ x: p.x - 60, y: p.y - 40, w: 120, h: 80, wt: 12 }); placeCompanion(); } }
     },
-    clear() { marksHere = 0; send({ type: "clear" }); },
+    clear() { marksHere = 0; markRects = []; send({ type: "clear" }); },
   };
   /** An error only this file knows of, on a card it then puts away itself. */
   function cardError(msg) {
@@ -763,6 +968,7 @@ function createAsk(ctx) {
     clearTimeout(hideTimer);
     const was = shown;
     shown = false;
+    bare = false;
     offered = null;
     if (confirmWait) confirmWait(false);
     if (permitWait) permitWait("no");
@@ -791,8 +997,10 @@ function createAsk(ctx) {
       // timer itself; this is the second lock). The pill is still let go:
       // the dictation has it, so nothing of it changes, and the question no
       // longer holds a phase it would otherwise keep until the next one.
-      if (peeking) { letPill(); return; }
+      if (peeking) { companionAway(); letPill(); return; }
       if (win && !win.isDestroyed()) { letClicksGo(); putWindowAway(); }
+      // The card's own window goes with its Blip, and the pill has its own Blip back.
+      if (split) { companionAway(); blipHome(); }
       letPill();
     }, Math.max(0, num("desktop.guide.foldMs", 620)) + 80));
   }
@@ -916,13 +1124,19 @@ function createAsk(ctx) {
     // button sends this once and remembers nothing.
     const key = String(pictureKey(app) || "").replace(/\s+/g, " ").trim().slice(0, 60);
     const whole = !!about && about.region === "window";
+    // To work the app by looking (the hands that see), not only to answer about it.
+    const act = whole && about.act === true;
     // ONE LINE. The card asks to see, and nothing more: what is sent, and to
     // whom, is the privacy policy's to say (its Ask section), where it can
     // be said whole. Two knobs still, the part of the screen and the whole
     // window, so either can be worded on its own from the server.
+    // The picture card is a question: drawn, whatever the card's mode.
+    openCard();
     send({
       type: "permission", app: name, always: !!key,
-      text: whole
+      text: act
+        ? txt("desktop.agent.permitHandsText", "To do this I need to see the window.")
+        : whole
         ? txt("desktop.agent.permitWindowText", "To answer that I need to see it.")
         : txt("desktop.agent.permitText", "To answer that I need to see it."),
     });
@@ -1769,14 +1983,30 @@ function createAsk(ctx) {
   }
 
   // ---- from the guide window ---------------------------------------------------------
-  const fromGuide = (e) => !!win && !win.isDestroyed() && e.sender === win.webContents;
+  const fromOverlay = (e) => !!win && !win.isDestroyed() && e.sender === win.webContents;
+  const fromCard = (e) => !!cwin && !cwin.isDestroyed() && e.sender === cwin.webContents;
+  const fromGuide = (e) => fromOverlay(e) || fromCard(e);
   ipcMain.on("guide:mouse", (e, inside) => {
-    if (!fromGuide(e)) return;
+    // The card's own window, where shapes are not offered: through, except over what is drawn in it.
+    if (fromCard(e)) { if (!shapes()) { try { cwin.setIgnoreMouseEvents(!inside, { forward: true }); } catch { /* gone */ } } return; }
+    if (!fromOverlay(e) || split) return;
     pageInside = !!inside;
     applyMouse();
   });
+  // What is drawn in the card's own window (Blip, his antenna, the card), as its shape: every click on them is its own.
+  ipcMain.on("guide:shape", (e, rects) => {
+    if (!fromCard(e) || !shapes() || typeof cwin.setShape !== "function") return;
+    const r = (Array.isArray(rects) ? rects : []).slice(0, 8)
+      .filter((q) => q && [q.x, q.y, q.w, q.h].every((v) => Number.isFinite(v)) && q.w > 0 && q.h > 0)
+      .map((q) => ({ x: Math.round(q.x), y: Math.round(q.y), width: Math.round(q.w), height: Math.round(q.h) }));
+    try { cwin.setShape(r.length ? r : [{ x: 0, y: 0, width: 1, height: 1 }]); } catch { /* no shapes here */ }
+    // The card's height, for where they stand next (the second part is the card's, when it is up).
+    if (r[1] && r[1].height > 40) cardH = r[1].height;
+  });
+  // A press on Blip: the card.
+  ipcMain.on("guide:openCard", (e) => { if (fromCard(e)) openCard(); });
   ipcMain.on("guide:box", (e, b) => {
-    if (!fromGuide(e)) return;
+    if (!fromOverlay(e) || split) return;
     const ok = b && typeof b === "object" && [b.x, b.y, b.w, b.h, b.slack].every((v) => typeof v === "number" && Number.isFinite(v)) && b.w > 0 && b.h > 0;
     box = ok ? { x: b.x, y: b.y, w: b.w, h: b.h, slack: Math.max(0, Math.min(60, b.slack)) } : null;
     try {
@@ -1825,7 +2055,7 @@ function createAsk(ctx) {
     /** A conversation is up: Ask stays on, turn after turn, until it is turned off. */
     conversation: () => !!convo,
     /** A card is up and has said where it is: worth handing it the pointer's moves (main.js, the input hook). */
-    cardUp: () => !!box && shown && !!win && !win.isDestroyed(),
+    cardUp: () => !split && !!box && shown && !!win && !win.isDestroyed(),
     /** Where the pointer is now, in screen DIP, as the input hook saw it move: the card takes clicks at once. */
     pointerAt(x, y) {
       if (!box || !shown || !win || win.isDestroyed() || !Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -1833,11 +2063,14 @@ function createAsk(ctx) {
       boxTest(x - b.x, y - b.y);
     },
     /** The card is taking clicks now (the pointer is on it): the pill, over its foot, takes none meanwhile. */
-    takingClicks: () => !!win && !win.isDestroyed() && win.isVisible() && (pageInside || boxInside),
+    takingClicks: () => !split && !!win && !win.isDestroyed() && win.isVisible() && (pageInside || boxInside),
     /** The conversation's microphone muted (or not): the card's button and the mute key say the same. */
     muted: () => !!convo && convo.muted,
     /** The server's knobs changed: the guide's card takes them at once (its words are labels), not from the next launch. */
-    knobs(k) { if (win && !win.isDestroyed() && ready) win.webContents.send("knobs", k); },
+    knobs(k) {
+      if (win && !win.isDestroyed() && ready) win.webContents.send("knobs", k);
+      if (cwin && !cwin.isDestroyed() && cready) cwin.webContents.send("knobs", k);
+    },
     audioIn,
     textIn,
     partial,
@@ -1869,6 +2102,10 @@ function createAsk(ctx) {
     /** A card is up: a run's, or a finished answer's, which may still be
      *  saying it. A dictation starting puts it away (main.js toggleDictation). */
     shown: () => shown,
+    /** A question is up with its card closed (the card on demand). */
+    cardClosed: () => shown && bare,
+    /** A press on the pill while a question has it: the card, if it is closed; otherwise the question put away. */
+    pillPress() { if (shown && bare) openCard(); else cancel("pill"); },
     // Blip over the text box while a dictation records (createPeekWatch).
     // Never a card: none of these makes the question active or shown.
     peek,

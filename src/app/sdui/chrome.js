@@ -68,7 +68,10 @@ function paintMast() {
     let who = "";
     try {
       const claims = JSON.parse(atob(String(SESSION.access_token).split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-      who = (claims.user_metadata && (claims.user_metadata.full_name || claims.user_metadata.name)) || claims.email || claims.phone || "";
+      // A number-only account signed in from the phone's QR carries a sign-in address of its own (the server's
+      // auth/signInAddress.ts): never a person's, so it is passed over for the number.
+      const email = /@signin\.x0bot\.com$/i.test(String(claims.email || "")) ? "" : claims.email;
+      who = (claims.user_metadata && (claims.user_metadata.full_name || claims.user_metadata.name)) || email || claims.phone || "";
     } catch { /* no name to show */ }
     me.textContent = (String(who).trim()[0] || "·").toUpperCase();
     me.title = who;

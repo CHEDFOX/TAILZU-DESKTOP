@@ -3,7 +3,8 @@
 "use strict";
 
 const M = 16;                       // keep this far from the window's edge
-const HEAD = 60;                    // room above the card for Blip's head
+// Room above the card for Blip's head. In the card's own window he stands under it, holding it up on his antenna: none.
+const HEAD = CARD_LAYER ? 8 : 60;
 const SEED_R = 3.5;                 // the seed's radius: the pill's bead, as the guide draws its own
 const ROUND = 18;                   // the card's corner (guide.html --r)
 /** Where the card may be: the work area, less a margin. */
@@ -24,6 +25,8 @@ function clampY(y, h) { const a = room(); return Math.max(a.t + HEAD, Math.min(a
  * a pill.
  */
 function pillRect() {
+  // In the card's own window the card is tied to Blip's antenna: where its ball rests, over the pill below.
+  if (CARD_LAYER) return companionTie();
   if (!K.bool("desktop.guide.dock", true)) return null;
   const d = S.dock;
   if (d && d.pill) return d.pill;
@@ -39,7 +42,7 @@ function pillRect() {
  *  to the pill, the room is what is above the tether. */
 function capCard() {
   const a = room(), P = pillRect();
-  const bottom = P ? Math.min(a.b, P.y - K.num("desktop.guide.tether", 56)) : a.b;
+  const bottom = P ? Math.min(a.b, P.y - tetherLen()) : a.b;
   inner.style.maxHeight = Math.max(160, Math.floor(bottom - a.t - HEAD)) + "px";
   // A conversation's chat grows with what is said in it up to
   // desktop.guide.threadMaxH (a share of the work area's height, or pixels
@@ -52,6 +55,23 @@ function capCard() {
   const cap = v > 0 && v <= 1 ? tall * v : v > 1 ? v : tall * 0.7;
   chat.style.maxHeight = Math.max(120, Math.floor(cap)) + "px";
 }
+/** How far above what it is tied to the card sits: the thread's length, or how far Blip's antenna reaches up to it. */
+function tetherLen() { return CARD_LAYER ? K.num("desktop.guide.antennaReach", 46) : K.num("desktop.guide.tether", 56); }
+
+/**
+ * THE CARD'S OWN WINDOW (CARD_LAYER): Blip stands at the foot of it, over the pill just below (his edge is the window's
+ * bottom), and the card hangs above him from his antenna. Where the antenna's ball rests is what the card is tied to.
+ */
+const COMPANION_FOOT = 2;
+function companionSpot() { return { x: W / 2, y: H - COMPANION_FOOT }; }
+function companionTie() {
+  const sp = companionSpot(), bh = Math.max(24, K.num("desktop.guide.blipHeight", 84));
+  const ball = blip.antennaBall();
+  // Until he has been drawn once, where it will be: up and a little left of his middle, as his curled antenna is.
+  const bx = ball ? ball[0] : sp.x - .07 * bh, by = ball ? Math.min(ball[1], sp.y - .62 * bh) : sp.y - .86 * bh;
+  return { x: bx - 4, y: by - 4, w: 8, h: 8, tie: true };
+}
+
 /** The ring the card keeps beside. A tentative one while they are still
  *  talking is not: the guess changes with their words, and the card they
  *  are watching would chase it across the screen. */
@@ -107,7 +127,7 @@ function beside(ring, cw, ch) {
 function docked(P, cw, ch) {
   const a = room();
   const x = clampX(P.x + P.w / 2 - cw / 2, cw);
-  const y = clampY(P.y - K.num("desktop.guide.tether", 56) - ch, ch);
+  const y = clampY(P.y - tetherLen() - ch, ch);
   // Only an answer's ring moves it. A tentative one is a guess, or the
   // picture being looked at, which can be the whole window: kept clear of,
   // it sent the card gliding across the screen in the middle of an

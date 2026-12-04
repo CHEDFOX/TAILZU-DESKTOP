@@ -53,6 +53,13 @@ const LOOK_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const DIRS = new Set(["up", "down", "left", "right"]);
 const ELEMENT_ID = /^e\d{1,7}$/;
 
+/** A place on the screen as the helper takes it: whole numbers, inside any sane screen. */
+function placeOf(o) {
+  const x = o && Number(o.x), y = o && Number(o.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 100000 || Math.abs(y) > 100000) return null;
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
 /** The built helper: in the app's Resources when packaged (extraResources in
  *  package.json), the source tree's build/ copy in dev. Plain Node (the tests)
  *  has no Electron app, so it is the build/ copy there too. */
@@ -335,6 +342,18 @@ function createAxDriver(opts = {}) {
       return call("setValue", { el: id, text: t }, actionMs);
     }),
     focus: safe((id) => (elementId(id) ? call("focus", { el: id }, actionMs) : refuse("bad_id"))),
+    // THE HANDS THAT SEE: a real click, or a drag, at a place on the screen (global points), worked out from the picture the
+    // step was sent with (agent.js perform). Only whole numbers on the screen go to the helper.
+    clickAt: safe((o) => {
+      const p = placeOf(o);
+      if (!p) return refuse("bad_place");
+      return call("clickAt", { x: p.x, y: p.y, right: !!(o && o.button === "right"), count: o && o.count === 2 ? 2 : 1 }, actionMs);
+    }),
+    drag: safe((o) => {
+      const a = placeOf(o && o.from), b = placeOf(o && o.to);
+      if (!a || !b) return refuse("bad_place");
+      return call("drag", { x: a.x, y: a.y, x2: b.x, y2: b.y }, actionMs);
+    }),
     scroll: safe((id, dir, lines) => {
       if (id != null && !elementId(id)) return refuse("bad_id");
       const d = typeof dir === "string" ? dir.trim().toLowerCase() : "";

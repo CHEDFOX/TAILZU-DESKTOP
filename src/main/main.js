@@ -1729,8 +1729,9 @@ ipcMain.on("pill:action", (e, a) => {
   if (a === "start" && !recording) toggleDictation();
   else if (a === "finish" && recording) toggleDictation();
   else if (a === "cancel" && recording) cancelDictation();
-  // A press on the pill while a question has it puts the question away.
-  else if (a === "askCancel" && ask && pillState === "ask") ask.cancel("pill");
+  // A press on the pill while a question has it: its card, when the card is closed (the card on demand); otherwise the
+  // question put away.
+  else if (a === "askCancel" && ask && pillState === "ask") ask.pillPress();
   // A route's label: its alternative ("Ask instead", "Type it instead").
   else if (a === "alt" && pillState === "routed" && !recording) void routing.alternative();
   // Talk mode: a press on the pill ends it.
@@ -3643,7 +3644,7 @@ function setupAsk() {
       try { pillWin.webContents.send("pill", { unhover: true }); } catch { /* not loaded yet */ }
     },
     // The card's page: the server's UI bundle when there is one to use, the one built in otherwise (uiBundle.js).
-    loadPage: (w, page) => uiBundle().load(w, page),
+    loadPage: (w, page, opts) => uiBundle().load(w, page, opts),
     // The question's card grows out of the pill, and the pill follows its
     // phases (pillAsk).
     pillAsk,

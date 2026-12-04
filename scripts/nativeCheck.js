@@ -222,7 +222,7 @@ if (which === "mac") {
       said.push(line);
       try { const a = JSON.parse(line); byId.set(a && a.id, a); } catch { notJson = true; }
     }
-    if (!ended && byId.has(1) && byId.has(2) && byId.has(3) && byId.has(4) && byId.has(5)) { ended = true; agent.stdin.end(); }
+    if (!ended && [1, 2, 3, 4, 5, 6, 7].every((n) => byId.has(n))) { ended = true; agent.stdin.end(); }
   });
   const timer = setTimeout(() => { console.error("no answers in 90 s:", said.join(" | ").slice(0, 600)); agent.kill(); process.exit(1); }, 90000);
   // "close", not "exit": by then everything it wrote has been read.
@@ -231,8 +231,13 @@ if (which === "mac") {
     console.log("uia-agent said:", said.map((l) => l.replace(/"data":"[^"]{40}[^"]*"/, '"data":"…"')).join(" | ").slice(0, 900));
     if (code !== 0) { console.error("uia-agent did not exit cleanly:", code, signal || ""); process.exit(1); }
     if (notJson) { console.error("uia-agent wrote a line that is not JSON"); process.exit(1); }
-    const [ping, snap, look, caret, page] = [1, 2, 3, 4, 5].map((id) => byId.get(id));
-    if (said.length !== 5
+    const [ping, snap, look, caret, page, clickAt, drag] = [1, 2, 3, 4, 5, 6, 7].map((id) => byId.get(id));
+    // The hands that see: their C# (OnScreen, Button) compiled and answers, and a place off every screen is never clicked.
+    if (!clickAt || clickAt.ok !== false || clickAt.error !== "off_screen" || !drag || drag.ok !== false || drag.error !== "off_screen") {
+      console.error("uia-agent's clickAt/drag did not refuse a place off the screen:", JSON.stringify({ clickAt, drag }));
+      process.exit(1);
+    }
+    if (said.length !== 7
       || !ping || ping.ok !== true || ping.pong !== true
       || !snap || typeof snap.ok !== "boolean"
       || (snap.ok ? (snap.scale !== "pixels" || !Array.isArray(snap.elements)) : typeof snap.error !== "string")) {
@@ -291,7 +296,8 @@ if (which === "mac") {
   });
   agent.stdin.write(['{"id":1,"cmd":"ping"}', '{"id":2,"cmd":"snapshot","max":20}',
     '{"id":3,"cmd":"look","maxSide":640,"budgetMs":4000}', '{"id":4,"cmd":"caret","budgetMs":3000}',
-    '{"id":5,"cmd":"page","chars":4000,"budgetMs":3000}'].join("\n") + "\n");
+    '{"id":5,"cmd":"page","chars":4000,"budgetMs":3000}', '{"id":6,"cmd":"clickAt","x":-99999,"y":-99999,"button":"left","count":1}',
+    '{"id":7,"cmd":"drag","x":-99999,"y":-99999,"x2":-99990,"y2":-99999}'].join("\n") + "\n");
 } else if (which === "winopen") {
   // What Ask opens comes to the FRONT, not into the taskbar (uia-agent.ps1 TzBringForward), run for real on the
   // Windows runner's desktop: the helper opens Notepad by name; Notepad started by someone else, minimised, is brought

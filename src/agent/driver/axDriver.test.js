@@ -16,7 +16,7 @@ const axDriver = require("./axDriver.js");
 const { createAxDriver } = axDriver;
 
 const FAKE = path.join(__dirname, "fixtures", "fake-tzax.js");
-const API = ["available", "start", "stop", "trusted", "snapshot", "press", "click", "setValue", "focus", "scroll", "key", "open", "look", "caret", "page"];
+const API = ["available", "start", "stop", "trusted", "snapshot", "press", "click", "setValue", "focus", "scroll", "key", "open", "look", "caret", "page", "clickAt", "drag"];
 
 /** A driver on the fake helper, as if on a Mac. */
 function fake(extra = {}) {
@@ -24,6 +24,19 @@ function fake(extra = {}) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("the hands that see: a click or a drag at a whole-number place on the screen goes to the helper; anything else is refused there", async () => {
+  const d = fake();
+  assert.deepStrictEqual(await d.clickAt({ x: "a", y: 1 }), { ok: false, error: "bad_place" });
+  assert.deepStrictEqual(await d.drag({ from: { x: 1, y: 1 } }), { ok: false, error: "bad_place" });
+  const swift = fs.readFileSync(path.join(__dirname, "..", "..", "..", "native", "tzax.swift"), "utf8");
+  const run = swiftFunc(swift, "func run(_ cmd: String, _ req: [String: Any], _ deadline: DispatchTime) -> Reply {");
+  // Behind the Accessibility check, as every command that moves another app is.
+  const trustAt = run.indexOf('guard AXIsProcessTrusted() else { return fail("not_trusted") }');
+  assert.ok(trustAt > 0 && run.indexOf('case "clickAt":') > trustAt && run.indexOf('case "drag":') > trustAt);
+  assert.match(swift, /func clickAt\(_ x: Double, _ y: Double, right: Bool, count: Int\) -> Reply \{\n  let p = CGPoint\(x: x, y: y\)\n  guard onAScreen\(p\) else \{ return fail\("off_screen"\) \}/);
+  d.stop();
+});
 
 test("the module is exactly the driver API", () => {
   assert.deepStrictEqual(Object.keys(axDriver).sort(), [...API].sort());
@@ -458,7 +471,7 @@ test("the helper reads the caret on a queue of its own, with Accessibility, in i
   assert.match(perform, /let reply = run\("caret", req, deadline\)/, "through run, behind its Accessibility check");
   const run = swiftFunc(swift, "func run(_ cmd: String, _ req: [String: Any], _ deadline: DispatchTime) -> Reply {");
   const trustAt = run.indexOf('guard AXIsProcessTrusted() else { return fail("not_trusted") }');
-  assert.match(run, /case "snapshot", "press", "click", "setValue", "focus", "scroll", "key", "caret", "page":\s*break/);
+  assert.match(run, /case "snapshot", "press", "click", "setValue", "focus", "scroll", "key", "caret", "page", "clickAt", "drag":\s*break/);
   assert.ok(trustAt > 0 && run.indexOf("return caret(deadline)") > trustAt);
   // A stuck read is a stuck helper, and one asked as stdin closes is still answered.
   assert.match(code, /busy\.stuck\(\) \|\| lookBusy\.stuck\(\) \|\| caretBusy\.stuck\(\)/);
@@ -898,6 +911,6 @@ test("the helper's page walks every child, not only the visible ones, in reading
   assert.ok(!/AXUIElementPerformAction|AXUIElementSetAttributeValue|CGEvent/.test(sec));
   // The command needs Accessibility, and takes what the driver sends.
   const code = swiftCode(swift);
-  assert.match(code, /case "snapshot", "press", "click", "setValue", "focus", "scroll", "key", "caret", "page":/);
+  assert.match(code, /case "snapshot", "press", "click", "setValue", "focus", "scroll", "key", "caret", "page", "clickAt", "drag":/);
   assert.match(code, /case "page":\s*return page\(chars: clampInt\(req\["chars"\], 500, 100_000, 20_000\), budgetMs: clampInt\(req\["budgetMs"\], 50, 6000, 1200\),/);
 });

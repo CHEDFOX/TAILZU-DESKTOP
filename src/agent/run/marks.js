@@ -121,4 +121,4 @@ function resolveMark(ev, frames, region) {
   return mark;
 }
 
-module.exports = { resolveMark };
+module.exports = { resolveMark, picturePoint };
