@@ -219,15 +219,23 @@ function frame() {
   ctx.clearRect(0, 0, W, H);
   // Peeking over a text box: Blip and nothing else.
   const peeking = drawPeek(ms, t, dt);
-  if (!peeking) drawMarks(ms);
-  const rc = !peeking && card.classList.contains("on") ? visible(o) : null;
-  if (!peeking) drawTether(t, o);
+  // The marks layer draws what is on the screen (the pen, the rings) and the peek; the card layer the card, Blip and his
+  // antenna. No layer: all of it, as one window always did.
+  if (!peeking && !CARD_LAYER) drawMarks(ms);
+  const rc = !peeking && !MARKS_LAYER && card.classList.contains("on") ? visible(o) : null;
+  if (!peeking && !LAYER) drawTether(t, o);
   if (rc) drawRim(o, rc);
-  if (!peeking) { drawRing(t); drawPins(ms); }
-  if (rc) roamStep(t, rc);
+  if (!peeking && !CARD_LAYER) { drawRing(t); drawPins(ms); }
+  if (rc && !CARD_LAYER) roamStep(t, rc);
   blip.pose(poseFor());
-  if (rc) {
-    const sp = roamPlace(rc);
+  // Where he stands: on the card's top edge (roaming along it), or, in the card's own window, over the pill at its foot,
+  // the whole time a question is up, card or no card, holding the card up on his antenna when it is there.
+  const companion = CARD_LAYER && (S.shown || blip.shown());
+  if (CARD_LAYER && typeof blip.antenna === "function") {
+    blip.antenna({ len: K.num("desktop.guide.antennaLen", 1.35), reach: rc && S.cur ? [attachX(S.cur), S.cur.y + S.cur.h + 4] : null, k: rc ? o.tether : 0 });
+  }
+  if (rc || companion) {
+    const sp = companion ? companionSpot() : roamPlace(rc);
     // LISTENING: sound coming in to his antenna (once he is up), the antenna glowing with the voice, his head leaning in,
     // and a small nod, "uh-huh", each time they pause after saying something.
     const listening = S.state === "listening" && ROAM.phase === "up";
@@ -236,7 +244,7 @@ function frame() {
     const styles = listening ? String(K.str("desktop.guide.listenStyle", "ripple+spring+eye")).toLowerCase().split(/[+,\s]+/) : [];
     const how = {};
     for (const k of ["waves", "ripple", "spring", "eye", "mouth"]) if (styles.includes(k)) how[k] = 1;
-    if (typeof blip.tweak === "function") blip.tweak(Object.assign(lean, roamTweak(t), how));
+    if (typeof blip.tweak === "function") blip.tweak(Object.assign(lean, companion ? {} : roamTweak(t), how));
     // Speaking, his mouth follows his own voice (speech.js speechLevel), unless the server turns it off.
     if (typeof blip.talk === "function") blip.talk(K.bool("desktop.guide.talkMouth", true) ? speechLevel() : -1);
     if (typeof blip.talkStyle === "function") blip.talkStyle(K.str("desktop.guide.talkStyle", "pixels"));
@@ -246,25 +254,26 @@ function frame() {
       if (S.level > .32) ROAM.spoke = t;
       else if (ROAM.spoke && S.level < .1 && t - ROAM.spoke < .6 && t - (ROAM.nodAt || 0) > 1.4) { ROAM.nodAt = t; ROAM.spoke = 0; blip.nod(); }
     }
-    const sneak = roamSneakLook(t, sp), near = pointerNear(rc);
+    const sneak = companion ? null : roamSneakLook(t, sp), near = companion ? null : pointerNear(rc);
     if (S.state === "permission") { const y = $("once").getBoundingClientRect(); blip.lookAt([y.left + y.width / 2, y.top + y.height / 2]); blip.pointAt(null); }
     // A tentative ring is looked at, not pointed at; so is one below the card's top.
-    else if (S.ring) { const c = [S.ring.frame[0] + S.ring.frame[2] / 2, S.ring.frame[1] + S.ring.frame[3] / 2]; blip.lookAt(c); blip.pointAt(S.where === "above" || S.ring.tentative || lowRing(rc) ? null : c); }
-    else if (S.state === "confirm") { const y = $("yes").getBoundingClientRect(); blip.lookAt([y.left + y.width / 2, y.top + y.height / 2]); blip.pointAt(null); }
+    else if (S.ring && !companion) { const c = [S.ring.frame[0] + S.ring.frame[2] / 2, S.ring.frame[1] + S.ring.frame[3] / 2]; blip.lookAt(c); blip.pointAt(S.where === "above" || S.ring.tentative || lowRing(rc) ? null : c); }
+    else if (S.state === "confirm" && rc) { const y = $("yes").getBoundingClientRect(); blip.lookAt([y.left + y.width / 2, y.top + y.height / 2]); blip.pointAt(null); }
     else if (sneak) { blip.lookAt(sneak); blip.pointAt(null); }
     else if (near) { blip.lookAt(near); blip.pointAt(null); }
-    else if (S.state === "thinking") { blip.lookAt([sp.x - 40, rc.top - 160]); blip.pointAt(null); }
+    else if (S.state === "thinking") { blip.lookAt([sp.x - 40, (rc ? rc.top : sp.y) - 160]); blip.pointAt(null); }
     else { blip.lookAt(null); blip.pointAt(null); }
     // It goes as the card starts to fold, not with the last of it: what
     // was still ducking would ride the shrinking card down like crumbs.
-    ctx.save(); ctx.globalAlpha = clamp((Math.min(o.k, o.ky) - .85) / .15) * o.alpha;
+    // In the card's own window he is his own: up and down by his rise, whatever the card does.
+    ctx.save(); ctx.globalAlpha = companion ? 1 : clamp((Math.min(o.k, o.ky) - .85) / .15) * o.alpha;
     blip.draw(ctx, sp.x, sp.y, t, dpr);
     ctx.restore();
   } else blip.step(t);
-  if (!peeking) drawThread(t, rc);
+  if (!peeking && !LAYER) drawThread(t, rc);
   // The card's voice dots: there is no card while it peeks, and a peek
   // can last minutes.
-  if (!peeking) drawWave(t);
+  if (!peeking && !MARKS_LAYER) drawWave(t);
   const demoMoving = demoFrame ? demoFrame(t, dt) : false;
   hitTest();
   const busy = S.shown || !o.over || marks.length > 0 || blip.shown() || (S.hideAt && t - S.hideAt < .6) || PK.on || demoMoving;

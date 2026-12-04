@@ -257,7 +257,8 @@ function setState(state, label) {
 function poseFor() {
   // Blip peeks up once the card has bloomed, not before: the card is what
   // it stands on.
-  if (!S.shown || !LIFE.landed) return "hidden";
+  // In the card's own window he is up the whole time a question is, card or no card: he is what is there to click.
+  if (!S.shown || (!CARD_LAYER && !LIFE.landed)) return "hidden";
   switch (S.state) {
     case "listening": return "listening";
     case "thinking": return "thinking";

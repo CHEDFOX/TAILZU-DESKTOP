@@ -43,6 +43,13 @@ const LOOK_MARGIN_MS = 800;
 const LOOK_LINES_MAX = 300;
 const LOOK_TEXT_MAX = 120;
 
+/** A place on the screen as the helper takes it: whole numbers, inside any sane screen. */
+function placeOf(o) {
+  const x = o && Number(o.x), y = o && Number(o.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 100000 || Math.abs(y) > 100000) return null;
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
 function clampInt(v, lo, hi, fallback) {
   const n = Number(v);
   if (v == null || v === "" || !Number.isFinite(n)) return fallback;
@@ -342,6 +349,18 @@ function createUiaDriver(opts = {}) {
     click(id) { return send("click", { target: id }, cfg.actionTimeout); },
     setValue(id, text) { return send("setValue", { target: id, text: String(text == null ? "" : text) }, cfg.actionTimeout); },
     focus(id) { return send("focus", { target: id }, cfg.actionTimeout); },
+    // THE HANDS THAT SEE: a real click, or a drag, at a place on the screen (physical pixels, as every frame here is), worked
+    // out from the picture the step was sent with (agent.js perform).
+    clickAt(o) {
+      const p = placeOf(o);
+      if (!p) return Promise.resolve({ ok: false, error: "bad_place" });
+      return send("clickAt", { x: p.x, y: p.y, button: o && o.button === "right" ? "right" : "left", count: o && o.count === 2 ? 2 : 1 }, cfg.actionTimeout);
+    },
+    drag(o) {
+      const a = placeOf(o && o.from), b = placeOf(o && o.to);
+      if (!a || !b) return Promise.resolve({ ok: false, error: "bad_place" });
+      return send("drag", { x: a.x, y: a.y, x2: b.x, y2: b.y }, cfg.actionTimeout);
+    },
     // id null → scroll whatever is under the pointer.
     scroll(id, dir, lines = 3) {
       const extra = { dir, lines };

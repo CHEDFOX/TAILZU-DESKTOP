@@ -89,7 +89,7 @@ const { str, squash, clip, errText, isFrame, elementsOf, focusedOf, within, slee
 const { MAX_ELEMENTS, SCREEN_CHARS, frameMap, ADDRESS_BAR, stripUrls, HAS_URL_TAIL, toRequestElements } = require("./screen.js");
 const { sameWindow, ocrElements, pictureRegion, hasBytes, byteSize } = require("./picture.js");
 const { wantsClip, PLAYERS } = require("./video.js");
-const { resolveMark } = require("./marks.js");
+const { resolveMark, picturePoint } = require("./marks.js");
 const { describeChange, focusMoved, focusLandedOn, titleOf } = require("./changes.js");
 const { maxRisk, sameApp, classifyRisk, wordsRisk } = require("./risk.js");
 const { actionLine, fingerprint, confirmText, acting } = require("./actions.js");
@@ -123,7 +123,15 @@ const PAGE_TEXT_MAX = 20000;
 const PAGE_OUTLINE_MAX = 200;
 
 const TERMINAL = new Set(["action", "ask", "done", "error", "look", "approve", "device", "handover"]);
-const ACTION_KINDS = new Set(["press", "set", "type", "key", "scroll", "focus", "open"]);
+const ACTION_KINDS = new Set(["press", "set", "type", "key", "scroll", "focus", "open", "click", "drag"]);
+/** Apps worked by looking, whatever their screen list says (desktop.agent.handsApps): they draw their own controls. */
+const HANDS_APPS = ["Lightroom", "DaVinci Resolve", "Resolve", "Photoshop", "Premiere", "After Effects", "Illustrator", "Final Cut", "Blender", "Figma", "CapCut", "Canva"];
+/** Roles that are no control to work an app with, and the window's own buttons, for counting what an app lists (handsOn). */
+const NOT_CONTROLS = /^(?:menu|menubar|menuitem|text|heading|image|group|pane|window|static|label|separator|toolbar|statusbar|scrollbar|titlebar)$/i;
+const TITLE_BAR = /^(?:minimi[sz]e|maximi[sz]e|restore( down)?|close|system)$/i;
+/** A click or a drag at a place in the step's picture (the hands that see): no element behind it. */
+const AT_PLACE = new Set(["click", "drag"]);
+const isPlace = (p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number" && Number.isFinite(n));
 /** Actions that mean nothing without an element. */
 const NEEDS_ID = new Set(["press", "set", "focus"]);
 /** Ways in a handover card may draw (the server caps them at four; this is the window not trusting that). */
@@ -465,6 +473,11 @@ function createAgent(deps) {
     }
     run.frames = frameMap(run.snapshot);
     run.byId = new Map(elementsOf(run.snapshot).filter((e) => typeof e.id === "string").map((e) => [e.id, e]));
+    // What is on the screen, for where Blip and the card stand (ask.js: the spot that covers least of it): each
+    // control's and each line's frame, and which one has the cursor. Frames only, never words.
+    const busy = elementsOf(run.snapshot).filter((e) => e && isFrame(run.frames.get(e.id)))
+      .slice(0, 400).map((e) => ({ frame: run.frames.get(e.id).slice(), kind: e.focused ? "focus" : e.ocr === true || /^o/.test(str(e.id)) ? "text" : "control" }));
+    tell(run, "busy", busy);
   }
 
   /** adopt(), unless the screen is now a sensitive app's (or a private
@@ -627,6 +640,8 @@ function createAgent(deps) {
     // Which part of the window the picture with this step is: one image on
     // it, or all of it. Where it is stays here, like every other frame.
     if (input.image && input.picture) req.picture = { region: input.picture.region === "element" ? "element" : "window" };
+    // To be acted on, not only asked about (the hands that see): only ever the whole window.
+    if (req.picture && req.picture.region === "window" && input.picture.act === true) req.picture.act = true;
     // A clip is always of the whole window: how long, and whether the
     // computer's sound is in it, for the words the model is given.
     if (input.video) {
@@ -645,7 +660,11 @@ function createAgent(deps) {
     // What this copy can do beyond the basics: the person's files, and several actions from one answer (chain).
     // OpenUrl: an OPEN may be a web page by its address (openPage), opened in the browser as a step of the run.
     const caps = [...(canDevice() ? ["DeviceFiles"] : []), ...(bool("desktop.agent.batch", true) ? ["ActionBatch"] : []),
-      ...(typeof d.open === "function" && bool("desktop.agent.openUrl", true) ? ["OpenUrl"] : [])];
+      ...(typeof d.open === "function" && bool("desktop.agent.openUrl", true) ? ["OpenUrl"] : []),
+      // CardOnDemand: the card stays closed until it is wanted (ask.js), so the planner may open it (CARD) when they ask to see it.
+      ...(typeof guide.card === "function" && bool("desktop.agent.cardOnDemand", true) ? ["CardOnDemand"] : []),
+      // PictureHands: a step may carry a picture of the window to act on, and get back clicks and drags at places in it.
+      ...(canPicture && typeof driver.clickAt === "function" && bool("desktop.agent.hands", true) ? ["PictureHands"] : [])];
     if (caps.length) req.capabilities = caps;
     if (run.history.length) req.history = run.history.slice(-historyMax()).map((h) => Object.assign({}, h));
     if (run.job) req.job = { goal: run.job.goal, plan: run.job.plan.slice(), done: run.job.done.slice(), notes: run.job.notes.slice() };
@@ -969,6 +988,10 @@ function createAgent(deps) {
       case "draw":
         drawMark(run, ev);
         break;
+      case "card":
+        // They asked to see it written: the card opens (ask.js openCard). Display only, like a mark.
+        tell(run, "card");
+        break;
       case "steps": {
         const items = (Array.isArray(ev.items) ? ev.items : []).map((s) => clip(squash(s), 120)).filter(Boolean).slice(0, JOB_PLAN_MAX);
         if (!items.length) break;
@@ -1128,6 +1151,19 @@ function createAgent(deps) {
   async function perform(run, a) {
     const id = a.id != null ? str(a.id) : null;
     switch (a.kind) {
+      // THE HANDS THAT SEE: a place in the picture this step was sent with, turned into the place on the screen it shows
+      // (marks.js picturePoint: kept inside the window it was taken of), and a real click or drag there.
+      case "click": {
+        // By id (a line of text read off the window, or a control): the middle of its frame on the screen as it was read.
+        const f = id != null ? run.frames.get(id) : null;
+        if (id != null && !isFrame(f)) return { ok: false, error: "not on the screen" };
+        const p = f ? [f[0] + f[2] / 2, f[1] + f[3] / 2] : picturePoint(a.at, run.pictureFrame);
+        return drive("clickAt", { x: Math.round(p[0]), y: Math.round(p[1]), button: a.button === "right" ? "right" : "left", count: a.count === 2 ? 2 : 1 });
+      }
+      case "drag": {
+        const from = picturePoint(a.at, run.pictureFrame), to = picturePoint(a.to, run.pictureFrame);
+        return drive("drag", { from: { x: Math.round(from[0]), y: Math.round(from[1]) }, to: { x: Math.round(to[0]), y: Math.round(to[1]) } });
+      }
       case "press": {
         const pressed = await drive("press", id);
         // A press that timed out, is still running (it opened something
@@ -1249,6 +1285,12 @@ function createAgent(deps) {
     const did = actionLine(a);
     const verb = did.split(" ")[0];
     const said = run.said || undefined;
+    // A place in the picture needs the picture it is a place in (sent with this step), and the place itself.
+    if (AT_PLACE.has(a.kind) && a.id == null && (!isFrame(run.pictureFrame) || !isPlace(a.at) || (a.kind === "drag" && !isPlace(a.to)))) {
+      log(`agent ${run.tag}: ${verb} has no picture to place it in`);
+      pushHistory(run, { said, did, result: "failed", note: "no picture of the window was sent with this step" });
+      return {};
+    }
     const el = a.id != null ? run.byId.get(str(a.id)) || null : null;
     if ((NEEDS_ID.has(a.kind) || a.id != null) && !el) {
       // Only ids from the snapshot this step was sent with can be acted on:
@@ -1257,7 +1299,8 @@ function createAgent(deps) {
       pushHistory(run, { said, did, result: "failed", note: "no such element on screen" });
       return {};
     }
-    if (el && el.ocr === true) {
+    // A click by the hands that see is the one thing that may land on words read off the window: a person clicks words they see.
+    if (el && el.ocr === true && a.kind !== "click") {
       // A line read off the window's picture is something to point at, not
       // a control: the driver has no element behind it to press, focus or
       // fill, and a click at a guess is not what was asked for.
@@ -1267,7 +1310,8 @@ function createAgent(deps) {
     }
     const planned = focusedOf(run.snapshot);
     const target = el || (a.kind === "type" || a.kind === "key" ? planned : null);
-    const frame = target ? run.frames.get(target.id) || null : null;
+    // A click at a place is ringed where it lands, so the card's yes (and their eye) knows where.
+    const frame = target ? run.frames.get(target.id) || null : AT_PLACE.has(a.kind) ? placeFrame(run, a.at) : null;
 
     // THE SAME THING A THIRD TIME is a loop, whatever the screen did: A, B, A,
     // B is two buttons undoing each other, and a scroll on a page with a
@@ -1574,11 +1618,18 @@ function createAgent(deps) {
     run.stepHeard = false;
     if (run.flow) delete run.flow.media;
     const audio = input.audio || null;
-    const image = input.image || null;
+    let image = input.image || null;
     const video = input.video || null;
     run.fresh = !!audio || !!input.utterance;
     run.said = input.utterance ? clip(squash(input.utterance), 1000) : "";
+    // The hands that see: a step in an app that can only be worked by looking goes with a fresh picture of its window.
+    if (!input.image && !input.video && handsOn(run)) {
+      const pic = await handsPicture(run);
+      if (!alive(run)) return null;
+      if (pic) { run.hands = true; input = Object.assign({}, input, { image: pic.image, picture: pic.picture, pictureFrame: pic.frame }); }
+    }
     const req = buildRequest(run, input);
+    image = input.image || null;
     if (image) {
       run.pictureSent = true;
       // Where the picture is, for the answer's marks in it. Never sent.
@@ -1726,7 +1777,7 @@ function createAgent(deps) {
     if (typeof d.permit !== "function") return false;
     ringPicture(run, pic);
     const region = pic.picture.region;
-    const asked = Promise.resolve().then(() => d.permit(appLabel(run), { region })).then((v) => v, (e) => {
+    const asked = Promise.resolve().then(() => d.permit(appLabel(run), pic.picture.act === true ? { region, act: true } : { region })).then((v) => v, (e) => {
       log(`agent ${run.tag}: permit() failed: ${errText(e)}`);
       return "no";
     });
@@ -1795,6 +1846,62 @@ function createAgent(deps) {
     return alive(run) ? pic : null;
   }
 
+  /** A small square on the screen around a place in the step's picture, for the ring a click is shown with. */
+  function placeFrame(run, at) {
+    if (!isFrame(run.pictureFrame) || !isPlace(at)) return null;
+    const p = picturePoint(at, run.pictureFrame);
+    const side = Math.max(16, Math.round(Math.min(run.pictureFrame[2], run.pictureFrame[3]) * 0.03));
+    return [Math.round(p[0] - side / 2), Math.round(p[1] - side / 2), side, side];
+  }
+
+  /**
+   * THE HANDS THAT SEE: an app whose controls the screen list mostly lacks (an editor that draws its own: Lightroom, DaVinci
+   * Resolve), where a task can only be done by looking. Each step of a run there goes with a picture of the whole window, to be
+   * acted on (picture.act): taken fresh, after whatever the last step did, under the same permission as any picture (this app's
+   * "Always", or the card once a run). The server plans it with a model that sees, and may click and drag at places in it.
+   */
+  function handsAllowed(run) {
+    return bool("desktop.agent.hands", true) && canPicture && typeof driver.clickAt === "function" && !picturesNever(run);
+  }
+  function handsOn(run) {
+    if (!handsAllowed(run)) return false;
+    // Once a run has seen to act, it goes on seeing; and a task of more than one step sees from its second, in any app
+    // (desktop.agent.handsEverywhere): like a person at the computer, it looks at what its last step did before the next.
+    if (run.hands) return true;
+    if (run.mode === "do" && run.step > 0 && bool("desktop.agent.handsEverywhere", true)) return true;
+    const app = squash(appLabel(run)).toLowerCase();
+    const named = list("desktop.agent.handsApps", HANDS_APPS).some((n) => typeof n === "string" && n.trim() && app.includes(n.trim().toLowerCase()));
+    if (named) return true;
+    // Few real controls listed: the lines read off the window (o…), words and headings, the menu bar and the window's own
+    // minimise, maximise and close are not the app's working surface.
+    const controls = elementsOf(run.snapshot).filter((e) => e && e.ocr !== true && !/^o/.test(str(e.id))
+      && !NOT_CONTROLS.test(str(e.role)) && !TITLE_BAR.test(squash(e.label))).length;
+    return controls < Math.max(0, num("desktop.agent.handsBelow", 3));
+  }
+
+  /** A fresh picture of the whole front window for this step, or null (none allowed, none taken, a refused window). */
+  async function handsPicture(run) {
+    const policy = await picturePolicy(run);
+    if (!alive(run) || policy === "never") return null;
+    const look = await race(run, takeLook(run));
+    if (!alive(run) || look === ABORTED || !look || look.ok !== true || !look.image) return null;
+    if (lookRefusal(look, run.snapshot)) return null;
+    const frame = look.window.frame.slice();
+    let file;
+    try {
+      file = await race(run, Promise.resolve().then(() => d.crop(look, frame)));
+    } catch (e) {
+      log(`agent ${run.tag}: hands crop failed: ${errText(e)}`);
+      return null;
+    }
+    if (!alive(run) || !file || typeof file !== "object" || !hasBytes(file.data) || !/^image\/(?:jpe?g|png|webp)\b/i.test(str(file.mime))) return null;
+    if (byteSize(file.data) > MAX_PICTURE_BYTES) return null;
+    const shows = isFrame(file.frame) && file.frame[2] > 0 && file.frame[3] > 0 ? file.frame.slice() : frame;
+    const pic = { image: { mime: str(file.mime).toLowerCase(), data: file.data }, picture: { region: "window", act: true }, frame: shows };
+    if (policy === "ask" && !(await askPermission(run, pic))) return null;
+    return alive(run) ? pic : null;
+  }
+
   /** What is being looked at, on the screen and on the card, and the step
    *  input that sends it. */
   function withPicture(run, pic, input) {
@@ -1811,7 +1918,12 @@ function createAgent(deps) {
    */
   async function lookAgain(run, input) {
     log(`agent ${run.tag}: the answer needs the picture`);
-    const pic = !run.pictureSent && !run.acted && run.look && run.look.image ? await allowedPicture(run) : null;
+    // A TASK THAT NEEDS TO SEE: what it has to work is not in the app's list. The hands take over: the whole window as it is
+    // now, to act on, and every step of the run after it sees too (run.hands), as a person working the app would.
+    const handsCan = run.mode === "do" && handsAllowed(run);
+    const pic = handsCan ? await handsPicture(run)
+      : !run.pictureSent && !run.acted && run.look && run.look.image ? await allowedPicture(run) : null;
+    if (pic && handsCan) run.hands = true;
     if (!alive(run)) return null;
     if (!pic) {
       // No look at all because the Mac has not let Tailzu see the screen:

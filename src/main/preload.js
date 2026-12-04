@@ -181,6 +181,11 @@ contextBridge.exposeInMainWorld("tailzuGuide", {
   toggleVoice: () => ipcRenderer.send("guide:voice"),
   // The finished card's button ("screenSettings"): main opens that page only.
   offer: (kind) => ipcRenderer.send("guide:offer", String(kind || "")),
+  // The card's own window (ask.js companion): what is drawn in it, as rectangles in its own coordinates, for the
+  // window's shape (at most eight, whole numbers); and a press on Blip, which opens the card. Neither carries anything else.
+  companionShape: (rects) => ipcRenderer.send("guide:shape", (Array.isArray(rects) ? rects : []).slice(0, 8)
+    .map((r) => ({ x: Math.round(Number(r && r.x) || 0), y: Math.round(Number(r && r.y) || 0), w: Math.round(Number(r && r.w) || 0), h: Math.round(Number(r && r.h) || 0) }))),
+  openCard: () => ipcRenderer.send("guide:openCard"),
   knobs: () => ipcRenderer.invoke("app:knobs"),
   onKnobs: (cb) => ipcRenderer.on("knobs", (_e, k) => cb(k)),
 });

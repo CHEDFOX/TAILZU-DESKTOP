@@ -28,6 +28,13 @@ const DEMO = params.has("demo");
 // screenshot is of exactly that moment of a bloom or a fold rather than of
 // whenever the browser got round to it.
 const CAPTURE = DEMO && params.has("capture");
+// TWO WINDOWS (ask.js, desktop.guide.companion): this page is loaded twice, each drawing its own half. "card" is the small
+// window that takes its own clicks: Blip over the pill, his antenna, and the card hanging from it. "marks" is the window over
+// the whole screen that never takes a click: the rings, the pen's marks and the peek over a text box. No layer: one window
+// draws all of it, as before (and the review page).
+const LAYER = params.get("layer") === "card" || params.get("layer") === "marks" ? params.get("layer") : "";
+const CARD_LAYER = LAYER === "card", MARKS_LAYER = LAYER === "marks";
+if (LAYER) document.documentElement.dataset.layer = LAYER;
 let mouseCalls = 0;     // the review page: how often it asked for the pointer (a peek never does)
 const bridge = window.tailzuGuide || fakeBridge();
 const reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;

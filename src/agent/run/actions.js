@@ -5,6 +5,9 @@ const { str, squash, clip } = require("./helpers.js");
 const { appWords } = require("./risk.js");
 
 /** The action line for the history, in the server's own line protocol. */
+/** A place in the picture as the planner writes it: "(x,y)". */
+const spot = (p) => (Array.isArray(p) && p.length === 2 ? `(${Math.round(Number(p[0]) || 0)},${Math.round(Number(p[1]) || 0)})` : "(?)");
+
 function actionLine(a) {
   const id = str(a.id);
   switch (a.kind) {
@@ -15,6 +18,9 @@ function actionLine(a) {
     case "scroll": return `SCROLL ${squash(a.dir) || "down"}${id ? " " + id : ""}`;
     case "focus": return `FOCUS ${id}`;
     case "open": return `OPEN ${clip(squash(a.app || a.text), 60)}`;
+    // A place in the picture, by the hands that see: where (0–1000 of the picture), and what it is.
+    case "click": return `${a.button === "right" ? "RIGHTCLICK" : a.count === 2 ? "DOUBLECLICK" : "CLICK"} ${a.id != null ? id : spot(a.at)}${a.label ? " | " + clip(squash(a.label), 60) : ""}`;
+    case "drag": return `DRAG ${spot(a.at)} -> ${spot(a.to)}${a.label ? " | " + clip(squash(a.label), 60) : ""}`;
     default: return clip(str(a.kind).toUpperCase(), 20);
   }
 }
@@ -33,6 +39,9 @@ function fingerprint(a, target) {
     case "type": return `type|${who}|${squash(a.text)}`;
     case "scroll": return `scroll|${who}|${squash(a.dir).toLowerCase() || "down"}`;
     case "open": return `open|${appWords(a.app || a.text).join(" ")}`;
+    // Where it clicks is what it clicks: the same place three times is the loop, not every click.
+    case "click": return `click|${a.id != null ? who || str(a.id) : spot(a.at)}|${a.button === "right" ? "right" : "left"}|${a.count === 2 ? 2 : 1}`;
+    case "drag": return `drag|${spot(a.at)}|${spot(a.to)}`;
     default: return `${a.kind}|${who}`;
   }
 }
@@ -53,6 +62,8 @@ function confirmText(a, target) {
     case "open": return `Open ${clip(squash(a.app || a.text), 60)}?`;
     case "scroll": return `Scroll ${squash(a.dir) || "down"}?`;
     case "focus": return name ? `Go to ${name}?` : "Go there?";
+    case "click": return a.label ? `Click “${clip(squash(a.label), 60)}”?` : "Click there?";
+    case "drag": return a.label ? `Drag “${clip(squash(a.label), 60)}”?` : "Drag it?";
     default: return "Go ahead?";
   }
 }
@@ -68,6 +79,8 @@ function acting(a, target) {
     case "scroll": return `Scrolling ${squash(a.dir) || "down"}`;
     case "focus": return name ? `Going to ${name}` : "Going there";
     case "open": return `Opening ${clip(squash(a.app || a.text), 60)}`;
+    case "click": return a.label ? `Clicking “${clip(squash(a.label), 60)}”` : "Clicking";
+    case "drag": return a.label ? `Moving “${clip(squash(a.label), 60)}”` : "Dragging";
     default: return "Working";
   }
 }
