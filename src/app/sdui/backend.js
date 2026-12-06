@@ -76,12 +76,10 @@ async function api(path, body, method) {
   // A path, never an address: "…x0bot.com" + ".evil.com/x" is another host,
   // and the account's token would go with it.
   if (typeof path !== "string" || path[0] !== "/") throw new Error("not an API path: " + path);
-  const tok = await bearer();
-  const headers = { "Content-Type": "application/json" };
-  if (tok) headers.Authorization = "Bearer " + tok;
-  const res = await fetch(ENV.baseUrl + path, {
+  // The token goes with it, renewed and the request sent again once if the server says 401 (auth.js authedFetch).
+  const res = await authedFetch(ENV.baseUrl + path, {
     method: method || "POST",
-    headers,
+    headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {

@@ -199,7 +199,10 @@ function outboxBox() {
 async function outboxSend(path, body) {
   const tok = await bearer();
   if (!tok) throw Object.assign(new Error("signed out"), { status: 401 });
-  const res = await fetch(ENV.baseUrl + path, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok }, body: JSON.stringify(body) });
+  const init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const res = typeof authedFetch === "function"
+    ? await authedFetch(ENV.baseUrl + path, init)
+    : await fetch(ENV.baseUrl + path, Object.assign({}, init, { headers: Object.assign({}, init.headers, { Authorization: "Bearer " + tok }) }));
   if (!res.ok) throw Object.assign(new Error("outbox " + res.status), { status: res.status });
   return res.json().catch(() => null);
 }

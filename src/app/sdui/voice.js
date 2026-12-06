@@ -84,12 +84,9 @@ async function micStart(path, n) {
       fd.append("audio", new Blob(chunks, { type }), "audio." + (type.indexOf("ogg") !== -1 ? "ogg" : "webm"));
       fd.append("targetApp", "Desktop");
       fd.append("language", String(n.props?.language || "auto"));
-      const tok = await bearer();
-      const res = await fetch(ENV.baseUrl + "/v1/transcribe-clean", {
-        method: "POST",
-        headers: tok ? { Authorization: "Bearer " + tok } : {},
-        body: fd,
-      });
+      const res = typeof authedFetch === "function"
+        ? await authedFetch(ENV.baseUrl + "/v1/transcribe-clean", { method: "POST", body: fd })
+        : await (async () => { const tok = await bearer(); return fetch(ENV.baseUrl + "/v1/transcribe-clean", { method: "POST", headers: tok ? { Authorization: "Bearer " + tok } : {}, body: fd }); })();
       if (!res.ok) throw worded(statusText(res.status), "transcribe → " + res.status);
       const j = await res.json();
       // The written text only: an empty cleanedText is the server deciding

@@ -304,9 +304,12 @@ function mediaStop() {
 async function mediaSound(url, src) {
   const had = MEDIA_SOUNDS.get(url);
   if (had) return had;
-  const headers = {};
-  if (src.path) { const tok = await bearer(); if (tok) headers.Authorization = "Bearer " + tok; }
-  const res = await fetch(src.path ? ENV.baseUrl + src.path : src.web, { headers });
+  // The API's own sounds go with the account's token (renewed once on a 401); a sound from the web goes with none.
+  const withToken = typeof authedFetch === "function" ? authedFetch : async (u, init) => {
+    const tok = await bearer();
+    return fetch(u, Object.assign({}, init, { headers: tok ? { Authorization: "Bearer " + tok } : {} }));
+  };
+  const res = src.path ? await withToken(ENV.baseUrl + src.path, { headers: {} }) : await fetch(src.web, { headers: {} });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     let said = "";
