@@ -28,3 +28,33 @@ test("why it signed out is written to auth.log: Supabase's refusals, the window'
   assert.match(MAIN, /signed out from the window \(they chose to\)/);
   assert.match(MAIN, /sessionFile\.unreadable\(\)/);
 });
+
+test("one copy holds the sign-in: the lock is taken before session.json is read, and a second copy never reads, renews or writes it", () => {
+  const lock = MAIN.indexOf("const primaryInstance = app.requestSingleInstanceLock();");
+  assert.ok(lock > 0, "the lock is taken");
+  assert.ok(lock > MAIN.indexOf('app.setPath("userData", own);'), "after the Store copy chose its folder (the lock lives there)");
+  assert.ok(lock < MAIN.indexOf("const sessionPath ="), "before the sign-in's file is named or read");
+  assert.match(MAIN, /function loadSession\(\) \{ return primaryInstance \? sessionFile\.load\(\) : null; \}/);
+  assert.match(MAIN, /function saveSession\(v\) \{\n  if \(!primaryInstance\) return;/);
+  assert.match(MAIN, /if \(!primaryInstance \|\| !authSession \|\| !authSession\.refresh_token\) return;\n  return refresher\.refresh\(\);/);
+  assert.equal((MAIN.match(/requestSingleInstanceLock\(\)/g) || []).length, 1, "taken once");
+  // A tulmi:// link a second copy was started with is handed to the first, not opened in a window of its own.
+  assert.match(MAIN, /app\.whenReady\(\)\.then\(\(\) => \{\n  \/\/ A second copy hands its link[^\n]*\n  if \(!primaryInstance\) return;/);
+});
+
+test("a save that did not land is said and tried again, and the renewal looks at the file first", () => {
+  assert.match(MAIN, /the sign-in could not be saved \(\$\{sessionFile\.lastError\(\) \|\| "unknown"\}\); trying again/);
+  assert.match(MAIN, /newer: \(\) => newerOnDisk\(\),/);
+  assert.match(MAIN, /keepSaved\(\); void refreshSession\(\);/);
+});
+
+test("the window's 401 is renewed once and sent again, at a pace, and signs out only when the account is gone", () => {
+  assert.match(MAIN, /ipcMain\.handle\("app:sessionRenew"/);
+  assert.match(MAIN, /desktop\.auth\.forceRenewMs", 30000/);
+  const preload = fs.readFileSync(path.join(__dirname, "preload.js"), "utf8");
+  assert.match(preload, /renewSession: \(\) => ipcRenderer\.invoke\("app:sessionRenew"\)/);
+  const auth = fs.readFileSync(path.join(__dirname, "..", "app", "sdui", "auth.js"), "utf8");
+  assert.match(auth, /async function authedFetch\(url, init\)/);
+  const backend = fs.readFileSync(path.join(__dirname, "..", "app", "sdui", "backend.js"), "utf8");
+  assert.match(backend, /const res = await authedFetch\(ENV\.baseUrl \+ path, \{/);
+});

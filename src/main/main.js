@@ -119,6 +119,14 @@ if (process.windowsStore) {
   } catch { /* the default still works */ }
 }
 
+// ONE COPY HOLDS THE SIGN-IN. The lock is taken here, before the sign-in is read (it is kept in userData, which the Store copy has
+// just chosen). A second launch (the shortcut clicked while the app sits in the tray, an "Open X0 Bot" tulmi:// link on Windows)
+// used to read session.json, and could renew it before it quit: the copy still running then held a spent token, and Supabase ends
+// the whole sign-in when a spent token is presented again. Now a second copy never reads, renews or writes the sign-in; it hands its
+// click to the first (second-instance, below) and quits.
+const primaryInstance = app.requestSingleInstanceLock();
+if (!primaryInstance) app.quit();
+
 // ---- Config -----------------------------------------------------------------
 // Dev: desktop/config.json (next to this file). Packaged: the asar is read-only,
 // so config lives in the per-user data dir (%APPDATA%/tailzu-desktop on Windows,
@@ -157,8 +165,34 @@ function authLog(line) {
   } catch { /* the log is no reason to stop */ }
 }
 if (storeMoveNote) authLog(storeMoveNote);
-function loadSession() { return sessionFile.load(); }
-function saveSession(v) { sessionFile.save(v); }
+function loadSession() { return primaryInstance ? sessionFile.load() : null; }
+// The refresh token the file was last known to hold (read at launch, or written whole by this copy). A file holding another one was
+// written by another copy of the app since (newerOnDisk); a save that did not land leaves the file behind ours (unsaved).
+let savedRefresh = null;
+let unsaved = false;
+function saveSession(v) {
+  if (!primaryInstance) return;
+  const ok = sessionFile.save(v);
+  if (ok) { savedRefresh = (v && v.refresh_token) || null; if (unsaved) authLog("the sign-in is saved again"); unsaved = false; return; }
+  // The file still holds the token before this one, which Supabase has spent: said, and saved again at the next chance (keepSaved).
+  if (!unsaved) authLog(`the sign-in could not be saved (${sessionFile.lastError() || "unknown"}); trying again`);
+  unsaved = !!v;
+}
+/** A save that did not land, tried again (before a renewal, and on the keep-fresh timer). */
+function keepSaved() { if (unsaved && authSession) saveSession(authSession); }
+/**
+ * THE FILE MOVED ON: a session on disk with a refresh token neither this copy's nor the one it last saved there. Another copy of the
+ * app renewed and saved it (an update's old and new copies overlapping, say), so its token is the live one and ours is spent: taken
+ * before renewing (sessionRefresh.js LOOK FIRST). A file BEHIND ours (our save did not land) is not taken: ours is saved again.
+ */
+function newerOnDisk() {
+  if (!primaryInstance || !authSession || !authSession.refresh_token) return null;
+  keepSaved();
+  if (unsaved) return null;
+  const disk = sessionFile.load();
+  if (!disk || !disk.refresh_token || disk.refresh_token === authSession.refresh_token || disk.refresh_token === savedRefresh) return null;
+  return disk;
+}
 
 // ---- The bootstrap, in this process too ---------------------------------------
 // THE MAIN PROCESS ASKS THE SERVER ITSELF.
@@ -866,9 +900,11 @@ function toneLabel(id) {
 let runner = null;                 // Tailzu Code on this computer (setupRunner, below)
 let notices = null;                // the server's notifications on this computer (setupNotices, below)
 let authSession = loadSession();   // { access_token, refresh_token, expires_at }; null until ready when the file is sealed
+savedRefresh = (authSession && authSession.refresh_token) || null;
 // Registered before every other `ready` handler, so the runner, the notices and the windows find the session already open.
 app.whenReady().then(() => {
-  if (!authSession && sessionFile.locked()) authSession = loadSession();
+  if (!primaryInstance) return;
+  if (!authSession && sessionFile.locked()) { authSession = loadSession(); savedRefresh = (authSession && authSession.refresh_token) || null; }
   else if (authSession && sessionFile.plain() && sessionFile.canSeal()) saveSession(authSession);
   // A saved sign-in that is there and cannot be opened (the system's key for it changed or was lost): signed out, and said why.
   if (!authSession && sessionFile.unreadable()) authLog("signed out: the saved sign-in is there but could not be opened (its key changed)");
@@ -951,14 +987,30 @@ const refresher = createRefresher({
   get: () => authSession,
   adopt: (raw) => adoptSession(raw),
   reload: () => loadSession(),
+  newer: () => newerOnDisk(),
   stale: () => tokenStale(),
   // Signed out for real: fall back to the device tone rather than keep showing an account this process can no longer reach.
   signedOut: () => { signedOut(); refreshTray(); },
   log: authLog,
 });
 async function refreshSession() {
-  if (!authSession || !authSession.refresh_token) return;
+  if (!primaryInstance || !authSession || !authSession.refresh_token) return;
   return refresher.refresh();
+}
+
+/**
+ * The server said 401 with a token this copy thinks is good (a clock running behind, a session renewed elsewhere): one renewal is
+ * forced. Not more than once every desktop.auth.forceRenewMs (30 s): a server refusing for another reason does not get a renewal on
+ * every request, and every renewal is one more token to keep in step.
+ */
+let forcedAt = 0;
+async function forceRenewal() {
+  if (!authSession || !authSession.refresh_token) return;
+  const now = Date.now();
+  if (now - forcedAt < num("desktop.auth.forceRenewMs", 30000)) return;
+  forcedAt = now;
+  authSession.expires_at = 0;   // tokenStale() reads this as spent
+  await refreshSession();
 }
 // Really quitting (no handler held the quit back): nothing renews on the way out, so nothing is renewed and then lost.
 app.on("will-quit", () => { refresher.hold(); });
@@ -976,9 +1028,9 @@ async function apiJson(path, init) {
   // that drifted, a session revoked elsewhere. Force one renewal and retry,
   // rather than leaving the tray permanently unable to read its own account.
   if (res.status === 401 && authSession && authSession.refresh_token) {
-    authSession.expires_at = 0;   // tokenStale() reads this as spent
-    await refreshSession();
-    if (signedIn()) res = await send();
+    const before = tokenNow();
+    await forceRenewal();
+    if (signedIn() && tokenNow() !== before) res = await send();
   }
   if (!res.ok) throw new Error(path + " → " + res.status);
   return res.json();
@@ -2665,6 +2717,13 @@ ipcMain.handle("app:session", async (e) => {
   await refreshSession();
   return forWindow(authSession);
 });
+// The window's request was refused (401) with the token it holds: renewed here once (forceRenewal's pace), and the token it should
+// try again with. Null only once the account is really gone; the window shows the sign-in then, and not before.
+ipcMain.handle("app:sessionRenew", async (e) => {
+  if (!fromApp(e)) return null;
+  await forceRenewal();
+  return forWindow(authSession);
+});
 // A screenshot for the Bots app's Attach (media.js): on a Mac, the system's own
 // picker (drag over an area, or Space and click a window; Esc is nothing). The
 // picture comes back as bytes and the file is gone at once. Where there is no
@@ -3520,9 +3579,9 @@ async function authorizedFetch(p, init) {
   };
   let res = await send();
   if (res.status === 401 && authSession && authSession.refresh_token) {
-    authSession.expires_at = 0;
-    await refreshSession();
-    if (signedIn()) res = await send();
+    const before = tokenNow();
+    await forceRenewal();
+    if (signedIn() && tokenNow() !== before) res = await send();
   }
   return res;
 }
@@ -4299,10 +4358,8 @@ ipcMain.on("live-partial", (e, payload) => {
 // Now a second launch hands the click to the copy that is already running, and
 // that copy opens the window — which is the only sensible answer to someone
 // who just asked for the app and is looking at a desktop.
-const primaryInstance = app.requestSingleInstanceLock();
-if (!primaryInstance) {
-  app.quit();
-} else {
+// The lock was taken at the top, before the sign-in was read (primaryInstance).
+if (primaryInstance) {
   // A tulmi:// link opened while the app runs (Windows, Linux) arrives here,
   // in the second launch's arguments.
   app.on("second-instance", (_e, argv) => {
@@ -4325,6 +4382,8 @@ try {
 // macOS hands a link to the running app (or to the one it starts) here.
 app.on("open-url", (e, url) => { e.preventDefault(); openFromLink(url); });
 app.whenReady().then(() => {
+  // A second copy hands its link to the first (second-instance) and opens nothing itself: a window here would ask for the sign-in.
+  if (!primaryInstance) return;
   // A link that started the app: macOS's came before ready, Windows' and Linux's are in its arguments.
   const first = pendingLink || process.argv.find((a) => /^tulmi:/i.test(String(a)));
   pendingLink = null;
@@ -4523,7 +4582,7 @@ app.whenReady().then(() => {
   // Keep the access token ahead of the hotkey. Renewing on a timer means
   // tokenNow() is valid when a key is pressed; renewing on demand would spend
   // a network round-trip out of the start of someone's sentence.
-  const keepFresh = setInterval(() => { void refreshSession(); }, num("desktop.auth.keepFreshMs", 600000));
+  const keepFresh = setInterval(() => { keepSaved(); void refreshSession(); }, num("desktop.auth.keepFreshMs", 600000));
   app.on("will-quit", () => { clearInterval(keepFresh); clearTimeout(bootTimer); clearTimeout(latestTimer); frontApp.shutDown(); });
 
   if (app.isPackaged && cfg.autoStart) {

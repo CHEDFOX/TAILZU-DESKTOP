@@ -17,15 +17,18 @@ function rig(answers, o = {}) {
     fetch: async (_url, init) => {
       st.sent.push(JSON.parse(init.body).refresh_token);
       const a = queue.shift();
-      if (typeof a === "function") return a();
+      if (typeof a === "function") return a(init);
       if (a instanceof Error) throw a;
       return a;
     },
     url: "https://sb/auth/v1/token?grant_type=refresh_token",
     anonKey: "anon",
     get: () => st.session,
-    adopt: (raw) => { st.adopted.push(raw); st.session = raw ? { access_token: raw.access_token, refresh_token: raw.refresh_token, expires_at: 9e9 } : null; },
+    adopt: (raw) => { st.adopted.push(raw); st.session = raw ? { access_token: raw.access_token, refresh_token: raw.refresh_token, expires_at: raw.expires_at ?? 9e9 } : null; },
     reload: () => st.disk,
+    ...(o.newer ? { newer: () => o.newer(st) } : {}),
+    timeoutMs: o.timeoutMs ?? 1000,
+    retryMs: o.retryMs ?? 5,
     stale: () => !!st.session && st.session.expires_at < 1,
     signedOut: () => { st.out += 1; },
     settleMs: o.settleMs ?? 200,
@@ -72,7 +75,7 @@ test("a spent token: the file is read again, and a newer token another copy save
 test("held (quitting, or an update going in): no new renewal; settle waits for the one under way and its token is saved", async () => {
   let finish;
   const slow = () => new Promise((res) => { finish = () => res(json(200, { access_token: "a2", refresh_token: "r2" })); });
-  const { r, st } = rig([slow]);
+  const { r, st } = rig([slow, json(200, { access_token: "a3", refresh_token: "r3" })]);
   const under = r.refresh();
   const settled = r.settle();
   setTimeout(() => finish(), 20);
@@ -118,8 +121,50 @@ test("why it signed out is written down, in Supabase's own words, and never a to
   assert.ok(!leaky.st.log.join(" ").includes("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"));
   assert.ok(!st.log.join(" ").includes("a1"));
   // Not a no: kept, and said so.
-  const kept = rig([json(503, {})]);
+  const kept = rig([json(503, {}), json(503, {})]);
   await kept.r.refresh();
   assert.strictEqual(kept.st.out, 0);
   assert.ok(kept.st.log.some((l) => /^renewal not made, kept signed in: 503/.test(l)));
+});
+
+test("look first: a newer token another copy saved is taken before renewing, and the spent one in memory is never sent", async () => {
+  // Another copy renewed and saved r2 (still stale here): r2 is renewed, r1 never leaves.
+  const { r, st } = rig([json(200, { access_token: "a3", refresh_token: "r3" })], { newer: () => ({ access_token: "a2", refresh_token: "r2", expires_at: 0 }) });
+  await r.refresh();
+  assert.deepStrictEqual(st.sent, ["r2"]);
+  assert.strictEqual(st.session.refresh_token, "r3");
+  assert.ok(st.log.some((l) => /newer sign-in was on disk; taken before renewing/.test(l)));
+  // It renewed a moment ago: its fresh token is taken and nothing is sent at all.
+  const fresh = rig([], { newer: () => ({ access_token: "a2", refresh_token: "r2", expires_at: 9e9 }) });
+  await fresh.r.refresh();
+  assert.deepStrictEqual(fresh.st.sent, []);
+  assert.strictEqual(fresh.st.session.refresh_token, "r2");
+  // Nothing newer: renewed as before.
+  const same = rig([json(200, { access_token: "a2", refresh_token: "r2" })], { newer: () => null });
+  await same.r.refresh();
+  assert.deepStrictEqual(same.st.sent, ["r1"]);
+});
+
+test("a lost answer is sent again at once, inside Supabase's reuse window, and the new pair is kept", async () => {
+  const { r, st } = rig([new Error("socket hang up"), json(200, { access_token: "a2", refresh_token: "r2" })]);
+  await r.refresh();
+  assert.deepStrictEqual(st.sent, ["r1", "r1"]);
+  assert.strictEqual(st.session.refresh_token, "r2");
+  assert.strictEqual(st.out, 0);
+  assert.ok(st.log.some((l) => /renewal got no answer \(socket hang up\); sent again at once/.test(l)));
+  // A try that never answers is given up on, and sent again.
+  const hang = rig([() => new Promise(() => {}), json(200, { access_token: "a2", refresh_token: "r2" })], { timeoutMs: 30 });
+  await hang.r.refresh();
+  assert.deepStrictEqual(hang.st.sent, ["r1", "r1"]);
+  assert.strictEqual(hang.st.session.refresh_token, "r2");
+  // Offline twice: kept, as before, and sent once more only.
+  const off = rig([new Error("offline"), new Error("offline")]);
+  await off.r.refresh();
+  assert.deepStrictEqual(off.st.sent, ["r1", "r1"]);
+  assert.strictEqual(off.st.session.refresh_token, "r1");
+  assert.strictEqual(off.st.out, 0);
+  // A refusal is not sent again.
+  const no = rig([json(400, { error: "invalid_grant" })]);
+  await no.r.refresh();
+  assert.deepStrictEqual(no.st.sent, ["r1"]);
 });

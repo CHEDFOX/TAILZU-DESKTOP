@@ -10,6 +10,14 @@
 //            for, up to a few seconds, and its new token saved, before the installer is started (settle()).
 //   RE-READ  a renewal refused for a spent token reads the file again first: another copy of this app may have renewed and saved since
 //            (an update's old and new copies overlap for a moment). A newer token there is taken and tried once.
+//   LOOK FIRST  Supabase does not just refuse a spent token: presented again outside its short reuse window (10 seconds by default),
+//            it is read as stolen and the WHOLE sign-in is ended, the newest token with it. So reading the file again after a refusal
+//            (RE-READ) comes too late to save anything. Before every renewal the file is read (newer()): a newer token another copy of
+//            this app saved there is taken, and the spent one in memory is never sent.
+//   LOST ANSWER  A renewal the server made whose answer never arrived (Wi-Fi dropping, a laptop going to sleep, a proxy timing out)
+//            left the old token in memory, spent, to be sent at the next try, minutes later: the whole sign-in ended. Now each try
+//            gives up after a few seconds, and one that got no answer is sent again at once, inside that reuse window, where Supabase
+//            answers with the same new pair instead of ending anything.
 //   ONLY A REAL NO SIGNS OUT. Signed out only when Supabase itself says the sign-in is gone (400 or 401 with its own error: invalid
 //            grant, a refresh token not found or already used, a session not found). Anything else (a proxy's 403 or 407, a captive
 //            portal's page, a 404 from a network in the way, a 429) keeps the session and tries again later, as being offline does.
@@ -36,6 +44,9 @@ function refusedForGood(status, body) {
  *   get()              the session in memory ({ access_token, refresh_token, expires_at } or null)
  *   adopt(raw)         takes a new session (or null): keeps it and saves it
  *   reload()           the session as it is on disk now (or null)
+ *   newer()            optional: a session on disk newer than the one in memory (another copy of the app renewed and saved it), or null
+ *   timeoutMs          how long one try waits for Supabase's answer (default 7000)
+ *   retryMs            the wait before a try that got no answer is sent again (default 800)
  *   stale()            whether the access token needs renewing
  *   signedOut()        what happens once the sign-in is gone
  *   log(line)          what happened, for auth.log: never a token, only statuses and Supabase's own error words
@@ -66,21 +77,58 @@ function createRefresher(o) {
     if (holdTimer && typeof holdTimer.unref === "function") holdTimer.unref();
   }
 
-  async function once(token) {
-    const res = await o.fetch(o.url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", apikey: o.anonKey },
-      body: JSON.stringify({ refresh_token: token }),
+  const timeoutMs = o.timeoutMs || 7000;
+  const retryMs = o.retryMs == null ? 800 : o.retryMs;
+
+  /** One try, given up after timeoutMs. Throws when no answer came (offline, cut off, timed out). */
+  async function attempt(token) {
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    let timer = null;
+    // Given up on by the clock as well as by the signal: a fetch that ignored the signal would otherwise hold the renewal for ever.
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => { try { if (ctl) ctl.abort(); } catch { /* gone */ } reject(Object.assign(new Error("timed out"), { name: "AbortError" })); }, timeoutMs);
     });
-    if (res.ok) return { ok: true, session: await res.json() };
-    let body = null;
-    try { body = await res.json(); } catch { body = null; }
-    return { ok: false, status: res.status, body };
+    try {
+      const res = await Promise.race([o.fetch(o.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: o.anonKey },
+        body: JSON.stringify({ refresh_token: token }),
+        ...(ctl ? { signal: ctl.signal } : {}),
+      }), late]);
+      if (res.ok) return { ok: true, session: await res.json() };
+      let body = null;
+      try { body = await res.json(); } catch { body = null; }
+      return { ok: false, status: res.status, body };
+    } finally { if (timer) clearTimeout(timer); }
+  }
+
+  /**
+   * A try, and once more at once when it got no answer or a server error: the server may have renewed and the answer been lost, and
+   * inside Supabase's reuse window the same token is answered with the same new pair. A second no-answer is thrown, as before.
+   */
+  async function once(token) {
+    let first;
+    try { first = await attempt(token); } catch (e) { first = { lost: e }; }
+    if (!first.lost && !(first.status >= 500)) return first;
+    log(first.lost ? `renewal got no answer (${String((first.lost && first.lost.name === "AbortError" ? "timed out" : first.lost.message) || first.lost).slice(0, 60)}); sent again at once` : `renewal answered ${first.status}; sent again at once`);
+    if (retryMs > 0) await new Promise((r) => setTimeout(r, retryMs));
+    return attempt(token);
   }
 
   async function run() {
-    const s = o.get();
+    let s = o.get();
     if (!s || !s.refresh_token) return;
+    // LOOK FIRST: another copy of this app may have renewed since; its token is the live one, and ours must not be sent.
+    try {
+      const fresh = typeof o.newer === "function" ? o.newer() : null;
+      if (fresh && fresh.refresh_token && fresh.refresh_token !== s.refresh_token) {
+        log("a newer sign-in was on disk; taken before renewing");
+        o.adopt(fresh);
+        s = o.get();
+        if (!s || !s.refresh_token) return;
+        if (!o.stale()) return;
+      }
+    } catch { /* the file is no reason not to renew */ }
     try {
       let r = await once(s.refresh_token);
       if (!r.ok && refusedForGood(r.status, r.body)) {
