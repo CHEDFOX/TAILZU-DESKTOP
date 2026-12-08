@@ -229,7 +229,7 @@ native/                 helpers built per OS (not JavaScript)
 
 scripts/                run by hand or by CI, never shipped
   gen-icon.js           the tray icons (npm run icon)
-  gen-app-icon.py       every app icon from the master picture
+  gen-app-icon.py       every app icon (mac, Windows .ico, Linux, Store tiles) from the visor icon SVG in TAILZU-FRONTEND; --store DIR adds the .icns and sizes to hand over
   gen-field.js          neuralField.html from TAILZU-FRONTEND's page (npm run field)
   nativeCheck.js        CI: the Mac and Windows helpers, run where they can be
 

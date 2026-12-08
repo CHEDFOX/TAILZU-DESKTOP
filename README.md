@@ -70,7 +70,7 @@ scripts/gen-field.js).
 
 ```
 npm install
-npm run icon          # generate the tray icons (one-time; the app icons are committed, see scripts/gen-app-icon.py)
+npm run icon          # generate the tray icons (one-time; the app icons are the visor icon, rounded, committed: `python3 scripts/gen-app-icon.py`)
 cp config.example.json config.json   # optional — only baseUrl is needed
 npm start
 ```
