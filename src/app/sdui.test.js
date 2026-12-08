@@ -1164,3 +1164,16 @@ test("the window asks for nothing until every script has run, so the first scree
   await new Promise((r) => setTimeout(r, 0));
   assert.deepStrictEqual(asked, [true], "asked once the page is in, with media.js's FileUpload declared");
 });
+
+test("a node that takes a hold: wrapped without taking space, the hold and the tap kept apart", () => {
+  const p = page();
+  p.ctx.__n = { type: "Stack", props: {}, children: [{ type: "Text", props: { content: "文A" } }], on: { onPress: { kind: "toast", message: "tap" }, onLongPress: { kind: "toast", message: "hold" } } };
+  const html = p.run("handlers = []; node(__n)");
+  assert.match(html, /<div class="tz-hold" data-hold="h\d+" style="display:contents">/);
+  // both actions are bound: the hold on the wrapper, the tap on the node itself
+  assert.strictEqual(p.run("handlers.length"), 2);
+  assert.match(html, /data-h="h\d+"/);
+  // a node without a hold is drawn as before
+  p.ctx.__m = { type: "Stack", props: {}, children: [], on: { onPress: { kind: "toast", message: "tap" } } };
+  assert.doesNotMatch(p.run("handlers = []; node(__m)"), /tz-hold/);
+});

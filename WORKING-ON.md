@@ -26,6 +26,11 @@ Xobe's field since 20 Nov but the capability was never declared, so the server s
 tiny bot of its kind (personBot.js reads `kind`; mention.js mfBotFace), never a dot. "@" with nobody to show draws the screen's
 `addPeople`, a small + and "add people" (capability `MentionAdd`, app.html .tz-mf-add), which opens Xobe's add-a-person card.
 Needs a new installer. TAILZU-BACKEND/docs/talk-door.md section 2.
+## 2 Dec: HOLD, ON A COMPUTER
+
+A server node's `on.onLongPress` now works here as on the phone: the mouse held down on it (500 ms, `desktop.hold.ms`) or a right
+click runs it, and the tap that ends a hold does not also run its onPress (sdui/nodes.js holdWrap, bindHolds). First use: the Wall's
+translate mark, held to choose another language.
 
 ## 2 Dec: AN UPDATE NO LONGER SIGNS ANYONE OUT
 
