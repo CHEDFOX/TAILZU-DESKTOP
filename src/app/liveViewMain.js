@@ -14,6 +14,12 @@
  *   - every permission refused (camera, microphone, location, notifications, screen…), and nothing downloaded.
  *
  * A webview asked for by anything but the app window is refused.
+ *
+ * ONE EXCEPTION: a SiteView's webview (siteViewMain.js) keeps its own partition, "persist:x0-site-<host>" (a site the person signs in
+ * to stays signed in). `sites.has(partition)` must say that partition was registered by the window's `site:open` first; the name must be
+ * exactly that form with a valid host. It gets the same locked preferences and NO preload, and siteViewMain's own navigation rules
+ * (its `hosts`, https only) in place of "within its own site". Any other partition a webview asks for is forced to "tz-live" as before;
+ * a site-looking partition that was not registered is refused.
  */
 "use strict";
 
@@ -33,15 +39,16 @@ function staysHome(from, to) {
 }
 
 /** The preferences a live page runs with, whatever it asked for (pure; liveView.test.js). */
-function lockPrefs(wp, preload) {
+function lockPrefs(wp, preload, partition) {
   const zoom = typeof wp.zoomFactor === "number" ? wp.zoomFactor : undefined;
   for (const k of Object.keys(wp)) delete wp[k];
   Object.assign(wp, {
-    preload, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true,
+    nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true,
     webSecurity: true, allowRunningInsecureContent: false, plugins: false, experimentalFeatures: false, webviewTag: false,
-    navigateOnDragDrop: false, spellcheck: false, partition: LIVE_PARTITION, javascript: true, images: true,
+    navigateOnDragDrop: false, spellcheck: false, partition: partition || LIVE_PARTITION, javascript: true, images: true,
     // A new window is never made (setWindowOpenHandler denies every one), but the handler must hear it, to tell the window.
     disablePopups: false,
+    ...(preload ? { preload } : {}),
     ...(zoom ? { zoomFactor: zoom } : {}),
   });
   return wp;
@@ -50,7 +57,7 @@ function lockPrefs(wp, preload) {
 /**
  * Wire it up. `isAppWindow(contents)` says whether a webContents is the app window's. Call once, before the window opens.
  */
-function setupLiveViews({ app, session, path, isAppWindow }) {
+function setupLiveViews({ app, session, path, isAppWindow, sites, siteHostOfPartition }) {
   const preload = path.join(__dirname, "liveViewGuest.js");
   let sessionReady = false;
   const lockSession = () => {
@@ -66,11 +73,22 @@ function setupLiveViews({ app, session, path, isAppWindow }) {
   app.on("web-contents-created", (_e, contents) => {
     contents.on("will-attach-webview", (e, wp, params) => {
       if (!isAppWindow(contents) || !START.test(String((params && params.src) || ""))) { e.preventDefault(); return; }
+      const want = String((params && params.partition) || "");
+      if (sites && siteHostOfPartition && siteHostOfPartition(want)) {
+        if (!sites.has(want)) { e.preventDefault(); return; }
+        if (!/^https:\/\//i.test(String(params.src || ""))) { e.preventDefault(); return; }
+        sites.lock(want);
+        lockPrefs(wp, null, want);
+        params.partition = want; delete params.preload;
+        return;
+      }
       lockSession();
       lockPrefs(wp, preload);
       if (params) { params.partition = LIVE_PARTITION; delete params.preload; }
     });
     contents.on("did-attach-webview", (_e, guest) => {
+      const site = sites && sites.forGuest(guest);
+      if (site) { sites.wire(guest, site); return; }
       const tell = (url) => { try { if (!contents.isDestroyed()) contents.send("live:open", { guestId: guest.id, url: String(url || "").slice(0, 2000) }); } catch { /* the window went */ } };
       guest.setWindowOpenHandler(({ url }) => { tell(url); return { action: "deny" }; });
       guest.on("will-navigate", (ev, url) => { if (!staysHome(guest.getURL(), url)) { ev.preventDefault(); tell(url); } });

@@ -83,6 +83,39 @@ async function bearer() {
   return SESSION.access_token;
 }
 
+/**
+ * THE SERVER SAID 401 TO A TOKEN THIS WINDOW THOUGHT GOOD (a computer clock running behind, so the token ran out sooner than it
+ * seemed; a session renewed elsewhere). The window used to show "Your session has expired. Sign in again" there and then, while
+ * the account was still signed in: to the person, a sign-out. Now the main process renews once and the request goes again; the
+ * sign-in is shown only when the main process says the account is really gone. A main process older than renewSession hands back
+ * the token it has (session), and a request with the same token is not sent twice.
+ */
+async function renewedBearer() {
+  if (!SESSION) return null;
+  const app = window.tailzuApp || {};
+  const renew = typeof app.renewSession === "function" ? app.renewSession : app.session;
+  if (typeof renew !== "function") return null;
+  SESSION = (await renew()) || null;
+  if (!SESSION) { render(); return null; }
+  return SESSION.access_token;
+}
+
+/** fetch with the account's token, renewed and sent again once on a 401 (renewedBearer). */
+async function authedFetch(url, init) {
+  const go = (tok) => {
+    const headers = Object.assign({}, (init && init.headers) || {});
+    if (tok) headers.Authorization = "Bearer " + tok;
+    return fetch(url, Object.assign({}, init || {}, { headers }));
+  };
+  const tok = await bearer();
+  let res = await go(tok);
+  if (res.status === 401 && tok) {
+    const again = await renewedBearer();
+    if (again && again !== tok) res = await go(again);
+  }
+  return res;
+}
+
 /** Signed in (a Supabase session) or out (null). The main process keeps it
  *  and hands back the part this window holds. */
 async function setSession(raw) {

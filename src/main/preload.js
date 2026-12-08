@@ -83,9 +83,17 @@ contextBridge.exposeInMainWorld("tailzuApp", {
   // The token again, renewed by the main process when it is spent. It alone
   // holds the refresh token: two holders of one rotating token sign out.
   session: () => ipcRenderer.invoke("app:session"),
+  // The server said 401 to the token the window holds: the main process renews once and answers with the token to try again with
+  // (null only once the account is really gone).
+  renewSession: () => ipcRenderer.invoke("app:sessionRenew"),
   openExternal: (url) => ipcRenderer.send("app:openExternal", url),
   // A live page (liveView.js) wanted to leave: { guestId, url }. The window offers it only if the page's node allows.
   onLiveOpen: (cb) => ipcRenderer.on("live:open", (_e, m) => cb(m)),
+  // A site signed in on this computer (siteView.js). The session's cookies and storage are read, written and sent by the main
+  // process; these answer with { ok, partition }, a count, a yes. open: { site, hosts, at } (before the webview loads).
+  siteOpen: (a) => ipcRenderer.invoke("site:open", a),
+  siteStorage: (guestId) => ipcRenderer.invoke("site:storage", guestId),
+  siteSave: (guestId) => ipcRenderer.invoke("site:save", guestId),
   dictate: () => ipcRenderer.send("app:dictate"),
   // The bot on the screen listens (the main process records: src/dictation/windowVoice.js). cmd: "start" (a double-click:
   // mode "once" or "chat", the screen's pause), "stop" (a tap on him, voiceStop), "again" (a chat's next turn), "cancel"

@@ -110,3 +110,50 @@ test("written whole or not at all: a write cut off half way leaves the last sess
   assert.strictEqual(fs.existsSync(r.file + ".tmp"), false);
   r.remove();
 });
+
+/** fs with renameSync refusing as Windows does while something holds the file open, `times` times (Infinity: always). */
+function busyFs(times, code = "EPERM") {
+  let left = times;
+  return Object.assign(Object.create(fs), {
+    renameSync: (a, b) => { if (left > 0) { left -= 1; throw Object.assign(new Error(code), { code }); } return fs.renameSync(a, b); },
+  });
+}
+
+test("Windows holding the file for a moment: the rename is tried again, and the save says it landed", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tzsession-"));
+  const file = path.join(dir, "session.json");
+  const waits = [];
+  const store = createSessionFile({ fs: busyFs(3), file, safeStorage: fakeSafe(), isReady: () => true, platform: "win32", pause: (ms) => waits.push(ms) });
+  assert.strictEqual(store.save(SESSION), true);
+  assert.strictEqual(waits.length, 3);
+  assert.deepStrictEqual(store.load(), SESSION);
+  assert.strictEqual(store.lastError(), "");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a rename refused every time: written in place rather than left behind with a spent token", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tzsession-"));
+  const file = path.join(dir, "session.json");
+  const store = createSessionFile({ fs: busyFs(Infinity, "EBUSY"), file, safeStorage: fakeSafe(), isReady: () => true, platform: "win32", pause: () => {} });
+  fs.writeFileSync(file, "v10old");
+  assert.strictEqual(store.save({ ...SESSION, refresh_token: "rt-new" }), true);
+  assert.strictEqual(store.load().refresh_token, "rt-new");
+  assert.match(store.lastError(), /^rename EBUSY/);
+  assert.strictEqual(fs.existsSync(file + ".tmp"), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a save that cannot land at all says so (false, and why), and never a token in why", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tzsession-"));
+  const file = path.join(dir, "session.json");
+  const broken = Object.assign(Object.create(fs), {
+    renameSync: () => { throw Object.assign(new Error("EPERM"), { code: "EPERM" }); },
+    writeFileSync: () => { throw Object.assign(new Error("EACCES"), { code: "EACCES" }); },
+  });
+  const store = createSessionFile({ fs: broken, file, safeStorage: fakeSafe(), isReady: () => true, platform: "win32", pause: () => {} });
+  assert.strictEqual(store.save(SESSION), false);
+  assert.match(store.lastError(), /rename EPERM, then EACCES/);
+  assert.ok(!store.lastError().includes("rt-secret-1"));
+  assert.strictEqual(store.save(null), true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

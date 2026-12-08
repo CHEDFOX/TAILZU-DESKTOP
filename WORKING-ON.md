@@ -1,5 +1,14 @@
 # Being built right now (read before you start)
 
+## 8 Dec: SITEVIEW ON THE DESKTOP: SIGN IN TO A SITE HERE, THE ACCOUNT KEEPS IT
+
+The server's `SiteView` node is drawn (src/app/siteView.js, siteViewMain.js; the phone has had it). A person signs in to Amazon,
+Swiggy... in the window and pages are read from this computer's own internet address; the session (cookies + localStorage) belongs to
+the account: loaded from `session.at` before the site opens, saved back when sign-in completes or a read is done. The cookies are
+handled in the main process only (`apiRaw`, `site:open|storage|save`); a partition per site, `persist:x0-site-<host>`, passed by the
+gate in liveViewMain.js. Declares `SiteView`, `SiteViewWait`, `SiteViewSession`. **Needs a new installer** (main process, preload and
+window all changed). Not yet run in a real Electron against a real site: unit tests only. docs/site-view.md.
+
 ## 3 Dec: COPY AND PASTE IN EVERY CHAT
 
 A right-click now copies what is under it (src/main/contextMenu.js, wired on the app window in main.js): Copy for selected
@@ -17,6 +26,11 @@ Xobe's field since 20 Nov but the capability was never declared, so the server s
 tiny bot of its kind (personBot.js reads `kind`; mention.js mfBotFace), never a dot. "@" with nobody to show draws the screen's
 `addPeople`, a small + and "add people" (capability `MentionAdd`, app.html .tz-mf-add), which opens Xobe's add-a-person card.
 Needs a new installer. TAILZU-BACKEND/docs/talk-door.md section 2.
+## 2 Dec: HOLD, ON A COMPUTER
+
+A server node's `on.onLongPress` now works here as on the phone: the mouse held down on it (500 ms, `desktop.hold.ms`) or a right
+click runs it, and the tap that ends a hold does not also run its onPress (sdui/nodes.js holdWrap, bindHolds). First use: the Wall's
+translate mark, held to choose another language.
 
 ## 2 Dec: AN UPDATE NO LONGER SIGNS ANYONE OUT
 

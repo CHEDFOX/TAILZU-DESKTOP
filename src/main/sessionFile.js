@@ -9,6 +9,13 @@
 // does in one step. An app killed half way through a write (an update's installer closes it by force) leaves the old file or the new
 // one, never half of one: half a file reads as nobody signed in.
 //
+// AND KNOWN TO HAVE LANDED. On Windows the rename over session.json fails now and then (EPERM, EBUSY, EACCES) while something else
+// has the file open for a moment: Defender scanning what was just written, the search indexer, a backup tool. It used to be dropped
+// without a word, and that was a way to be signed out: the app went on with the new refresh token in memory while the file kept the
+// old one, which Supabase had already spent; the next launch presented it, and a spent token presented again ends the whole sign-in.
+// Now the rename is tried again a few times, then the file is written in place, then read back; save() says whether it landed, so
+// main.js can say so in auth.log and try again rather than trust a file that is behind.
+//
 // A file an older build wrote is JSON (its first byte is "{"): it is read as it is, and sealed the next time it is written, which
 // main.js does as soon as the app is ready. safeStorage works only after `ready`, so a sealed file read before then is "locked":
 // read again once ready.
@@ -16,6 +23,14 @@
 "use strict";
 
 const OPEN_BRACE = 0x7b;
+/** The waits between tries of a rename the system refused for a moment (ms): about a second and a half in all, at most. */
+const RENAME_WAITS = [30, 60, 120, 250, 500, 600];
+const BUSY = new Set(["EPERM", "EBUSY", "EACCES", "ENOTEMPTY"]);
+
+/** A short wait in a synchronous write (the main process's session is saved in one go, and only rarely waits at all). */
+function pause(ms) {
+  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { const end = Date.now() + ms; while (Date.now() < end) { /* wait */ } }
+}
 
 /**
  * o: {
@@ -62,8 +77,30 @@ function createSessionFile(o) {
     try { return JSON.parse(o.safeStorage.decryptString(Buffer.from(raw))); } catch { kind = "unreadable"; return null; }
   }
 
-  /** Keeps the session (sealed when it can be), or removes the file for null. */
+  const wait = typeof o.pause === "function" ? o.pause : pause;
+  let lastError = "";
+
+  /** Renamed over the old file, tried again while the system says it is busy. */
+  function renameOver(tmp) {
+    for (let i = 0; ; i += 1) {
+      try { fs.renameSync(tmp, file); return; } catch (e) {
+        if (!BUSY.has(e && e.code) || i >= RENAME_WAITS.length) throw e;
+        wait(RENAME_WAITS[i]);
+      }
+    }
+  }
+
+  /** The bytes now in the file are these. */
+  function landed(body) {
+    try {
+      const now = fs.readFileSync(file);
+      return Buffer.compare(Buffer.from(now), Buffer.isBuffer(body) ? body : Buffer.from(body, "utf8")) === 0;
+    } catch { return false; }
+  }
+
+  /** Keeps the session (sealed when it can be), or removes the file for null. True when the file now holds it (or is gone, for null). */
   function save(v) {
+    lastError = "";
     try {
       if (v) {
         const text = JSON.stringify(v, null, 2);
@@ -79,14 +116,25 @@ function createSessionFile(o) {
         } finally { fs.closeSync(fd); }
         // `mode` only applies to a file being created; the temporary one is narrowed too, in case one was left by a run that died.
         try { fs.chmodSync(tmp, 0o600); } catch { /* Windows: no modes */ }
-        fs.renameSync(tmp, file);
+        try { renameOver(tmp); } catch (e) {
+          // Still refused: written in place. Not in one step, but a file with the new token beats an intact one with a spent token.
+          lastError = `rename ${(e && e.code) || "failed"}`;
+          fs.writeFileSync(file, body, { mode: 0o600 });
+          try { fs.unlinkSync(tmp); } catch { /* left for the next save to replace */ }
+        }
         kind = sealed ? "sealed" : "plain";
-      } else {
-        if (fs.existsSync(file)) fs.unlinkSync(file);
-        try { fs.unlinkSync(file + ".tmp"); } catch { /* none */ }
-        kind = "none";
+        if (!landed(body)) { lastError = lastError ? `${lastError}, then not read back` : "not read back"; return false; }
+        return true;
       }
-    } catch { /* a session that will not persist still works for this run */ }
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+      try { fs.unlinkSync(file + ".tmp"); } catch { /* none */ }
+      kind = "none";
+      return true;
+    } catch (e) {
+      // A session that will not persist still works for this run; main.js is told, says so in auth.log, and tries again.
+      lastError = `${lastError ? lastError + ", then " : ""}${(e && e.code) || String((e && e.message) || e).slice(0, 60)}`;
+      return false;
+    }
   }
 
   return {
@@ -99,6 +147,8 @@ function createSessionFile(o) {
     plain: () => kind === "plain",
     /** A sealed file the key store could not open: the system's key for it changed or was lost. */
     unreadable: () => kind === "unreadable",
+    /** Why the last save did not land, in a few words ("rename EPERM, then EBUSY"), or "" when it did. Never a token. */
+    lastError: () => lastError,
   };
 }
 

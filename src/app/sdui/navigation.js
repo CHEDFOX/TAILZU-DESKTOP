@@ -547,6 +547,8 @@ function repaint(screen) {
   wireField(view);
   // Live pages: a layer over each slot this paint drew (liveView.js).
   if (typeof wireLive === "function") wireLive(view);
+  // Sites signed in or read on this computer: a layer over each slot this paint drew (siteView.js).
+  if (typeof wireSite === "function") wireSite(view);
   // Last: the living tiles and cards (an overlay card is lifted out to the body, after everything above is wired), his stage and
   // its thought (stage.js), the @ field moved back in (mention.js).
   mountBotTiles(view);
