@@ -17,7 +17,7 @@
 const {
   app, Tray, Menu, globalShortcut, BrowserWindow, screen,
   ipcMain, clipboard, Notification, nativeImage, session, shell, nativeTheme, powerMonitor,
-  desktopCapturer, systemPreferences, safeStorage, net, protocol,
+  desktopCapturer, systemPreferences, safeStorage, net, protocol, webContents,
 } = require("electron");
 const { execFile, spawn } = require("child_process");
 const path = require("path");
@@ -63,6 +63,8 @@ const { connectWs } = require("../runner/ws.js");
 const { createAddThis } = require("../dictation/addThis.js");
 // Live pages (the Bots app's LiveView): webviews in a session of their own, locked down here (liveViewMain.js).
 const { setupLiveViews } = require("../app/liveViewMain.js");
+// A site signed in on this computer (the Bots app's SiteView): the account's session in a partition per site (siteViewMain.js).
+const { createSites, siteHostOfPartition } = require("../app/siteViewMain.js");
 // The server's values for everything below that used to be a literal. Each
 // call names its key and keeps the old literal as the fallback — see knobs.js.
 const { setKnobs, txt, num, bool, str, color, list, obj } = require("../../knobs.js");
@@ -982,6 +984,30 @@ async function apiJson(path, init) {
   return res.json();
 }
 
+/**
+ * One call to the server as the signed-in account, answered with its status instead of an error for a refusal: { status, json }.
+ * (A site's saved session answers 404 for "none", which is an answer.) Rejects only when the server cannot be reached. Same renewal
+ * and one retry on 401 as apiJson. Used by SiteView's session (siteViewMain.js), whose bodies are secrets: nothing here logs them.
+ */
+async function apiRaw(method, path, body) {
+  await refreshSession();
+  const send = () => {
+    const headers = { "Content-Type": "application/json" };
+    const tok = tokenNow();
+    if (tok) headers.Authorization = "Bearer " + tok;
+    return fetch(cfg.baseUrl + path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  };
+  let res = await send();
+  if (res.status === 401 && authSession && authSession.refresh_token) {
+    authSession.expires_at = 0;
+    await refreshSession();
+    if (signedIn()) res = await send();
+  }
+  let json = null;
+  if (res.ok) { try { json = await res.json(); } catch { json = null; } }
+  return { status: res.status, json };
+}
+
 /** Read the account's tone, and redraw the tray if it moved. Silent on
  *  failure: a tray that cannot reach the backend still dictates. */
 async function refreshAccountTone() {
@@ -1301,7 +1327,12 @@ function openAppWindow(screenId) {
 }
 
 // Every webview is the app window's, and every one is locked down (liveViewMain.js).
-setupLiveViews({ app, session, path, isAppWindow: (c) => !!appWin && !appWin.isDestroyed() && c === appWin.webContents });
+const siteViews = createSites({ session, api: apiRaw, guestOf: (id) => {
+  // Only a webview guest of the app window (a site's page), never another window.
+  const wc = webContents.fromId(id);
+  return wc && !wc.isDestroyed() && appWin && !appWin.isDestroyed() && wc.hostWebContents === appWin.webContents ? wc : null;
+} });
+setupLiveViews({ app, session, path, isAppWindow: (c) => !!appWin && !appWin.isDestroyed() && c === appWin.webContents, sites: siteViews, siteHostOfPartition });
 
 /** Send an IPC message to the recorder, deferring until the page has loaded.
  *  webContents.send on a still-loading window is silently dropped — that turned
@@ -2594,6 +2625,10 @@ function localSettings() {
 const SETTABLE = { pill: "boolean", pauseFlush: "boolean", autoStart: "boolean", live: "boolean", tap: "boolean" };
 ipcMain.handle("app:config", (e) => (fromApp(e) ? localSettings() : null));
 // Ask's Paste: the clipboard's text, to the app's own window only, and not without end.
+// A site signed in on this computer (siteView.js). The cookies and storage never leave this process: the window gets a yes, or a count.
+ipcMain.handle("site:open", async (e, a) => (fromApp(e) ? siteViews.open(a) : { ok: false }));
+ipcMain.handle("site:storage", async (e, guestId) => (fromApp(e) ? siteViews.storage(guestId) : 0));
+ipcMain.handle("site:save", async (e, guestId) => (fromApp(e) ? siteViews.save(guestId) : false));
 ipcMain.handle("app:readClipboard", (e) => (fromApp(e) ? clipboard.readText().slice(0, 20000) : ""));
 // The insert card's Paste with a picture on the clipboard (media.js mediaFromClipboard): the picture as a PNG, to the app's
 // own window only, and not past what an upload may be. Nothing there (or words only): null.

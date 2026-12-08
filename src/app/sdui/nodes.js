@@ -467,6 +467,8 @@ function nodeDraw(n) {
     case "DeskAskSetup": return askSetupNode(p, s);
     // A running page or artifact: a slot here, the page a layer over it (liveView.js, loaded after this file).
     case "LiveView": return typeof liveViewNode === "function" ? liveViewNode(n, p, s) : "";
+    // A real site, signed in or read on this computer: a slot here, the site a layer over it (siteView.js, loaded after this file).
+    case "SiteView": return typeof siteViewNode === "function" ? siteViewNode(n, p, s) : "";
     // Sign in with the phone: the QR panel beside the sign-in form (linkSignIn.js, loaded after this file).
     case "DeskLinkSignIn": return typeof linkSignInNode === "function" ? linkSignInNode(p, s) : "";
     case "BotTiles": return botTilesNode(p);

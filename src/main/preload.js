@@ -86,6 +86,11 @@ contextBridge.exposeInMainWorld("tailzuApp", {
   openExternal: (url) => ipcRenderer.send("app:openExternal", url),
   // A live page (liveView.js) wanted to leave: { guestId, url }. The window offers it only if the page's node allows.
   onLiveOpen: (cb) => ipcRenderer.on("live:open", (_e, m) => cb(m)),
+  // A site signed in on this computer (siteView.js). The session's cookies and storage are read, written and sent by the main
+  // process; these answer with { ok, partition }, a count, a yes. open: { site, hosts, at } (before the webview loads).
+  siteOpen: (a) => ipcRenderer.invoke("site:open", a),
+  siteStorage: (guestId) => ipcRenderer.invoke("site:storage", guestId),
+  siteSave: (guestId) => ipcRenderer.invoke("site:save", guestId),
   dictate: () => ipcRenderer.send("app:dictate"),
   // The bot on the screen listens (the main process records: src/dictation/windowVoice.js). cmd: "start" (a double-click:
   // mode "once" or "chat", the screen's pause), "stop" (a tap on him, voiceStop), "again" (a chat's next turn), "cancel"
