@@ -104,6 +104,12 @@ async function render() {
     });
   } catch { /* an older main process */ }
 
+  // EVERY SCRIPT FIRST. This runs while boot.js is being read, before the scripts after it in app.html — media.js among them,
+  // which declares FileUpload, AudioPlay, TextSelect and PasteFiles. The await below can come back before those have run, and
+  // the first screen was then asked for without them: Talk drew no + in its box (nor selectable words, nor a pasted
+  // picture) until that screen was fetched again. DOMContentLoaded is after every one of them.
+  if (document.readyState === "loading") await new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }));
+
   ENV = await window.tailzuApp.env();
   SESSION = ENV.session || null;
   // The main process's cached bootstrap: the server's words and numbers for

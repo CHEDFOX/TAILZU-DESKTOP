@@ -49,7 +49,7 @@ function page(env = { askSetup: true }, extra = {}) {
     fetch: extra.fetch,
     tailzuApp: {
       openExternal: (u) => { (extra.opened || []).push(u); },
-      env: () => new Promise(() => {}),
+      env: extra.env || (() => new Promise(() => {})),
       onKnobs: noop, onNavigate: noop, onDictated: noop, onNotes: noop,
       askSetup: async () => MAC,
       onAskSetup: (cb) => { g.__push = cb; },
@@ -60,7 +60,8 @@ function page(env = { askSetup: true }, extra = {}) {
   Object.assign(g, extra.globals || {});
   g.window = g;
   const ctx = vm.createContext(g);
-  for (const f of pageFiles(["knobs.js", "sdui.js"])) {
+  // `after`: page scripts app.html loads after sdui/, by path (media.js shares its name with sdui/v2/media.js).
+  for (const f of [...pageFiles(["knobs.js", "sdui.js"]), ...(extra.after || []).map((n) => path.join(__dirname, n))]) {
     vm.runInContext(fs.readFileSync(f, "utf8"), ctx, { filename: f });
   }
   vm.runInContext("ENV = " + JSON.stringify(env), ctx);
@@ -1142,3 +1143,24 @@ test("a picture laid over its parent is placed there, not in the flow (a picked 
   assert.match(html, /position:absolute;top:0px;left:0px;right:0px;bottom:0px;/);
 });
 
+test("the window asks for nothing until every script has run, so the first screen is asked for with all it can draw", async () => {
+  // boot.js starts while app.html is still being read; media.js (FileUpload, AudioPlay, TextSelect, PasteFiles) comes after it.
+  // The main process's answer could land before media.js ran, and the first screen was asked for without them: no + in Talk's box.
+  const ready = [];
+  const asked = [];
+  const document = {
+    readyState: "loading",
+    addEventListener: (type, cb) => { if (type === "DOMContentLoaded") ready.push(cb); },
+    getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], activeElement: null,
+  };
+  let p;
+  const env = () => { asked.push(p.run('COMPONENTS.includes("FileUpload")')); return new Promise(() => {}); };
+  p = page({ askSetup: true }, { document, env, after: ["media.js"] });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepStrictEqual(asked, [], "nothing asked while the page is still loading");
+  assert.ok(ready.length >= 1, "it waits for the page");
+  document.readyState = "interactive";
+  for (const cb of ready) cb();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepStrictEqual(asked, [true], "asked once the page is in, with media.js's FileUpload declared");
+});
