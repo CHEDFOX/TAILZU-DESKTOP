@@ -291,6 +291,25 @@ test("an answer's words as they come (topic ask:<id>) go to the call that asked,
   live.stop();
 });
 
+test("a kept type box written on another device (topic draft:<box>) goes to the box, never to a reload", async () => {
+  const got = [];
+  const made = [];
+  class Sock extends FakeSocket { constructor(u) { super(u); made.push(this); } }
+  const h = host({ signedIn: () => true, draft: (box, d) => got.push([box, d]) });
+  h.window.WebSocket = Sock;
+  // Even a screen that lists every draft's topic is not fetched again for one.
+  h.current.liveTopics = ["draft:*", "home"];
+  const live = L.install(h);
+  await new Promise((r) => setTimeout(r, 5));
+  made[0].open();
+  made[0].say({ type: "ready", heartbeatMs: 25000 });
+  made[0].say({ type: "event", topic: "draft:talk", data: { from: "phone-run", at: 1234 } });
+  assert.deepEqual(got, [["talk", { from: "phone-run", at: 1234 }]]);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual(h.applied, [], "no reload for a draft");
+  live.stop();
+});
+
 test("in the window: wired to sdui.js's own session, stack, state and painting", () => {
   const fs = require("node:fs");
   const vm = require("node:vm");

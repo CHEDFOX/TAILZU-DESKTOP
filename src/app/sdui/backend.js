@@ -35,6 +35,8 @@ function capabilities() {
       // A real site signed in or read on this computer, its session kept by the account (siteView.js, siteViewMain.js): drawn, read
       // again while it says wait, and loaded from / saved to the server's session.
       typeof siteViewOn === "function" && siteViewOn() ? ["SiteView", "SiteViewWait", "SiteViewSession"] : [],
+      // A type box marked `keep` keeps its words on this computer and on the account, for the person's other devices (draftKeep.js).
+      typeof draftKeepNode === "function" ? ["DraftKeep"] : [],
       // The bot on the screen listens, and the one key talks to him with X0 in front: only with a main process that records for him.
       VOICE_ON() ? ["VoiceLive", "DeskTalkTo"] : []),
     actions: ACTIONS.concat(typeof outboxRun === "function" ? ["outbox"] : []),

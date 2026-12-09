@@ -402,7 +402,8 @@ function nodeDraw(n) {
       const path = (n.bind && n.bind.value) || "";
       const val = path ? (stateAt(path) || "") : "";
       const multi = p.multiline === true;
-      const extra = fieldExtras(n, p, path, multi);
+      // `keep` (DraftKeep): the words stay when the app closes and show on the person's other devices (draftKeep.js).
+      const extra = fieldExtras(n, p, path, multi) + (path && p.keep && typeof draftKeepNode === "function" ? draftKeepNode(p.keep, path, "text") : "");
       if (p.cls && !multi) {
         const submit = (n.on && n.on.onSubmit ? ' data-s="' + SUBMITS.push(n.on.onSubmit) + '"' : "") + pasteAttr(n);
         return '<input value="' + esc(val) + '" data-bind="' + esc(path) + '"' + submit + extra + cls(p) +

@@ -336,6 +336,8 @@
       // An answer's words as they come (topic ask:<id>) are for the call that asked (host.stream), never a reload.
       onEvent: (topic, m) => {
         if (String(topic).indexOf("ask:") === 0) { if (host.stream) host.stream(String(topic).slice(4), m && m.data); return; }
+        // A type box's words changed on another device (topic draft:<box>, no words in it): for the box (sdui/draftKeep.js), never a reload.
+        if (String(topic).indexOf("draft:") === 0) { if (host.draft) host.draft(String(topic).slice(6), m && m.data); return; }
         if (hears(listening(), topic)) scheduler.poke();
       },
       onResume: () => { const t = listening(); if (t && t.length) scheduler.poke(); },
@@ -377,6 +379,8 @@ if (typeof module === "undefined" && typeof window !== "undefined" && typeof rep
     busy: () => (typeof gateUp === "function" && gateUp()),
     // An answer's words as they come: to the call listening (sdui/askStream.js askStreamTake).
     stream: (id, data) => { if (typeof askStreamTake === "function") askStreamTake(id, data); },
+    // A kept type box written on another device: the box asks for it, the screen stays as it is (sdui/draftKeep.js).
+    draft: (box, data) => { if (typeof draftKeepLive === "function") draftKeepLive(box, data); },
     apply: (next, patch) => {
       for (const [path, value] of patch) setStatePath(path, value);
       CURRENT_ACTIONS = next.actions || {};

@@ -1,5 +1,20 @@
 # Being built right now (read before you start)
 
+## 9 Dec: THE TYPE BOX REMEMBERS (capability DraftKeep): WORDS NOT SENT STAY, AND SHOW ON THE OTHER DEVICES
+
+What a person typed in a chat's box and did not send stays there when the app closes, and shows on their phone and other
+computers. **The server goes first**: it marks the boxes that keep with `keep: { box, path }` (a TextField: the words at its bind
+path; a MentionField: the draft at `draftPath`), only for a client that says `DraftKeep`, and serves `GET <path>` → `{ value, at }`,
+`PUT <path>` `{ value, from }` → `{ at }`, and the live event `draft:<box>` `{ from, at }` (no words). Until it does, nothing here
+changes: no box carries `keep`. The rules are sdui/draftKeepCore.js (pure, draftKeepCore.test.js); the window's half is
+sdui/draftKeep.js: a record per account and box in localStorage (`tz.draft.<account>.<box>`, emptied at sign-out and when another
+account signs in), the kept words put into the state before the screen is drawn (navigation.js land), typing sent after 1200 ms of
+quiet (`desktop.draft.quietMs`), an emptied box (a send) at once, a waiting PUT sent on leaving the screen, blur, hidden or quit
+(keepalive), the focus back asks again, and the live event asks for the box and never reloads the screen (live.js). The @ field's
+"the draft arrived empty, so empty the field" still empties it after a send (the server's clearState); a screen coming back or
+refreshed finds the kept words already in its state, so they stay. Either shape is read by either field. Needs a new installer.
+Not yet run against the real server: unit tests only (draftKeepCore.test.js, draftKeep.test.js, live.test.js).
+
 ## 8 Dec: SITEVIEW ON THE DESKTOP: SIGN IN TO A SITE HERE, THE ACCOUNT KEEPS IT
 
 The server's `SiteView` node is drawn (src/app/siteView.js, siteViewMain.js; the phone has had it). A person signs in to Amazon,

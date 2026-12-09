@@ -177,6 +177,8 @@ src/
                         capability MentionCommands) the bot itself, which is how Talk names where a message goes
                         (TAILZU-BACKEND/docs/talk-door.md); its own DOM, kept across paints. Each bot in "/" is its
                         own tiny bot (personBot.js, its kind); "@" with nobody: the screen's + "add people" (MentionAdd)
+      draftKeepCore.js  DraftKeep's rules (pure): a box's words kept on this computer and the account, either shape read
+      draftKeep.js      DraftKeep in the window: the per-account record, GET / PUT of `keep.path`, the paint's hooks, focus, quit
       listen.js         voiceLive / voiceStop and LiveWords (the window's half of windowVoice.js); talkTo; Escape
       chat.js           ChatThread       voice.js     the in-page mic and the spoken session
       charts.js         word meter, pie, bars
@@ -331,6 +333,7 @@ holds checks of the repository as a whole.
 | The server's notifications (Plan Ease's reminders and notes) | `src/main/notices.js`; `main.js` "The server's notifications on this computer" (`setupNotices`, `noticesCan`); `src/app/live.js` LiveClient (`onReady`, `send`) |
 | Talk mode | `src/dictation/talk.js`; `oneKey.js` createHoldTap (two taps, the key in talk mode); `main.js` "Talk mode" (`pageFor`, the voice through the pill); `pill/bots.js`, `pill/voice.js` |
 | The bot on X0's screen listening | `src/dictation/windowVoice.js`; `main.js` "The window's own voice" (`winVoiceOn`, `app:voice`, `app:talkTo`) and the one key's branches; `sdui/listen.js`, `sdui/stage.js` |
+| A type box that remembers (DraftKeep: words not sent stay after a quit and show on the other devices) | `sdui/draftKeepCore.js` (the rules), `sdui/draftKeep.js` (the record, the requests, the window); hooked in `sdui/navigation.js` (land, repaint, the input listener), `sdui/nodes.js` TextField, `sdui/mention.js` (mentionFieldNode, mfWrite, mountMentions, mentionKeepWrite), `live.js` (topic `draft:<box>`), `sdui/chrome.js` signOutHere; declared in `sdui/backend.js` |
 | Spaces' blocks (a bot with a thought, the crowd, @ and /) | `sdui/stage.js`, `sdui/mention.js`, `sdui/listen.js`; CSS `.tz-st-*`, `.tz-th-*`, `.tz-cr-*`, `.tz-vn-*`, `.tz-mf-*`, `.tz-lw*` in `app.html` |
 | Text that MEANS an "@" and is not a catalog key (`\@Mom`, an email address, Talk's "@" mark): without the escape a string starting with "@" is looked up in the bootstrap's copy | `sdui/theme.js` `label`; the server writes the backslash (`experience/bots/kit.ts atText`), and the phone reads it in `Renderer.tsx` and `fill.ts` |
 | People as their own tiny bots, and a space's messages' face | `sdui/personBot.js` (PersonBot; the "@" list's rows through `personBotEl`, `sdui/mention.js` mfFace); CSS `.tz-pb*` and the "Tailzu Bricolage" faces in `app.html`; the Bricolage Grotesque files in `assets/fonts/` |
