@@ -76,7 +76,7 @@ function page(o = {}) {
     encodeURIComponent,
     window: { addEventListener: () => {}, tailzuApp: o.bridge || {} },
     document,
-    XMLHttpRequest: FakeXHR, FormData: FakeFormData, File: FakeFile, AudioContext: FakeAC,
+    XMLHttpRequest: FakeXHR, FormData: FakeFormData, File: FakeFile, AudioContext: FakeAC, URL: o.URL,
     fetch: async (url, init) => { fetched.push({ url, init }); return o.sound || { ok: true, arrayBuffer: async () => new ArrayBuffer(8), text: async () => "" }; },
     K: { txt: (_k, f) => f, num: (_k, f) => f },
     ENV: { baseUrl: "https://api.x0bot.com" },
@@ -299,4 +299,62 @@ test("the insert card's Paste with no paste in hand reads the picture on the cli
   await none.m.mediaRun(PASTE_ADD);
   assert.equal(none.xhrs.length, 0);
   assert.deepEqual(none.ran.map((r) => r[0].message), ["nothing"], "nothing there: onCancel (the words instead)");
+});
+
+// ------------------------------------------------------------------ what the box's row reads (BoxFiles)
+
+/** A stand-in for the page's blob: addresses: each one made, and each one let go. */
+function blobs() {
+  const made = [], gone = [];
+  return { made, gone, URL: { createObjectURL: () => { const u = "blob:https://desk.local/" + (made.length + 1); made.push(u); return u; }, revokeObjectURL: (u) => gone.push(u) } };
+}
+
+test("a picture sent keeps this window's own copy of it as `pic`, as the phone keeps its own, and says what it was picked as", async () => {
+  const b = blobs();
+  const p = page({ URL: b.URL, file: { name: "Hills.png", size: 2048, type: "image/png" } });
+  await p.m.mediaRun({ kind: "uploadFile", pick: "photo", path: "/v1/files", assignTo: "sent", progressTo: "up" });
+  assert.deepEqual({ ...p.state.sent.pic }, { url: "blob:https://desk.local/1" });
+  assert.equal(p.state.sent.picked, "photo");
+  assert.equal(p.state.sent.name, "Hills.png");
+  assert.equal(p.state.sent.size, "2 KB");
+});
+
+test("a file that is not a picture has no copy of its own: the server's link if it sent one, else nothing", async () => {
+  const b = blobs();
+  const p = page({ URL: b.URL });
+  await p.m.mediaRun({ kind: "uploadFile", pick: "file", path: "/v1/files", assignTo: "sent", progressTo: "up" });
+  assert.equal(p.state.sent.pic, undefined);
+  assert.equal(b.made.length, 0);
+  const linked = page({ URL: b.URL, answer: { status: 201, body: JSON.stringify({ file: { id: "f1", bytes: 10 }, attachment: { id: "f1", kind: "pdf" }, pic: { url: "https://api.x0bot.com/v1/files/u/f1/picture?sig=s" } }) } });
+  await linked.m.mediaRun({ kind: "uploadFile", pick: "file", path: "/v1/files", assignTo: "sent", progressTo: "up" });
+  assert.equal(linked.state.sent.pic.url, "https://api.x0bot.com/v1/files/u/f1/picture?sig=s");
+});
+
+test("pasted or dropped, a picture is on its way as a picture and anything else as a file", async () => {
+  for (const [f, kind] of [[{ name: "image.png", size: 4096, type: "image/png" }, "clipboard"], [{ name: "Brief.pdf", size: 4096, type: "application/pdf" }, "file"]]) {
+    const p = pastePage({ URL: blobs().URL });
+    const kinds = [];
+    p.ctx.setStatePath = ((put) => (k, v) => { if (k === "up" && v) kinds.push(v.kind); put(k, v); })(p.ctx.setStatePath);
+    await p.pasted(pasteOf([f]), PASTE_ADD);
+    assert.ok(kinds.length && kinds.every((k) => k === kind), f.name + ": " + kinds.join(","));
+    assert.equal(p.state.sent.picked, kind);
+  }
+});
+
+test("files dropped on a box go up one by one through the box's own paste action, the empty ones left out", async () => {
+  const p = pastePage({ URL: blobs().URL });
+  const drop = vm.runInContext("mediaDropped", p.ctx);
+  await drop([{ name: "a.png", size: 10, type: "image/png" }, { name: "empty", size: 0 }, { name: "b.pdf", size: 10, type: "application/pdf" }], PASTE_ADD);
+  assert.deepEqual(p.xhrs.map((x) => x.form.parts[0][2]), ["a.png", "b.pdf"]);
+  assert.equal(p.ran.filter((r) => r[0].message === "added").length, 2);
+});
+
+test("only the newest pictures' copies are kept; older ones are let go", async () => {
+  const b = blobs();
+  const p = page({ URL: b.URL });
+  const pic = vm.runInContext("mediaLocalPic", p.ctx);
+  for (let i = 0; i < 34; i++) pic({ name: i + ".png", type: "image/png" });
+  assert.equal(b.made.length, 34);
+  assert.deepEqual(b.gone, ["blob:https://desk.local/1", "blob:https://desk.local/2"]);
+  assert.equal(pic({ name: "x.pdf", type: "application/pdf" }), null);
 });

@@ -13,7 +13,8 @@
  *
  * Only for a signed-in window with the Bots app on (bootstrap flag bots.app).
  * Text dragged onto a text field is left to the field; a drag that started in
- * this window is never a share.
+ * this window is never a share. Files dropped on a type box that takes pasted
+ * files (a chat's box) go on the message being written instead, as a paste.
  *
  * The parts that decide (planDrop, shareParams, sendDrop) are pure and tested
  * in shareIn.test.js; install() wires them to the page, reading the window's
@@ -170,7 +171,8 @@
   }
 
   /**
-   * Wire the window. host: { window, document, ready(), enabled(), token(), baseUrl(), open(params), toast(msg), txt(key, fallback) }
+   * Wire the window. host: { window, document, ready(), enabled(), token(), baseUrl(), open(params), toast(msg), txt(key, fallback),
+   * boxAt(x, y) → { box, action } | null and toBox(hit, files), both optional: a type box that takes dropped files }
    */
   function install(host) {
     const win = host.window, doc = host.document;
@@ -236,21 +238,45 @@
       return hasFiles || !editable(e.target);
     };
 
+    // FILES DROPPED ON A TYPE BOX THAT TAKES THEM go on the message, as pasted ones do (host.boxAt, host.toBox: media.js
+    // mediaDropBox, mediaDropped). Over such a box the "Drop to send" card stands aside and the box itself is outlined, so
+    // it is plain where they will go; anywhere else on the window a drop is a share, as before.
+    let boxEl = null;
+    const boxUnder = (e) => {
+      if (typeof host.boxAt !== "function" || typeof host.toBox !== "function") return null;
+      const dt = e.dataTransfer;
+      if (!dt || Array.from(dt.types || []).indexOf("Files") === -1) return null;
+      try { return host.boxAt(e.clientX, e.clientY) || null; } catch { return null; }
+    };
+    const markBox = (hit) => {
+      const el = hit ? hit.box : null;
+      if (boxEl && boxEl !== el && boxEl.classList) boxEl.classList.remove("tz-dropbox");
+      boxEl = el;
+      if (boxEl && boxEl.classList) boxEl.classList.add("tz-dropbox");
+    };
+
     doc.addEventListener("dragstart", () => { inner = true; }, true);
     doc.addEventListener("dragend", () => { inner = false; }, true);
     win.addEventListener("dragenter", (e) => {
       if (!ours(e)) return;
       e.preventDefault();
       depth++;
-      if (depth === 1) show(dragSays(e.dataTransfer, words()));
+      const hit = boxUnder(e);
+      markBox(hit);
+      if (hit) box.classList.remove("on");
+      else if (depth === 1) show(dragSays(e.dataTransfer, words()));
     });
     win.addEventListener("dragover", (e) => {
       if (!ours(e)) return;
       e.preventDefault();
       try { e.dataTransfer.dropEffect = "copy"; } catch { /* read-only on some drags */ }
-      if (!box.classList.contains("on")) show(dragSays(e.dataTransfer, words()));
+      const hit = boxUnder(e);
+      markBox(hit);
+      if (hit) box.classList.remove("on");
+      else if (!box.classList.contains("on")) show(dragSays(e.dataTransfer, words()));
     });
     win.addEventListener("dragleave", (e) => {
+      if (!e.relatedTarget) markBox(null);
       if (!box.classList.contains("on")) return;
       depth = Math.max(0, depth - 1);
       // Out of the window (or Esc): the pointer left for nowhere in this page.
@@ -261,6 +287,13 @@
       if (!ours(e) && !was) return;
       e.preventDefault();
       inner = false;
+      const hit = boxUnder(e);
+      markBox(null);
+      if (hit) {
+        hide();
+        void Promise.resolve(host.toBox(hit, Array.from((e.dataTransfer && e.dataTransfer.files) || []))).catch(() => host.toast(words().failed));
+        return;
+      }
       const plan = planDrop(e.dataTransfer, limits());
       if (!plan.files.length && !plan.text && !plan.url) {
         hide();
@@ -279,7 +312,7 @@
       }).catch(() => host.toast(ws.failed)).finally(() => { busy = false; hide(); });
     });
     // A drop outside the zone, or a drag the page refused, must never open the file in the window.
-    win.addEventListener("dragend", hide);
+    win.addEventListener("dragend", () => { markBox(null); hide(); });
     return { show, hide };
   }
 
@@ -287,7 +320,7 @@
 });
 
 // In the window: wire it to the app (sdui/, loaded first, holds the session and the navigation).
-/* global SESSION, STACK, ENV, K, go, bearer, toast */
+/* global SESSION, STACK, ENV, K, go, bearer, toast, mediaDropBox, mediaDropped */
 if (typeof module === "undefined" && typeof window !== "undefined" && typeof go === "function" && window.TailzuShareIn) {
   window.TailzuShareIn.install({
     window,
@@ -309,5 +342,8 @@ if (typeof module === "undefined" && typeof window !== "undefined" && typeof go 
     txt: (k, d) => K.txt(k, d),
     // How much one drop takes: the server's, never more than MAX_FILES, MAX_BYTES and MAX_TEXT.
     limits: () => ({ files: K.num("share.maxFiles", 5), bytes: K.num("media.maxBytes", 52428800), text: K.num("share.maxText", 2000) }),
+    // A type box that takes files, under the pointer (media.js): files dropped there go on the message, as pasted ones do.
+    boxAt: (x, y) => (typeof mediaDropBox === "function" ? mediaDropBox(x, y) : null),
+    toBox: (hit, files) => mediaDropped(files, hit.action),
   });
 }

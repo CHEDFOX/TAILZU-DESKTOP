@@ -495,6 +495,8 @@ function repaint(screen) {
   const live = window.TailzuLive;
   const held = same && live && live.holdView ? live.holdView(document) : null;
   const near = same ? nearEnds(view) : null;
+  // Sideways rows: how many items each held, so one that gains an item slides to it (scrollX.js).
+  const rows = same && typeof scrollXHold === "function" ? scrollXHold(view) : null;
   // His stage's box and the @ field: where they were, for after (stage.js, mention.js).
   if (typeof stagesBefore === "function") stagesBefore(view);
   view.innerHTML = html;
@@ -537,6 +539,8 @@ function repaint(screen) {
   view.querySelectorAll("[data-pf]").forEach((el) => {
     const act = PASTES[Number(el.getAttribute("data-pf")) - 1];
     if (act && typeof mediaPasted === "function") el.addEventListener("paste", (e) => { void mediaPasted(e, act); });
+    // And files dropped on its box go the same way (media.js mediaDropBox, asked by shareIn.js).
+    if (act) el.__tzPaste = act;
   });
   // A committed pill. `onComplete` is the phones' name for it and the catalog
   // sends the same tree to both, so the name is honoured rather than renamed.
@@ -560,6 +564,7 @@ function repaint(screen) {
   // its thought (stage.js), the @ field moved back in (mention.js).
   mountBotTiles(view);
   if (held) live.restoreView(document, held);
+  if (rows) scrollXFollow(view, rows);
   // The kept boxes: which came onto the screen (asked for), which stayed (a change?), which went (draftKeep.js).
   if (typeof draftKeepMount === "function") draftKeepMount(same);
   keepEnds(view, near);

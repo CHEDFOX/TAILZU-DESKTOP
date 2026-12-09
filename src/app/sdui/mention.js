@@ -159,6 +159,8 @@ function mountMentions(root) {
     const L = mfLife(String(p.life || "mention"));
     L.cfg = p;
     L.on = (cfg.n && cfg.n.on) || {};
+    // Files dropped on this field's box go on the message as pasted ones do (media.js mediaDropBox).
+    L.input.__tzPaste = L.on.onPasteFiles || null;
     L.input.setAttribute("placeholder", label(p.placeholder || ""));
     L.input.setAttribute("aria-label", label(p.placeholder || ""));
     if (Number(p.maxLength) > 0) L.input.setAttribute("maxlength", String(Math.floor(Number(p.maxLength))));

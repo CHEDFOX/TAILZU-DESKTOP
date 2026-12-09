@@ -1,5 +1,25 @@
 # Being built right now (read before you start)
 
+## 9 Dec: WHAT IS ON A MESSAGE SITS INSIDE THE TYPE BOX (capability BoxFiles), AS ON THE PHONE
+
+The phone draws what is attached inside the type box: a row of 64 pt pictures and file tiles across its top, each with a round
+x on its corner, sideways when there are many, a file on its way dimmed with its bar, the field and the + and send keys under
+it (TAILZU-BACKEND docs/talk-door.md 3a, ask.ts boxFiles). The window now draws the same tree and says `BoxFiles`
+(sdui/backend.js). Not `ScrollX`: that would turn on sideways rows on other screens nobody has looked at here. What it took:
+a Scroll with `horizontal` is a row that scrolls across with no bar, moved by the wheel, a trackpad or a mouse drag (whose last
+click presses nothing), keeps its place across repaints and slides to its end when an item arrives (sdui/scrollX.js, wired in
+gate.js bindHandlers and navigation.js repaint); an Image bound to state draws a blob: address (nodes.js, and `blob:` in
+app.html's img-src); an upload's `sent.pic` is the window's own copy of a picture (media.js mediaLocalPic, the newest 32 kept)
+and `sent.picked` what it was picked as, the shapes the phone writes; a pasted or dropped file that is not a picture is on its
+way as a "file" (mediaKindOf), so the row draws its tile and not a picture's square; files dropped on a box that takes pasted
+files go on the message instead of the share screen, the box outlined while they are over it (shareIn.js boxAt / toBox,
+media.js mediaDropBox, mediaDropped); `appendState` honours `max` as the phone does (actions.js); a kit box that clips (the
+type box) is never shorter than what is in it (nodes.js), where the page's squeezed column folded it to its border; and beside
+the box's own send the "/" field's grey arrow stands aside, and the box's send stands aside the moment a word is typed (CSS in
+app.html, no repaint needed). A server that does not know BoxFiles sends the old bar, drawn pixel for pixel as before.
+Drawn in Chromium from the server's own screens; tests: src/app/boxFiles.test.js (trees in fixtures/box-files.json),
+media.test.js, shareIn.test.js. Needs a new installer.
+
 ## 9 Dec: THE TYPE BOX REMEMBERS (capability DraftKeep): WORDS NOT SENT STAY, AND SHOW ON THE OTHER DEVICES
 
 What a person typed in a chat's box and did not send stays there when the app closes, and shows on their phone and other

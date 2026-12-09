@@ -37,6 +37,11 @@ function capabilities() {
       typeof siteViewOn === "function" && siteViewOn() ? ["SiteView", "SiteViewWait", "SiteViewSession"] : [],
       // A type box marked `keep` keeps its words on this computer and on the account, for the person's other devices (draftKeep.js).
       typeof draftKeepNode === "function" ? ["DraftKeep"] : [],
+      // What is on a message drawn INSIDE the type box, as on the phone (TAILZU-BACKEND ask.ts boxFiles): a Scroll that runs
+      // sideways (scrollX.js), each picture bound to this window's own copy of it (media.js mediaLocalPic, nodes.js Image), its
+      // cross over the corner, the file on its way, and files pasted or dropped on the box joining the row. Not `ScrollX`
+      // itself: that would switch on sideways rows on screens nobody has looked at in the window.
+      typeof scrollXNode === "function" && typeof mediaLocalPic === "function" ? ["BoxFiles"] : [],
       // The bot on the screen listens, and the one key talks to him with X0 in front: only with a main process that records for him.
       VOICE_ON() ? ["VoiceLive", "DeskTalkTo"] : []),
     actions: ACTIONS.concat(typeof outboxRun === "function" ? ["outbox"] : []),

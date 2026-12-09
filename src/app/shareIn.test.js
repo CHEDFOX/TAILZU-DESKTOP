@@ -137,11 +137,12 @@ function page(o = {}) {
   install({
     window: win, document: doc, ready: () => o.ready ?? true, enabled: () => o.enabled ?? true, token: async () => "tok",
     baseUrl: () => "https://x", open: (p) => opened.push(p), toast: (m) => toasts.push(m), txt: (_k, f) => f,
+    ...(o.host || {}),
   });
   const box = doc.body.children[0];
-  const fire = (k, data, target = el("div")) => {
+  const fire = (k, data, target = el("div"), at = {}) => {
     let prevented = false;
-    on[k]({ dataTransfer: data, target, relatedTarget: null, preventDefault: () => { prevented = true; } });
+    on[k]({ dataTransfer: data, target, relatedTarget: null, clientX: at.x || 0, clientY: at.y || 0, preventDefault: () => { prevented = true; } });
     return prevented;
   };
   return { on, docOn, box, fire, opened, toasts, sent: d.sent };
@@ -188,4 +189,47 @@ test("dragging back out (or Esc) puts it away", () => {
   assert.ok(p.box.classList.contains("on"));
   p.fire("dragleave", null);
   assert.ok(!p.box.classList.contains("on"));
+});
+
+test("files dropped on a type box that takes them go on the message, not to the share screen", async () => {
+  const typeBox = el("div");
+  const took = [];
+  const p = page({ host: {
+    boxAt: (_x, y) => (y > 500 ? { box: typeBox, action: { kind: "uploadFile", pick: "clipboard" } } : null),
+    toBox: (hit, files) => { took.push({ action: hit.action.pick, files: files.map((f) => f.name) }); },
+  } });
+  const data = dt({ files: [file("Ticket.pdf"), file("Hills.png")] });
+  // Over the box: the card stands aside and the box is outlined.
+  assert.ok(p.fire("dragenter", data, el("div"), { y: 600 }));
+  assert.ok(p.fire("dragover", data, el("div"), { y: 600 }));
+  assert.ok(!p.box.classList.contains("on"));
+  assert.ok(typeBox.classList.contains("tz-dropbox"));
+  // Moved off it: the card again, and the outline goes.
+  p.fire("dragover", data, el("div"), { y: 100 });
+  assert.ok(p.box.classList.contains("on"));
+  assert.ok(!typeBox.classList.contains("tz-dropbox"));
+  // Let go over it: onto the message.
+  p.fire("dragover", data, el("div"), { y: 600 });
+  assert.ok(p.fire("drop", data, el("div"), { y: 600 }));
+  await settle();
+  assert.deepStrictEqual(took, [{ action: "clipboard", files: ["Ticket.pdf", "Hills.png"] }]);
+  assert.deepStrictEqual(p.sent, []);
+  assert.deepStrictEqual(p.opened, []);
+  assert.ok(!typeBox.classList.contains("tz-dropbox"));
+  assert.ok(!p.box.classList.contains("on"));
+});
+
+test("words or a link dropped near the box are still the window's share; so are files with no box under them", async () => {
+  const typeBox = el("div");
+  const took = [];
+  const p = page({ host: { boxAt: () => ({ box: typeBox, action: {} }), toBox: (_h, f) => took.push(f) } });
+  p.fire("dragover", dt({ uris: "https://x.in", text: "https://x.in" }), el("div"), { y: 600 });
+  assert.ok(p.box.classList.contains("on"));
+  assert.ok(!typeBox.classList.contains("tz-dropbox"));
+  const q = page({ host: { boxAt: () => null, toBox: (_h, f) => took.push(f) } });
+  q.fire("dragover", dt({ files: [file("a.pdf")] }));
+  q.fire("drop", dt({ files: [file("a.pdf")] }));
+  await settle(); await settle();
+  assert.deepStrictEqual(took, []);
+  assert.deepStrictEqual(q.opened, [{ file: "id-a.pdf" }]);
 });

@@ -55,7 +55,9 @@ async function run(action, eventValue) {
       const cur = stateAt(action.path);
       const arr = Array.isArray(cur) ? cur.slice() : [];
       arr.push(resolveValue(action.value));
-      setStatePath(action.path, arr);
+      // `max`: past it the oldest go, as on the phone, so lists added to side by side (a file, its picture, its size) stay in step.
+      const max = Number(action.max) || 0;
+      setStatePath(action.path, max > 0 && arr.length > max ? arr.slice(-max) : arr);
       repaint();
       return;
     }

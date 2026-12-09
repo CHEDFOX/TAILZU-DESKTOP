@@ -168,6 +168,7 @@ src/
       nodes.js          node(): one server node to markup; a stack's `hint` (HoverHint) drawn as a small card on hover or focus; a
                         node's on.onAppear, run once as it comes onto the screen (navigation.js appearNew), as on the phones; a
                         node's on.onSwipeLeft / onSwipeRight (Swipe1, swipeWrap): a sideways drag, or the arrow keys when it has focus
+      scrollX.js        a Scroll that runs sideways (`horizontal`): no bar, the wheel, a mouse drag, its place kept, sliding to a new item
       askSetupCard.js   DeskAskSetup (Keylessbord's first-run Accessibility row)
       bots.js           BotTiles, BotCard, BotBuddy (with ../../botTiles.js)
       homeHead.js       WriteOn, LiveMark, HeadBar
@@ -191,9 +192,10 @@ src/
       field.js          the neural field (neuralField.html in a frame)
       chrome.js         flip lines, tabs, masthead, the look, the first frame
       gate.js           the sign-in gate      boot.js   where the window lands; the start
-    media.js            send a file (picked, or pasted into a box: mediaPasted), play a sound
+    media.js            send a file (picked, pasted into a box: mediaPasted, or dropped on one: mediaDropped), play a sound
     linkSignIn.js       sign in with the phone (QR)
-    shareIn.js          files, links or text dropped on the window (on the Plan page: from=plan, the capture card with no bot picker)
+    shareIn.js          files, links or text dropped on the window (on the Plan page: from=plan, the capture card with no bot picker);
+                        files dropped on a type box that takes them go on the message instead
     live.js             live updates over /v1/live
     liveView.js         a running page in a webview (liveViewMain.js: its main-process half;
                         liveViewGuest.js: the webview's preload)
@@ -334,6 +336,7 @@ holds checks of the repository as a whole.
 | Talk mode | `src/dictation/talk.js`; `oneKey.js` createHoldTap (two taps, the key in talk mode); `main.js` "Talk mode" (`pageFor`, the voice through the pill); `pill/bots.js`, `pill/voice.js` |
 | The bot on X0's screen listening | `src/dictation/windowVoice.js`; `main.js` "The window's own voice" (`winVoiceOn`, `app:voice`, `app:talkTo`) and the one key's branches; `sdui/listen.js`, `sdui/stage.js` |
 | A type box that remembers (DraftKeep: words not sent stay after a quit and show on the other devices) | `sdui/draftKeepCore.js` (the rules), `sdui/draftKeep.js` (the record, the requests, the window); hooked in `sdui/navigation.js` (land, repaint, the input listener), `sdui/nodes.js` TextField, `sdui/mention.js` (mentionFieldNode, mfWrite, mountMentions, mentionKeepWrite), `live.js` (topic `draft:<box>`), `sdui/chrome.js` signOutHere; declared in `sdui/backend.js` |
+| What is on a message, inside the type box (BoxFiles: pictures and file tiles in a sideways row, each with its x, the file on its way) | the tree is the server's (TAILZU-BACKEND `ask.ts` boxFiles, boxSend); `sdui/scrollX.js` (the row), `sdui/nodes.js` (Scroll `horizontal`, a bound Image's blob: address, a clipping box's height), `media.js` (`sent.pic` and `sent.picked`, mediaKindOf, mediaDropBox, mediaDropped), `shareIn.js` (a drop on the box), `sdui/actions.js` (`appendState` `max`), `app.html` (img-src blob:, `.tz-sx`, the two sends, `.tz-dropbox`); declared in `sdui/backend.js` |
 | Spaces' blocks (a bot with a thought, the crowd, @ and /) | `sdui/stage.js`, `sdui/mention.js`, `sdui/listen.js`; CSS `.tz-st-*`, `.tz-th-*`, `.tz-cr-*`, `.tz-vn-*`, `.tz-mf-*`, `.tz-lw*` in `app.html` |
 | Text that MEANS an "@" and is not a catalog key (`\@Mom`, an email address, Talk's "@" mark): without the escape a string starting with "@" is looked up in the bootstrap's copy | `sdui/theme.js` `label`; the server writes the backslash (`experience/bots/kit.ts atText`), and the phone reads it in `Renderer.tsx` and `fill.ts` |
 | People as their own tiny bots, and a space's messages' face | `sdui/personBot.js` (PersonBot; the "@" list's rows through `personBotEl`, `sdui/mention.js` mfFace); CSS `.tz-pb*` and the "Tailzu Bricolage" faces in `app.html`; the Bricolage Grotesque files in `assets/fonts/` |
