@@ -7,7 +7,7 @@
      plain-http address). base-uri and form-action: markup that got into a
      page could otherwise re-point every relative URL, or post a form away. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https:; connect-src https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; font-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; media-src 'self' https:; connect-src https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; font-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
 <title>X0 Bot</title>
 <style>
   /* THE DESK'S FACES, shipped with the app: this window's policy lets it load
@@ -112,6 +112,21 @@
     padding:0; cursor:pointer; opacity:.18; transition:opacity .2s ease-out; }
   .tz-mf.has .tz-mf-send { opacity:1; }
   .tz-mf-send svg { width:18px; height:18px; }
+  /* WHAT IS ON THE MESSAGE, INSIDE THE BOX (BoxFiles; TAILZU-BACKEND ask.ts boxFiles, boxSend). With files and no words the box
+     draws a send of its own (a round "Send" in the same row as the field), and on the phone the field's own arrow is not there
+     until a word is typed. Here the field always draws its arrow, greyed while empty, so beside the box's send the grey one
+     stands aside; and once a word is typed (the field's .has, before any repaint) the box's send stands aside for the field's.
+     Only in a row that holds both: a box without the box's send is as it always was. */
+  div:has(> div > .tz-mf):has(> div > [role="button"][aria-label="Send"]) .tz-mf:not(.has) .tz-mf-send { display:none; }
+  div:has(> div > .tz-mf.has) > div:has(> [role="button"][aria-label="Send"]) { display:none !important; }
+  /* A row that scrolls sideways (sdui/scrollX.js): no bar, items never squeezed, a drag that does not select. */
+  .tz-sx { scrollbar-width:none; }
+  .tz-sx::-webkit-scrollbar { display:none; }
+  .tz-sx > * { flex-shrink:0; }
+  .tz-sx.tz-sx-drag { cursor:grabbing; user-select:none; -webkit-user-select:none; }
+  .tz-sx.tz-sx-drag * { pointer-events:none; }
+  /* Files dragged over a type box that takes them (shareIn.js): the box is where they will go. */
+  .tz-dropbox { outline:2px dashed #0a0a0a; outline-offset:3px; }
   .tz-mf-pop { position:fixed; z-index:70; box-sizing:border-box; max-height:min(360px, 60vh); overflow-y:auto; padding:10px 6px 6px; background:#fff;
     border:1px solid #e6e6e6; border-radius:20px; box-shadow:0 14px 40px rgba(0,0,0,.12); opacity:0; transform:translateY(8px) scale(.96);
     transform-origin:36px 100%; transition:opacity .2s ease-out, transform .36s cubic-bezier(.3,1.5,.5,1); }
@@ -837,6 +852,7 @@
   <script src="sdui/backend.js"></script>
   <script src="sdui/theme.js"></script>
   <script src="sdui/nodes.js"></script>
+  <script src="sdui/scrollX.js"></script>
   <script src="sdui/askSetupCard.js"></script>
   <script src="sdui/bots.js"></script>
   <script src="sdui/homeHead.js"></script>
@@ -845,6 +861,8 @@
   <script src="sdui/stage.js"></script>
   <script src="sdui/personBot.js"></script>
   <script src="sdui/mention.js"></script>
+  <script src="sdui/draftKeepCore.js"></script>
+  <script src="sdui/draftKeep.js"></script>
   <script src="sdui/listen.js"></script>
   <script src="sdui/chat.js"></script>
   <script src="sdui/voice.js"></script>

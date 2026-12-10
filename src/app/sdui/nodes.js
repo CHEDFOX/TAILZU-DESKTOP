@@ -279,6 +279,8 @@ function nodeDraw(n) {
       }
       // falls through
     case "Scroll":
+      // SIDEWAYS (`horizontal`, the phone's ScrollX): a row moved with the wheel, a trackpad or a drag, no bar (scrollX.js).
+      if (n.type === "Scroll" && p.horizontal === true && typeof scrollXNode === "function") return scrollXNode(p, s, kids);
       // A box that scrolls on its own inside a card (the terms and privacy card): its height is the node's style (maxHeight).
       // startAtEnd (KitExtras): it opens at its end and stays there as things come in (a space's feed; navigation.js keepEnds).
       return '<div' + cls(p) + (p.startAtEnd === true ? " data-end" : "") + ' style="position:relative;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;' + s + '">' + kids + "</div>";
@@ -302,9 +304,15 @@ function nodeDraw(n) {
       // means. It also fixes the containing block: an absolutely-positioned
       // child now measures against its own parent, which is what it does on
       // the phones and not what it was doing here.
+      // A KIT BOX THAT CLIPS KEEPS ITS HEIGHT. A page's column here is squeezed into its scroller (min-height 0), and what saves
+      // its children is CSS's automatic minimum size, which a flex item with overflow hidden does not have: it folds to nothing,
+      // where on the phone the page's content is never squeezed. The type box that holds what is on a message clips to its
+      // rounded corners (BoxFiles), and in a short window it folded to its border. So a clipping box with no height of its own
+      // is never shorter than what is in it. A box given a height (a picture's square) is left as it is.
+      const keeps = IN_KIT && st.overflow === "hidden" && st.height == null && st.maxHeight == null && st.minHeight == null && st.flex == null;
       return '<div' + bind(press) + rolePress(press) + cls(p) + hintHost(p) + (p.startAtEnd === true ? " data-end" : "") +
         (p.accessibilityLabel ? ' aria-label="' + esc(label(p.accessibilityLabel)) + '"' : "") + ' style="' +
-        (st.position ? "" : "position:relative;") + "display:flex;flex-direction:" +
+        (st.position ? "" : "position:relative;") + (keeps ? "min-height:min-content;" : "") + "display:flex;flex-direction:" +
         (st.direction === "row" || n.type === "Row" ? "row" : "column") +
         (press ? ";cursor:pointer" : "") + ";" + s + '">' + kids + hintOf(p) + "</div>";
 
@@ -402,7 +410,8 @@ function nodeDraw(n) {
       const path = (n.bind && n.bind.value) || "";
       const val = path ? (stateAt(path) || "") : "";
       const multi = p.multiline === true;
-      const extra = fieldExtras(n, p, path, multi);
+      // `keep` (DraftKeep): the words stay when the app closes and show on the person's other devices (draftKeep.js).
+      const extra = fieldExtras(n, p, path, multi) + (path && p.keep && typeof draftKeepNode === "function" ? draftKeepNode(p.keep, path, "text") : "");
       if (p.cls && !multi) {
         const submit = (n.on && n.on.onSubmit ? ' data-s="' + SUBMITS.push(n.on.onSubmit) + '"' : "") + pasteAttr(n);
         return '<input value="' + esc(val) + '" data-bind="' + esc(path) + '"' + submit + extra + cls(p) +
@@ -461,12 +470,13 @@ function nodeDraw(n) {
       const v2m = n.type === "Video" && typeof v2Node === "function" ? v2Node(n, p, s, kids) : null;
       if (v2m !== null) return v2m;
       // A source BOUND to state is read from it, as the phone's renderer reads any bound prop: the picture of a file
-      // just picked lives there (the upload's `pic`, a signed link from the server), and nowhere in the tree. Only a link
-      // the page may load (https, or data:) is drawn; anything else draws nothing, and the glyph under it shows.
+      // just picked lives there (the upload's `pic`: this window's own copy of a picture, a blob: address made from the
+      // file itself, or else the server's signed link), and nowhere in the tree. Only a link the page may load (https,
+      // data:, or a blob: this page made) is drawn; anything else draws nothing, and the glyph under it shows.
       const boundSrc = n.bind && n.bind.source ? stateAt(n.bind.source) : undefined;
       const source = boundSrc && typeof boundSrc === "object" ? boundSrc : n.bind && n.bind.source ? null : p.source;
       const raw = source && (source.url || source.uri);
-      const src = typeof raw === "string" && /^(https:|data:image\/)/i.test(raw) ? raw : !(n.bind && n.bind.source) ? raw : "";
+      const src = typeof raw === "string" && /^(https:|data:image\/|blob:)/i.test(raw) ? raw : !(n.bind && n.bind.source) ? raw : "";
       if (!src) return "";
       // The PARENT usually owns the box. A hero is a Stack carrying the aspect
       // ratio and the clipping, holding a media node whose only instruction is

@@ -121,6 +121,8 @@ try { window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change
 async function signOutHere() {
   // The tray's session too: it is the same one, held by the main process.
   await setSession(null);
+  // The words kept in the type boxes are this account's (draftKeep.js).
+  if (typeof draftKeepClear === "function") draftKeepClear();
   location.reload();
 }
 

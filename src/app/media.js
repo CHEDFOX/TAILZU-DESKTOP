@@ -86,6 +86,35 @@ function mediaSource(url) {
   return null;
 }
 const mediaIsPath = (p) => typeof p === "string" && p[0] === "/" && p[1] !== "/" && p.indexOf("..") === -1;
+/**
+ * What a file was picked as, for the screen (`up.kind`, `sent.picked`): the pick the action asked for, except that a file
+ * pasted or dropped into a box ("clipboard") that is not a picture is a "file". The box's row draws a file on its way as a
+ * picture's square for a picture pick and as a tile with its name for anything else (TAILZU-BACKEND ask.ts boxFiles).
+ */
+function mediaKindOf(pick, file) {
+  if (pick !== "clipboard") return pick;
+  return /^image\//i.test(String((file && file.type) || "")) ? "clipboard" : "file";
+}
+
+/**
+ * THIS WINDOW'S OWN COPY OF A PICTURE, as an image source the screen can draw (`{ url }`, a blob: address made from the file
+ * itself), as the phone keeps the picture still on the phone (its media.ts `pic`). It needs nothing from the server, so the
+ * picture shows even where the server keeps no bytes to link to. Not for anything that is not a picture. The newest few are
+ * kept for the window's life (a failed send puts the files back in the box); older ones are let go.
+ */
+const MEDIA_PICS = [];
+function mediaLocalPic(file) {
+  if (!file || !/^image\//i.test(String(file.type || ""))) return null;
+  if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return null;
+  let url;
+  try { url = URL.createObjectURL(file); } catch { return null; }
+  MEDIA_PICS.push(url);
+  while (MEDIA_PICS.length > K.num("desktop.media.keptPictures", 32)) {
+    try { URL.revokeObjectURL(MEDIA_PICS.shift()); } catch { /* already gone */ }
+  }
+  return { url };
+}
+
 /** A file's name without a folder or a trick in it. */
 function mediaName(name, fallback) {
   const base = String(name == null ? "" : name).split(/[/\\]/).pop() || "";
@@ -186,11 +215,55 @@ async function mediaPasted(e, action) {
   const names = new Set(files.map((f) => String(f.name || "").trim()));
   if (words.split(/[\r\n]+/).some((w) => w.trim() && !names.has(w.trim()))) return false;
   e.preventDefault();
+  await mediaTakeFiles(files, action);
+  return true;
+}
+
+/** Each file through the box's own action (an uploadFile with pick "clipboard"), one after another, as a paste or a drop. */
+async function mediaTakeFiles(files, action) {
   for (const f of files.slice(0, Math.max(1, K.num("desktop.paste.mostFiles", 8)))) {
     MEDIA_PASTED = f;
     try { await run(action); } finally { MEDIA_PASTED = null; }
   }
-  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Files dropped on a type box (shareIn.js asks)
+// ---------------------------------------------------------------------------
+
+/**
+ * THE TYPE BOX UNDER A DROP, when it takes files (its field carries on.onPasteFiles: data-pf, or an @ field's own): the
+ * box (the field's nearest framed ancestor, else the field) and the action a paste of files would run, or null. Files
+ * dropped there go on the message exactly as pasted ones do; dropped anywhere else they are a share (shareIn.js).
+ */
+function mediaDropBox(x, y) {
+  const fields = Array.from(document.querySelectorAll("[data-pf], .tz-mf-in"));
+  for (const f of fields) {
+    const action = f.__tzPaste || null;
+    if (!action) continue;
+    const box = mediaBoxOf(f);
+    const r = box.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    const slack = 8;
+    if (x >= r.left - slack && x <= r.right + slack && y >= r.top - slack && y <= r.bottom + slack) return { box, action };
+  }
+  return null;
+}
+
+/** A field's type box: its nearest ancestor drawn with a border (the kit's inputBox), a few levels up at most. */
+function mediaBoxOf(field) {
+  let el = field.parentElement;
+  for (let i = 0; el && i < 8; i++, el = el.parentElement) {
+    if (el.id === "view") break;
+    const cs = getComputedStyle(el);
+    if (parseFloat(cs.borderTopWidth) > 0 && parseFloat(cs.borderBottomWidth) > 0) return el;
+  }
+  return field;
+}
+
+/** Files dropped on a type box that takes them: onto the message, as a paste. */
+function mediaDropped(files, action) {
+  return mediaTakeFiles(Array.from(files || []).filter((f) => f && f.size > 0), action);
 }
 
 /**
@@ -228,7 +301,7 @@ async function mediaUpload(a) {
   if (!mediaIsPath(path)) return run(a.onError, failed);
   if (MEDIA_SENDING) { MEDIA_SENDING.stopped = true; try { MEDIA_SENDING.xhr.abort(); } catch {} }
   const name = mediaName(file.name, "file");
-  const kind = a.pick;
+  const kind = mediaKindOf(a.pick, file);
   const me = { entry, xhr: new XMLHttpRequest(), stopped: false };
   MEDIA_SENDING = me;
   const show = (sent, total) => { if (!me.stopped && a.progressTo) { mediaSet(a.progressTo, mediaProgress(name, kind, sent, total)); mediaPaint(); } };
@@ -270,8 +343,11 @@ async function mediaUpload(a) {
   let answer;
   try { answer = JSON.parse(res.body); } catch { mediaPaint(); return run(a.onError, failed); }
   const bytes = Number(answer && answer.file && answer.file.bytes) || file.size;
-  // The answer as the server gave it, with the name it was chosen with and its size in words, for the screen.
-  mediaSet(a.assignTo, Object.assign({}, answer, { name, size: mediaSize(bytes) }));
+  // The answer as the server gave it, with the name it was chosen with and its size in words, for the screen. `pic` is this
+  // window's own copy of a picture (mediaLocalPic), else the server's signed link if it sent one; `picked`, what it was
+  // picked as. The same shape the phone writes, so a screen that binds a picture to `sent.pic` draws it on either.
+  const pic = mediaLocalPic(file) || (answer && answer.pic) || undefined;
+  mediaSet(a.assignTo, Object.assign({}, answer, { name, size: mediaSize(bytes), pic, picked: kind }));
   mediaPaint();
   return run(a.onSuccess);
 }

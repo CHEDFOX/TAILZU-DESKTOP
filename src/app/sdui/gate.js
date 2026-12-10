@@ -165,6 +165,8 @@ function paintGate() {
 function bindHandlers(root) {
   if (typeof bindSwipes === "function") bindSwipes(root);
   if (typeof bindHolds === "function") bindHolds(root);
+  // Sideways rows: the wheel, a drag (scrollX.js), before the items' own clicks so a drag's last click is the drag's.
+  if (typeof bindScrollX === "function") bindScrollX(root);
   handlers.forEach((h) => {
     const el = root.querySelector('[data-h="' + h.id + '"]');
     if (!el) return;

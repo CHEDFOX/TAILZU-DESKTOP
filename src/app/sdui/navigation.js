@@ -114,6 +114,8 @@ async function paint(force) {
   if (typeof voiceLeave === "function") voiceLeave(cur);
   // A sound or an upload started on another screen stops with it (media.js).
   if (typeof mediaLeave === "function") mediaLeave(cur);
+  // Words typed in a kept box and not yet sent to the server go now, before another screen comes (draftKeep.js).
+  if (!force && typeof draftKeepFlush === "function") draftKeepFlush();
   const view = $("view");
   // THE SCREEN THAT IS UP STAYS UP UNTIL THE NEXT ONE IS READY.
   //
@@ -224,6 +226,9 @@ function land(cur, screen, fetched) {
   STATE.desktop = Object.assign({}, LOCAL);
   // The same screen fetched again (a write's refresh): an @ field still holding words keeps them (mention.js).
   if (repaint._target === cur && typeof mentionCarry === "function") mentionCarry();
+  // A box marked `keep`: its kept words go into the state before the screen is drawn (draftKeep.js), so it never shows empty and
+  // the @ field does not read the server's empty draft as a send.
+  if (typeof draftKeepLand === "function") draftKeepLand(screen);
   // `online`, `outbox`, `outboxWaiting` (outbox.js), and the Offline page kept while online.
   if (typeof offlineState === "function") Object.assign(STATE, offlineState());
   if (fetched && typeof offlineKeep === "function") offlineKeep(cur, screen);
@@ -471,6 +476,7 @@ function repaint(screen) {
   PASTES = [];
   APPEARS = [];
   BT_PENDING = [];
+  if (typeof draftKeepBegin === "function") draftKeepBegin();
   // Whatever was turning words over belongs to the DOM about to be replaced.
   stopFlips();
   IN_KIT = sc.look === "bots";
@@ -489,6 +495,8 @@ function repaint(screen) {
   const live = window.TailzuLive;
   const held = same && live && live.holdView ? live.holdView(document) : null;
   const near = same ? nearEnds(view) : null;
+  // Sideways rows: how many items each held, so one that gains an item slides to it (scrollX.js).
+  const rows = same && typeof scrollXHold === "function" ? scrollXHold(view) : null;
   // His stage's box and the @ field: where they were, for after (stage.js, mention.js).
   if (typeof stagesBefore === "function") stagesBefore(view);
   view.innerHTML = html;
@@ -524,12 +532,15 @@ function repaint(screen) {
   view.querySelectorAll("[data-bind]").forEach((el) => {
     const path = el.getAttribute("data-bind");
     if (!path) return;
-    el.addEventListener("input", () => { setStatePath(path, valueOf(el)); });
+    const kept = el.getAttribute("data-keep");
+    el.addEventListener("input", () => { setStatePath(path, valueOf(el)); if (kept && typeof draftKeepTyped === "function") draftKeepTyped(kept); });
   });
   // A picture or a file pasted into a box that takes one goes on the message (media.js mediaPasted); words paste as words.
   view.querySelectorAll("[data-pf]").forEach((el) => {
     const act = PASTES[Number(el.getAttribute("data-pf")) - 1];
     if (act && typeof mediaPasted === "function") el.addEventListener("paste", (e) => { void mediaPasted(e, act); });
+    // And files dropped on its box go the same way (media.js mediaDropBox, asked by shareIn.js).
+    if (act) el.__tzPaste = act;
   });
   // A committed pill. `onComplete` is the phones' name for it and the catalog
   // sends the same tree to both, so the name is honoured rather than renamed.
@@ -553,6 +564,9 @@ function repaint(screen) {
   // its thought (stage.js), the @ field moved back in (mention.js).
   mountBotTiles(view);
   if (held) live.restoreView(document, held);
+  if (rows) scrollXFollow(view, rows);
+  // The kept boxes: which came onto the screen (asked for), which stayed (a change?), which went (draftKeep.js).
+  if (typeof draftKeepMount === "function") draftKeepMount(same);
   keepEnds(view, near);
   focusNew(view, same);
   appearNew(same);

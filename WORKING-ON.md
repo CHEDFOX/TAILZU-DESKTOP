@@ -1,5 +1,40 @@
 # Being built right now (read before you start)
 
+## 9 Dec: WHAT IS ON A MESSAGE SITS INSIDE THE TYPE BOX (capability BoxFiles), AS ON THE PHONE
+
+The phone draws what is attached inside the type box: a row of 64 pt pictures and file tiles across its top, each with a round
+x on its corner, sideways when there are many, a file on its way dimmed with its bar, the field and the + and send keys under
+it (TAILZU-BACKEND docs/talk-door.md 3a, ask.ts boxFiles). The window now draws the same tree and says `BoxFiles`
+(sdui/backend.js). Not `ScrollX`: that would turn on sideways rows on other screens nobody has looked at here. What it took:
+a Scroll with `horizontal` is a row that scrolls across with no bar, moved by the wheel, a trackpad or a mouse drag (whose last
+click presses nothing), keeps its place across repaints and slides to its end when an item arrives (sdui/scrollX.js, wired in
+gate.js bindHandlers and navigation.js repaint); an Image bound to state draws a blob: address (nodes.js, and `blob:` in
+app.html's img-src); an upload's `sent.pic` is the window's own copy of a picture (media.js mediaLocalPic, the newest 32 kept)
+and `sent.picked` what it was picked as, the shapes the phone writes; a pasted or dropped file that is not a picture is on its
+way as a "file" (mediaKindOf), so the row draws its tile and not a picture's square; files dropped on a box that takes pasted
+files go on the message instead of the share screen, the box outlined while they are over it (shareIn.js boxAt / toBox,
+media.js mediaDropBox, mediaDropped); `appendState` honours `max` as the phone does (actions.js); a kit box that clips (the
+type box) is never shorter than what is in it (nodes.js), where the page's squeezed column folded it to its border; and beside
+the box's own send the "/" field's grey arrow stands aside, and the box's send stands aside the moment a word is typed (CSS in
+app.html, no repaint needed). A server that does not know BoxFiles sends the old bar, drawn pixel for pixel as before.
+Drawn in Chromium from the server's own screens; tests: src/app/boxFiles.test.js (trees in fixtures/box-files.json),
+media.test.js, shareIn.test.js. Needs a new installer.
+
+## 9 Dec: THE TYPE BOX REMEMBERS (capability DraftKeep): WORDS NOT SENT STAY, AND SHOW ON THE OTHER DEVICES
+
+What a person typed in a chat's box and did not send stays there when the app closes, and shows on their phone and other
+computers. **The server goes first**: it marks the boxes that keep with `keep: { box, path }` (a TextField: the words at its bind
+path; a MentionField: the draft at `draftPath`), only for a client that says `DraftKeep`, and serves `GET <path>` → `{ value, at }`,
+`PUT <path>` `{ value, from }` → `{ at }`, and the live event `draft:<box>` `{ from, at }` (no words). Until it does, nothing here
+changes: no box carries `keep`. The rules are sdui/draftKeepCore.js (pure, draftKeepCore.test.js); the window's half is
+sdui/draftKeep.js: a record per account and box in localStorage (`tz.draft.<account>.<box>`, emptied at sign-out and when another
+account signs in), the kept words put into the state before the screen is drawn (navigation.js land), typing sent after 1200 ms of
+quiet (`desktop.draft.quietMs`), an emptied box (a send) at once, a waiting PUT sent on leaving the screen, blur, hidden or quit
+(keepalive), the focus back asks again, and the live event asks for the box and never reloads the screen (live.js). The @ field's
+"the draft arrived empty, so empty the field" still empties it after a send (the server's clearState); a screen coming back or
+refreshed finds the kept words already in its state, so they stay. Either shape is read by either field. Needs a new installer.
+Not yet run against the real server: unit tests only (draftKeepCore.test.js, draftKeep.test.js, live.test.js).
+
 ## 8 Dec: SITEVIEW ON THE DESKTOP: SIGN IN TO A SITE HERE, THE ACCOUNT KEEPS IT
 
 The server's `SiteView` node is drawn (src/app/siteView.js, siteViewMain.js; the phone has had it). A person signs in to Amazon,

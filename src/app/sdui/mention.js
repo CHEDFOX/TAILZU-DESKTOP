@@ -89,6 +89,8 @@ function mentionAtSend(draft, people) {
 
 function mentionFieldNode(n, p) {
   const id = BT_PENDING.push({ kind: "mention", n, p }) - 1;
+  // `keep` (DraftKeep): the draft stays when the app closes and shows on the person's other devices (draftKeep.js).
+  if (p.keep && typeof draftKeepNode === "function") draftKeepNode(p.keep, p.draftPath, "mention");
   return '<div class="tz-mf-slot" data-mf="' + id + '"></div>';
 }
 
@@ -157,6 +159,8 @@ function mountMentions(root) {
     const L = mfLife(String(p.life || "mention"));
     L.cfg = p;
     L.on = (cfg.n && cfg.n.on) || {};
+    // Files dropped on this field's box go on the message as pasted ones do (media.js mediaDropBox).
+    L.input.__tzPaste = L.on.onPasteFiles || null;
     L.input.setAttribute("placeholder", label(p.placeholder || ""));
     L.input.setAttribute("aria-label", label(p.placeholder || ""));
     if (Number(p.maxLength) > 0) L.input.setAttribute("maxlength", String(Math.floor(Number(p.maxLength))));
@@ -173,8 +177,11 @@ function mountMentions(root) {
       L.d = Object.assign({}, EMPTY_MENTION, st);
       L.input.value = String(st.text || "");
       // The caret goes to the END of what arrived: you paste in order to carry on typing after it, and leaving the
-      // caret where it was would drop the next word into the middle of the pasted line.
-      L.focus = { start: L.input.value.length, end: L.input.value.length };
+      // caret where it was would drop the next word into the middle of the pasted line. Not for a kept draft coming back
+      // (draftKeep.js): words the person left there are not a paste, and the box does not take the focus for them.
+      const kept = typeof draftKeepIsKept === "function" && draftKeepIsKept(p.keep, st);
+      if (!kept) L.focus = { start: L.input.value.length, end: L.input.value.length };
+      else if (L.focus) { const n = L.input.value.length; L.focus = { start: Math.min(L.focus.start, n), end: Math.min(L.focus.end, n) }; }
       mfClose(L);
     }
     slot.replaceWith ? slot.replaceWith(L.el) : slot.parentElement.replaceChild(L.el, slot);
@@ -200,6 +207,31 @@ function mountMentions(root) {
 function mfWrite(L) {
   if (L.cfg && L.cfg.draftPath) setStatePath(L.cfg.draftPath, Object.assign({}, L.d));
   L.el.classList.toggle("has", mfHas(L));
+  // A kept box (DraftKeep): the change goes to its record and, after a quiet moment, to the server (draftKeep.js).
+  const k = L.cfg && L.cfg.keep;
+  if (k && typeof k.box === "string" && typeof draftKeepTyped === "function") draftKeepTyped(k.box);
+}
+
+/**
+ * The server's words for a kept @ field (another device wrote them; draftKeep.js adopts them only while nothing typed here is
+ * waiting). Into the field without taking the focus or moving the caret: a field that has the focus keeps its selection, cut to
+ * the new length.
+ */
+function mentionKeepWrite(draftPath, v) {
+  for (const L of MF_LIVES.values()) {
+    if (!L.cfg || L.cfg.draftPath !== draftPath || !L.el.isConnected) continue;
+    const focused = document.activeElement === L.input;
+    const sel = focused ? { start: L.input.selectionStart, end: L.input.selectionEnd } : null;
+    L.d = Object.assign({}, EMPTY_MENTION, v || {});
+    if (L.input.value !== L.d.text) {
+      L.input.value = L.d.text;
+      if (sel) {
+        const n = L.input.value.length;
+        try { L.input.setSelectionRange(Math.min(sel.start, n), Math.min(sel.end, n)); } catch { /* not a text field now */ }
+      }
+    }
+    mfChips(L);
+  }
 }
 
 function mfTyped(L) {
