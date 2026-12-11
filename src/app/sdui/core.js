@@ -102,6 +102,8 @@ const COMPONENTS = [
   "BotTilesStrip",
   // BotTilesProps.stage: the bot at the top of each tile, its name and line under him.
   "BotTilesStage",
+  // BotTilesProps.nameTop: the name above the bot's stage, the line under it, the card ending just below the line.
+  "BotTilesNameTop",
   // A bot's own tiny bot on its pages (a header, Xode's setup steps): BotBuddy, on the same core.
   "BotBuddy",
   // BotBuddy's act "carry" and `doneWhen`: a lane under a message on its way, where he hauls it as a bag, heavier
