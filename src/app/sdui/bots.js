@@ -148,8 +148,6 @@ function botTilesNode(p) {
   // BotTilesStage: the bot's room at the top of each tile; its words start under it (the floor is read from them).
   const stage = Number(p.stage) > 0 ? Number(p.stage) : 0, subLines = Math.max(1, Math.min(6, Number(p.subLines) || 2));
   const nameGap = Math.max(0, Math.min(24, Number(p.nameGap) || 7));
-  // BotTilesNameTop: the name at the top of the card, above the bot's stage; the line under the stage, and the card ends under it.
-  const nameTop = !!stage && p.nameTop === true;
   const f = Object.assign({}, BT_FONT, p.faces || {});
   const id = BT_PENDING.push({ kind: "tiles", p }) - 1;
   const face = (name) => "font-family:'" + esc(name) + "';font-weight:normal";
@@ -167,9 +165,8 @@ function botTilesNode(p) {
       (make ? "border:1.5px dashed #c9c9c9" : "border:1px solid #e6e6e6") + '">' +
       '<canvas class="tz-bt-c" aria-hidden="true" style="position:absolute;left:0;top:0;pointer-events:none"></canvas>' +
       (mark ? '<span style="position:absolute;top:' + pad + "px;right:" + pad + "px;width:10px;height:10px;border-radius:5px;background:" + esc(mark) + '"></span>' : "") +
-      (nameTop ? '<div class="tz-bt-n" style="' + btName(face, f) + ";margin:" + pad + "px " + (pad + (mark ? 16 : 0)) + "px 0 " + pad + 'px;transition:opacity .2s;pointer-events:none">' + esc(t.name) + "</div>" : "") +
       '<div class="tz-bt-w" style="' + (stage ? "position:relative;margin:" + stage + "px " + pad + "px " + pad + "px" : "position:absolute;left:" + pad + "px;right:" + pad + "px;bottom:" + pad + "px") + ';display:flex;flex-direction:column;gap:' + nameGap + 'px;transition:opacity .2s;pointer-events:none">' + btVeil(pad) +
-      (nameTop ? "" : '<div style="' + btName(face, f) + '">' + esc(t.name) + "</div>") +
+      '<div style="' + btName(face, f) + '">' + esc(t.name) + "</div>" +
       '<div style="' + sub + ';position:relative;font-size:12px;line-height:16px">' + esc(t.sub) + "</div></div></div>";
   }).join("");
   return '<div data-bt="' + id + '" style="position:relative;display:grid;grid-template-columns:repeat(' + cols + ",minmax(0,1fr));gap:" + gap + 'px">' + body + btStrip(p, tiles.length, pad, f) + "</div>";
@@ -379,9 +376,7 @@ function mountBotTiles(root) {
     if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(() => { if (!grid.isConnected) { ro.disconnect(); return; } layout(); if (reduced) { world.settle(true); paint(); } }); ro.observe(grid); }
     let busy = false;
     const words = (o) => o.querySelector(".tz-bt-w");
-    // What fades on a tap: the words, and the name where it sits on top (nameTop).
-    const fade = (o, v) => { words(o).style.opacity = v; const n = o.querySelector(".tz-bt-n"); if (n) n.style.opacity = v; };
-    const letGo = () => { world.release(); busy = false; els.forEach((o) => { fade(o, "1"); }); };
+    const letGo = () => { world.release(); busy = false; els.forEach((o) => { words(o).style.opacity = "1"; }); };
     // The window shown again (back from another app): whatever look was left goes, the words at full strength.
     const shown = () => {
       if (!grid.isConnected) { document.removeEventListener("visibilitychange", shown); world.release(); return; }
@@ -402,7 +397,7 @@ function mountBotTiles(root) {
         if (reduced) { if (dbl) later(() => { void run(action); }, waitMs); else void run(action); return; }
         busy = true;
         world.focus(i, sizes[i] ? Math.min(x, sizes[i][0]) : x, y);
-        els.forEach((o, j) => { if (j !== i) fade(o, String(api.TAP.fadeTo)); });
+        els.forEach((o, j) => { if (j !== i) o.querySelector(".tz-bt-w").style.opacity = String(api.TAP.fadeTo); });
         el.style.transform = "scale(" + api.TAP.pressScale + ")";
         later(() => { el.style.transform = ""; }, 140);
         later(() => { void run(action); }, Math.max(api.TAP.holdMs, dbl ? waitMs : 0));
