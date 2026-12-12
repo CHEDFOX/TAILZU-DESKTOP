@@ -20,6 +20,9 @@ Chromium); nothing else is needed but Pillow. Only what this script writes is co
                         Lanczos above), PNG frames. Corners are drawn at 4x, so small sizes stay clean.
   build/appx/*.png      the Microsoft Store package's tiles and logos: the square ones are the rounded square;
                         the wide tile is the rounded square centred on the icon's ground (#1F1F1F).
+                        Square44x44Logo also comes as .targetsize-N (16 ... 256), each plain, _altform-unplated
+                        and _altform-lightunplated: the taskbar draws those as they are, where the plain 44
+                        alone would sit on an accent-coloured (blue) plate.
 
 --store DIR writes the files an owner hands over, none of them read by the build: desktop-1024.png (the macOS
 look), desktop-512.png, icon.icns (ic07..ic10 and the 16/32/64 PNG types, written here: no iconutil needed),
@@ -62,6 +65,12 @@ APPX_SQUARE = {
     "LargeTile.png": 310,
 }
 APPX_WIDE = {"Wide310x150Logo.png": (310, 150)}
+# The taskbar, Start, Alt+Tab and the title bar draw Square44x44Logo at these pixel sizes. Without an
+# altform-unplated cut at each, Windows lays the logo on a plate of the accent colour (blue by default):
+# the square edge round the rounded icon. With them (and lightunplated for a light taskbar) it draws the
+# icon as it is, corners transparent. electron-builder sees ".targetsize-" and builds resources.pri.
+APPX_TARGET_SIZES = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256]
+APPX_TARGET_FORMS = ["", "_altform-unplated", "_altform-lightunplated"]
 
 
 def square(master, size):
@@ -208,6 +217,10 @@ def main():
         save(rounded(master, n), "build/appx/" + name)
     for name, (w, h) in APPX_WIDE.items():
         save(wide(master, w, h), "build/appx/" + name)
+    for n in APPX_TARGET_SIZES:
+        cut = rounded(master, n)
+        for form in APPX_TARGET_FORMS:
+            save(cut, f"build/appx/Square44x44Logo.targetsize-{n}{form}.png")
 
     if store:
         os.makedirs(os.path.join(store, "linux"), exist_ok=True)
