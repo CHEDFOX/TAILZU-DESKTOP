@@ -213,7 +213,7 @@ const VOICE_ON = () => !!(window.tailzuApp && typeof window.tailzuApp.voice === 
 // dragged: the pill is a click, because a mouse has no thumb to rest.
 const ACTIONS = [
   "navigate", "back", "switchTab", "callEndpoint", "setState", "toggleState",
-  "toggleInArray", "refresh", "openUrl", "toast", "haptic", "sequence",
+  "toggleInArray", "refresh", "openUrl", "openInAppBrowser", "toast", "haptic", "sequence",
   "delay", "reloadScreen", "speak",
   // navigateBack is the important one: the catalog names it fifteen times and
   // this renderer knew only "back", so every back control in the window was

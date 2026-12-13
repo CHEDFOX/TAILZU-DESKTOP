@@ -123,6 +123,9 @@ async function run(action, eventValue) {
     case "haptic": return;                      // no equivalent, and none faked
     case "delay": await new Promise((r) => setTimeout(r, action.ms || 0)); return;
     case "openUrl": window.tailzuApp.openExternal(String(resolveValue(action.url) ?? "")); return;
+    // Another app's sign-in, kept inside the app (connecting GitHub, Zapier…): a window of our own that closes itself when it is
+    // done, and a `sequence` after it waits for that (main/signInWindow.js). An older main process: the system browser, as before.
+    case "openInAppBrowser": await openSignIn(String(resolveValue(action.url) ?? "")); return;
     case "notes.toggle": try { window.tailzuApp.toggleNotes(); } catch { /* an older main process */ } return;
     case "notes.stop": try { window.tailzuApp.stopNotes(String(action.id || "")); } catch { /* an older main process */ } return;
     case "notes.allowSystemAudio": try { window.tailzuApp.allowSystemAudio(); } catch { /* an older main process */ } return;

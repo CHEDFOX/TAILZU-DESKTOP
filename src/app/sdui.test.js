@@ -333,6 +333,48 @@ test("a refusal, or an API that cannot be reached, is the action's onError", asy
   assert.deepStrictEqual(gone.opened, []);
 });
 
+test("with a main process that has a sign-in window, Connect opens the sign-in there, waits for it, then redraws", async () => {
+  const c = connectPage(json({ authorizeUrl: "https://github.com/login/oauth/authorize?state=x" }));
+  c.p.run("ENV = { baseUrl: 'https://api.test', signInWindow: true }");
+  const inApp = [];
+  c.p.g.tailzuApp.openSignIn = async (u) => { inApp.push(u); return { done: true }; };
+  assert.ok(c.p.run("capabilities().components").includes("SignInWindow"));
+  await c.connect(Object.assign({ kind: "connector.connect", id: "github" }, AFTER));
+  assert.deepStrictEqual(inApp, ["https://github.com/login/oauth/authorize?state=x"]);
+  assert.deepStrictEqual(c.opened, []);
+  assert.strictEqual(c.p.run("CONNECT_PENDING"), false);
+  assert.strictEqual(c.reached("flag"), "yes");
+});
+
+test("the window says SignInWindow only when its main process has one and says so", () => {
+  const p = page({ askSetup: false });
+  assert.ok(!p.run("capabilities().components").includes("SignInWindow"));
+  p.g.tailzuApp.openSignIn = async () => ({ done: true });
+  assert.ok(!p.run("capabilities().components").includes("SignInWindow"));
+  p.run("ENV = { signInWindow: true }");
+  assert.ok(p.run("capabilities().components").includes("SignInWindow"));
+  assert.ok(p.run("capabilities().actions").includes("openInAppBrowser"));
+});
+
+test("openInAppBrowser: the sign-in window, waited for, and only https; an older main process gets the system browser", async () => {
+  const opened = [];
+  const p = page({ signInWindow: true }, { opened });
+  const inApp = [];
+  p.g.tailzuApp.openSignIn = async (u) => { inApp.push(u); return { done: false }; };
+  p.ctx.__a = { kind: "sequence", actions: [{ kind: "openInAppBrowser", url: "https://mcp.zapier.com" }, { kind: "setState", path: "after", value: 1 }] };
+  await p.run("run(__a)");
+  assert.deepStrictEqual(inApp, ["https://mcp.zapier.com"]);
+  assert.strictEqual(p.run("stateAt('after')"), 1);
+  p.ctx.__a = { kind: "openInAppBrowser", url: "javascript:alert(1)" };
+  await p.run("run(__a)");
+  assert.deepStrictEqual(inApp, ["https://mcp.zapier.com"]);
+  assert.deepStrictEqual(opened, []);
+  const old = page({}, { opened });
+  old.ctx.__a = { kind: "openInAppBrowser", url: "https://github.com/apps/x0/installations/new" };
+  await old.run("run(__a)");
+  assert.deepStrictEqual(opened, ["https://github.com/apps/x0/installations/new"]);
+});
+
 // ---- the onboarding: the stage, Blip's spot, and the sign-in that wears it ------------
 //
 // The two trees in fixtures/ are what the backend's onboard.ts makes for a

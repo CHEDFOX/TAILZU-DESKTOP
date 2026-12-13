@@ -1,5 +1,6 @@
 // Connecting an app from the window (connector.connect), and the page redrawn
-// when the browser's sign-in hands back.
+// when its sign-in hands back: in a window of the app's own where the main
+// process has one (main/signInWindow.js), else the system browser.
 
 /**
  * CONNECT AN APP. The window names which app (by the id the server gave the
@@ -10,6 +11,20 @@
  * row may have changed, so the next focus redraws the page once.
  */
 const CONNECTOR_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+
+/** Whether this main process can show another app's sign-in in a window of its own (main/signInWindow.js). */
+function signInHere() {
+  return !!(ENV && ENV.signInWindow && window.tailzuApp && typeof window.tailzuApp.openSignIn === "function");
+}
+/**
+ * ANOTHER APP'S SIGN-IN, INSIDE THE APP: answers once its window has closed ({ done } when the server's done page was reached).
+ * With an older main process, the system browser, and the page is redrawn when the window comes back to the front.
+ */
+async function openSignIn(url) {
+  if (!/^https:\/\//i.test(url)) return { done: false };
+  if (!signInHere()) { CONNECT_PENDING = true; window.tailzuApp.openExternal(url); return { done: false }; }
+  try { return (await window.tailzuApp.openSignIn(url)) || { done: false }; } catch { return { done: false }; }
+}
 let CONNECT_PENDING = false;
 async function connectApp(action) {
   const id = String(action.id || "");
@@ -18,14 +33,21 @@ async function connectApp(action) {
     const pasted = action.urlPath ? String(stateAt(action.urlPath) == null ? "" : stateAt(action.urlPath)).trim() : "";
     const res = await api("/v1/connectors/" + id + "/connect", action.urlPath ? { url: pasted } : {}, "POST");
     const to = res && typeof res.authorizeUrl === "string" ? res.authorizeUrl : "";
+    let inApp = false;
     if (/^https:\/\//i.test(to)) {
-      CONNECT_PENDING = true;
-      window.tailzuApp.openExternal(to);
+      inApp = signInHere();
+      if (inApp) {
+        // In a window of our own: the page is redrawn the moment it closes, whichever way it closed.
+        await openSignIn(to);
+      } else {
+        CONNECT_PENDING = true;
+        window.tailzuApp.openExternal(to);
+      }
     } else if (!(res && res.connected === true)) {
       throw new Error("no sign-in page");
     }
     await run(action.onSuccess);
-    if (res.connected === true) await paint(true);
+    if (res.connected === true || inApp) await paint(true);
   } catch {
     await run(action.onError);
   }

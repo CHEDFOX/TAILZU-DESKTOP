@@ -17,7 +17,7 @@
 const {
   app, Tray, Menu, globalShortcut, BrowserWindow, screen,
   ipcMain, clipboard, Notification, nativeImage, session, shell, nativeTheme, powerMonitor,
-  desktopCapturer, systemPreferences, safeStorage, net, protocol, webContents,
+  desktopCapturer, systemPreferences, safeStorage, net, protocol, webContents, WebContentsView,
 } = require("electron");
 const { execFile, spawn } = require("child_process");
 const path = require("path");
@@ -65,6 +65,7 @@ const { createAddThis } = require("../dictation/addThis.js");
 const { setupLiveViews } = require("../app/liveViewMain.js");
 // A site signed in on this computer (the Bots app's SiteView): the account's session in a partition per site (siteViewMain.js).
 const { createSites, siteHostOfPartition } = require("../app/siteViewMain.js");
+const { makeSignInWindows } = require("./signInWindow.js");
 // The server's values for everything below that used to be a literal. Each
 // call names its key and keeps the old literal as the fallback — see knobs.js.
 const { setKnobs, txt, num, bool, str, color, list, obj } = require("../../knobs.js");
@@ -2625,6 +2626,8 @@ ipcMain.handle("app:env", (e) => {
     // so the flags it relays here say the same.
     notices: noticesCan(),
     addThis: true,
+    // Connecting an app opens its sign-in in a window of this app's own (signInWindow.js): the window declares SignInWindow.
+    signInWindow: typeof WebContentsView === "function",
     // Which desktop this is. The server draws Sign in with Apple on a Mac and
     // leaves it out on the others; the window only reports, it never decides.
     os: process.platform === "darwin" ? "mac" : process.platform === "win32" ? "windows" : "linux",
@@ -2679,6 +2682,17 @@ ipcMain.handle("app:config", (e) => (fromApp(e) ? localSettings() : null));
 // Ask's Paste: the clipboard's text, to the app's own window only, and not without end.
 // A site signed in on this computer (siteView.js). The cookies and storage never leave this process: the window gets a yes, or a count.
 ipcMain.handle("site:open", async (e, a) => (fromApp(e) ? siteViews.open(a) : { ok: false }));
+// Connecting an app (Zapier, GitHub…) in a window of our own instead of the system browser (signInWindow.js). Answers once the
+// window has closed: { done } — the server's done page was reached — or { done: false, browser } when they chose the browser.
+const signIns = makeSignInWindows({
+  BrowserWindow, WebContentsView, session,
+  openExternal: (u) => { shell.openExternal(u).catch(() => {}); },
+  parent: () => (appWin && !appWin.isDestroyed() ? appWin : null),
+  baseUrl: () => cfg.baseUrl,
+  size: () => fitToDisplay(num("desktop.signin.width", 520), num("desktop.signin.height", 760)),
+  text: (k, f) => txt(k, f),
+});
+ipcMain.handle("signin:open", async (e, url) => (fromApp(e) && typeof url === "string" ? signIns.open(url) : { done: false, refused: true }));
 ipcMain.handle("site:storage", async (e, guestId) => (fromApp(e) ? siteViews.storage(guestId) : 0));
 ipcMain.handle("site:save", async (e, guestId) => (fromApp(e) ? siteViews.save(guestId) : false));
 ipcMain.handle("app:readClipboard", (e) => (fromApp(e) ? clipboard.readText().slice(0, 20000) : ""));

@@ -87,6 +87,8 @@ contextBridge.exposeInMainWorld("tailzuApp", {
   // (null only once the account is really gone).
   renewSession: () => ipcRenderer.invoke("app:sessionRenew"),
   openExternal: (url) => ipcRenderer.send("app:openExternal", url),
+  // Another app's sign-in (connecting Zapier, GitHub…) in a window of this app's own; answers { done, browser? } once it closes.
+  openSignIn: (url) => ipcRenderer.invoke("signin:open", url),
   // A live page (liveView.js) wanted to leave: { guestId, url }. The window offers it only if the page's node allows.
   onLiveOpen: (cb) => ipcRenderer.on("live:open", (_e, m) => cb(m)),
   // A site signed in on this computer (siteView.js). The session's cookies and storage are read, written and sent by the main

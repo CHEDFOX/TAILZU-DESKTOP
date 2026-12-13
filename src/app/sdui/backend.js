@@ -29,7 +29,9 @@ function capabilities() {
       ENV && ENV.systemAudioSettings ? [SYSTEM_AUDIO] : [], ENV && ENV.store ? ["DeskStore"] : [],
       // A Store copy whose main process can ask the Store from the update card (it says which version is waiting).
       ENV && ENV.store && typeof ENV.storeUpdate === "string" ? ["DeskStoreUpdate"] : [],
-      ENV && ENV.askSetup ? [ASK_SETUP_CARD] : [], [CONNECTORS_CAN], micAskOn() ? [MIC_ASK] : [], camAskOn() ? [CAM_ASK] : [], axAskOn() ? [AX_STATE] : [], seeAskOn() ? [SEE_STATE] : [],
+      ENV && ENV.askSetup ? [ASK_SETUP_CARD] : [], [CONNECTORS_CAN],
+      // Another app's sign-in opens in a window of this app's own, not the browser (connectors.js openSignIn, main/signInWindow.js).
+      typeof signInHere === "function" && signInHere() ? ["SignInWindow"] : [], micAskOn() ? [MIC_ASK] : [], camAskOn() ? [CAM_ASK] : [], axAskOn() ? [AX_STATE] : [], seeAskOn() ? [SEE_STATE] : [],
       // A live page (liveView.js, where this window can make a webview) and the outbox (outbox.js), loaded after this file.
       typeof liveViewOn === "function" && liveViewOn() ? ["LiveView"] : [], typeof outboxRun === "function" ? ["Outbox"] : [],
       // A real site signed in or read on this computer, its session kept by the account (siteView.js, siteViewMain.js): drawn, read
