@@ -53,6 +53,7 @@ const { createLocalFiles } = require("../agent/localfiles.js");
 const { createRunner } = require("../runner/index.js");
 const { createSessionFile } = require("./sessionFile.js");
 const { createRefresher } = require("./sessionRefresh.js");
+const { createKeepKey } = require("./keepKey.js");
 const { createBlipSync } = require("./blipSync.js");
 // The overlay windows' pages (the pill, Ask's card, Blip at rest), from the server's UI bundle when it has one (uiBundle.js).
 const { createUiBundle, SCHEME: UI_SCHEME, SCHEME_PRIVILEGES: UI_SCHEME_PRIVILEGES } = require("./uiBundle.js");
@@ -193,6 +194,19 @@ function newerOnDisk() {
   if (!disk || !disk.refresh_token || disk.refresh_token === authSession.refresh_token || disk.refresh_token === savedRefresh) return null;
   return disk;
 }
+
+/**
+ * THIS COMPUTER'S KEY (keepKey.js): made once while signed in, traded at the server for a fresh sign-in when Supabase ends the
+ * session, forgotten when the person signs out here. Supabase ending a session is no longer the person signed out.
+ */
+const keeper = createKeepKey({
+  fs, file: path.join(path.dirname(sessionPath), "keep.json"), safeStorage, isReady: () => app.isReady(), platform: process.platform,
+  fetch: (url, init) => fetch(url, init),
+  baseUrl: () => cfg.baseUrl,
+  supabaseUrl: SUPABASE_URL,
+  anonKey: SUPABASE_ANON_KEY,
+  log: authLog,
+});
 
 // ---- The bootstrap, in this process too ---------------------------------------
 // THE MAIN PROCESS ASKS THE SERVER ITSELF.
@@ -953,6 +967,8 @@ function adoptSession(raw) {
       }
     : null;
   saveSession(authSession);
+  // Signed in: this computer's key for the account (made once; again only for another account).
+  if (authSession && primaryInstance) void keeper.ensure(authSession);
   // Signed in, or out: the runner goes online for Xode, or stands down, forgets which projects the last person refused, and is back
   // to its default (on) for whoever signs in next.
   if (runner) { try { runner.sessionChanged(); } catch { /* the runner's own */ } }
@@ -989,6 +1005,8 @@ const refresher = createRefresher({
   reload: () => loadSession(),
   newer: () => newerOnDisk(),
   stale: () => tokenStale(),
+  // Supabase ended the session: this computer's key, traded for a fresh one, before anyone is signed out (keepKey.js).
+  resume: () => (primaryInstance ? keeper.resume({ force: true }) : null),
   // Signed out for real: fall back to the device tone rather than keep showing an account this process can no longer reach.
   signedOut: () => { signedOut(); refreshTray(); },
   log: authLog,
@@ -996,6 +1014,22 @@ const refresher = createRefresher({
 async function refreshSession() {
   if (!primaryInstance || !authSession || !authSession.refresh_token) return;
   return refresher.refresh();
+}
+
+/**
+ * Signed out, and this computer still holds its key (the trade could not be made when Supabase ended the session: offline, the
+ * server busy; or the session file was lost): signed in again with it, and the window, showing the sign-in, opened as it was.
+ * At launch, on the keep-fresh timer and on waking; keepKey.js paces the tries.
+ */
+async function resumeIfSignedOut() {
+  if (!primaryInstance || authSession || !keeper.has()) return;
+  const r = await keeper.resume();
+  if (!r || !r.session || authSession) return;
+  authLog("signed in again with this computer's key");
+  adoptSession(r.session);
+  refreshTray();
+  void refreshAccountTone();
+  if (appWin && !appWin.isDestroyed()) appWin.webContents.reload();
 }
 
 /**
@@ -2701,6 +2735,8 @@ ipcMain.handle("app:setConfig", (e, key, value) => {
 ipcMain.handle("app:setSession", (e, v) => {
   if (!fromApp(e)) return null;
   authLog(v && typeof v === "object" ? "signed in from the window" : "signed out from the window (they chose to)");
+  // They chose to: this computer's key goes too, here and on the server, so nothing signs them back in.
+  if (!(v && typeof v === "object") && primaryInstance) void keeper.forget();
   // The window signed in or out. The tray shares the session, so it adopts it
   // here — and signing out drops the tone too, or the tray would go on
   // showing (and dictating with) the tone of an account nobody is in.
@@ -4582,7 +4618,11 @@ app.whenReady().then(() => {
   // Keep the access token ahead of the hotkey. Renewing on a timer means
   // tokenNow() is valid when a key is pressed; renewing on demand would spend
   // a network round-trip out of the start of someone's sentence.
-  const keepFresh = setInterval(() => { keepSaved(); void refreshSession(); }, num("desktop.auth.keepFreshMs", 600000));
+  const keepFresh = setInterval(() => { keepSaved(); void refreshSession(); void resumeIfSignedOut(); if (authSession) void keeper.ensure(authSession); }, num("desktop.auth.keepFreshMs", 600000));
+  // Signed in already: the key is made now if this computer has none yet (an app updated from a build without keys).
+  if (authSession) void keeper.ensure(authSession);
+  void resumeIfSignedOut();
+  try { powerMonitor.on("resume", () => { void resumeIfSignedOut(); }); } catch { /* an event this platform lacks */ }
   app.on("will-quit", () => { clearInterval(keepFresh); clearTimeout(bootTimer); clearTimeout(latestTimer); frontApp.shutDown(); });
 
   if (app.isPackaged && cfg.autoStart) {

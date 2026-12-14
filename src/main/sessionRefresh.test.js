@@ -27,6 +27,7 @@ function rig(answers, o = {}) {
     adopt: (raw) => { st.adopted.push(raw); st.session = raw ? { access_token: raw.access_token, refresh_token: raw.refresh_token, expires_at: raw.expires_at ?? 9e9 } : null; },
     reload: () => st.disk,
     ...(o.newer ? { newer: () => o.newer(st) } : {}),
+    ...(o.resume ? { resume: () => o.resume(st) } : {}),
     timeoutMs: o.timeoutMs ?? 1000,
     retryMs: o.retryMs ?? 5,
     stale: () => !!st.session && st.session.expires_at < 1,
@@ -167,4 +168,39 @@ test("a lost answer is sent again at once, inside Supabase's reuse window, and t
   const no = rig([json(400, { error: "invalid_grant" })]);
   await no.r.refresh();
   assert.deepStrictEqual(no.st.sent, ["r1"]);
+});
+
+test("Supabase's no is not a sign-out while this computer holds its key: the key's fresh sign-in is taken instead", async () => {
+  const gone = json(400, { error_code: "refresh_token_already_used", msg: "Invalid Refresh Token: Already Used" });
+  const kept = rig([gone], { resume: async () => ({ session: { access_token: "k1", refresh_token: "kr1", expires_at: 9e9 } }) });
+  await kept.r.refresh();
+  assert.strictEqual(kept.st.out, 0);
+  assert.deepStrictEqual(kept.st.session, { access_token: "k1", refresh_token: "kr1", expires_at: 9e9 });
+  assert.ok(kept.st.log.some((l) => /signed in again with this computer's key/.test(l)));
+  assert.ok(!kept.st.log.join("\n").includes("kr1"), "no token in the log");
+
+  // The key is gone (signed out elsewhere, the account suspended): signed out, and said why.
+  const out = rig([gone], { resume: async () => ({ gone: true }) });
+  await out.r.refresh();
+  assert.strictEqual(out.st.out, 1);
+  assert.strictEqual(out.st.session, null);
+  assert.ok(out.st.log.some((l) => /key is gone too/.test(l)));
+
+  // The trade could not be made now (offline, a server error): signed out for now, the key kept for the next try (main.js).
+  const later = rig([gone], { resume: async () => null });
+  await later.r.refresh();
+  assert.strictEqual(later.st.out, 1);
+  assert.ok(later.st.log.some((l) => /could not be traded now/.test(l)));
+
+  // A trade that throws is the same as none.
+  const thrown = rig([gone], { resume: async () => { throw new Error("x"); } });
+  await thrown.r.refresh();
+  assert.strictEqual(thrown.st.out, 1);
+
+  // Anything short of Supabase's own no never reaches for the key.
+  let asked = 0;
+  const proxy = rig([json(403, "nope"), json(403, "nope")], { resume: async () => { asked += 1; return null; } });
+  await proxy.r.refresh();
+  assert.strictEqual(asked, 0);
+  assert.strictEqual(proxy.st.out, 0);
 });

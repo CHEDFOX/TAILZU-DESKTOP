@@ -21,6 +21,9 @@
 //   ONLY A REAL NO SIGNS OUT. Signed out only when Supabase itself says the sign-in is gone (400 or 401 with its own error: invalid
 //            grant, a refresh token not found or already used, a session not found). Anything else (a proxy's 403 or 407, a captive
 //            portal's page, a 404 from a network in the way, a 429) keeps the session and tries again later, as being offline does.
+//   AND NOT EVEN THEN, WHILE THIS COMPUTER HOLDS ITS KEY. Supabase's no ends that session, not the person's sign-in on this
+//            computer: the key (keepKey.js) is traded at the server for a fresh sign-in to the same account first (resume()), and
+//            the person is signed out only when there is no key, or the server says it is gone.
 
 "use strict";
 
@@ -48,6 +51,7 @@ function refusedForGood(status, body) {
  *   timeoutMs          how long one try waits for Supabase's answer (default 7000)
  *   retryMs            the wait before a try that got no answer is sent again (default 800)
  *   stale()            whether the access token needs renewing
+ *   resume()           optional: a fresh session from this computer's key ({ session } or { gone } or null), before signing out
  *   signedOut()        what happens once the sign-in is gone
  *   log(line)          what happened, for auth.log: never a token, only statuses and Supabase's own error words
  *   settleMs           how long settle() waits for a renewal under way (default 8000)
@@ -142,7 +146,18 @@ function createRefresher(o) {
         }
       }
       if (r.ok) { o.adopt(r.session); return; }
-      if (refusedForGood(r.status, r.body)) { log(`signed out: Supabase refused the renewal for good: ${why(r)}`); o.adopt(null); o.signedOut(); return; }
+      if (refusedForGood(r.status, r.body)) {
+        // KEPT ANYWAY: this computer's key, traded for a fresh sign-in to the same account.
+        let back = null;
+        if (typeof o.resume === "function") { try { back = await o.resume(); } catch { back = null; } }
+        if (back && back.session && back.session.access_token) {
+          log(`Supabase ended the sign-in (${why(r)}); signed in again with this computer's key`);
+          o.adopt(back.session);
+          return;
+        }
+        log(`signed out: Supabase refused the renewal for good: ${why(r)}${back && back.gone ? "; this computer's key is gone too" : typeof o.resume === "function" ? "; this computer's key could not be traded now" : ""}`);
+        o.adopt(null); o.signedOut(); return;
+      }
       // Anything else: not a no from Supabase. The session stays, and the next request tries again.
       log(`renewal not made, kept signed in: ${why(r)}`);
     } catch (e) { log(`renewal not sent, kept signed in: ${String((e && e.message) || e).slice(0, 80)}`); }

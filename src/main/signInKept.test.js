@@ -58,3 +58,20 @@ test("the window's 401 is renewed once and sent again, at a pace, and signs out 
   const backend = fs.readFileSync(path.join(__dirname, "..", "app", "sdui", "backend.js"), "utf8");
   assert.match(backend, /const res = await authedFetch\(ENV\.baseUrl \+ path, \{/);
 });
+
+test("this computer's key: made on sign-in, traded before any sign-out, tried again while signed out, and gone when they sign out", () => {
+  // Made whenever a session is adopted (once per account: keepKey.js), and at launch for an app updated from a build without one.
+  assert.match(MAIN, /if \(authSession && primaryInstance\) void keeper\.ensure\(authSession\);/);
+  // Supabase's no is traded first (sessionRefresh.js), not signed out.
+  assert.match(MAIN, /resume: \(\) => \(primaryInstance \? keeper\.resume\(\{ force: true \}\) : null\),/);
+  // Signed out with the key still here: at launch, on the timer, on waking, and the window opened again.
+  assert.match(MAIN, /async function resumeIfSignedOut\(\)/);
+  assert.ok((MAIN.match(/void resumeIfSignedOut\(\)/g) || []).length >= 3);
+  // Their own sign-out takes the key with it, so nothing signs them back in.
+  const setSession = MAIN.slice(MAIN.indexOf('ipcMain.handle("app:setSession"'), MAIN.indexOf('ipcMain.handle("app:session"'));
+  assert.match(setSession, /void keeper\.forget\(\)/);
+  assert.ok(setSession.indexOf("keeper.forget()") < setSession.indexOf("adoptSession("), "forgotten before the session is dropped");
+  // The Store copy never brings over the site copy's key.
+  const block = MAIN.slice(MAIN.indexOf("if (process.windowsStore) {\n  const shared"), MAIN.indexOf("app.setPath(\"userData\", own);"));
+  assert.ok(!/keep\.json/.test(block));
+});
