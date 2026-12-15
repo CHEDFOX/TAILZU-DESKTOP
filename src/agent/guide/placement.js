@@ -66,6 +66,7 @@ const COMPANION_FOOT = 2;
 function companionSpot() { return { x: W / 2, y: H - COMPANION_FOOT }; }
 let TIE_BALL = null;
 function companionTie() {
+  if (bodyUp()) return bodyTie();
   const sp = companionSpot(), bh = companionBlipH();
   // Where his antenna's ball is as he stands; while he acts (a boing, a lean) the card keeps to that and the stalk gives,
   // so what is being read does not jump about with him.

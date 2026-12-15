@@ -1,0 +1,200 @@
+// THE WHOLE BLIP IN THE CARD'S OWN WINDOW (desktop.guide.body): not a head peeking over an edge but all of him, the
+// same Blip as the pill's (shared/blip.js createPerformer and his catalog of moves), standing on the screen's floor with
+// the card hanging from his antenna.
+//
+// He comes from the pill (or from where he rests at the screen's edge): ask.js puts this window's floor where the pill's
+// Blip stands and the pill lets go of him only once he is drawn here, the same size and in the same pose; then he grows
+// and walks to his spot. Going, he shrinks back and walks home, and the pill has him again.
+//
+// While a question is up he is never just standing there. Each part of it has its moves (desktop.guide.body<Kind>,
+// moves joined by +; a few seconds of each, then another):
+//   listening   a hand at his ear, or leaning right in, his antenna lit with their voice
+//   thinking    sitting cross-legged and floating like a monk, or pacing with a hand at his chin, or pondering
+//   speaking    walking up and down as he talks, or standing explaining with both hands
+//   waiting     standing about, and now and then something odd (desktop.guide.bodyQuirks: a moonwalk, a headbang...)
+// Pointing at what the answer rings, asking before he acts, done, or something gone wrong: those moves, held.
+"use strict";
+
+const BODY = {
+  out: false,          // he is here (from the first show until ask.js says he is home)
+  H: 0, V: 0,          // his height and how fast it is changing (a spring: called, he pops up)
+  x: 0,                // how far he has walked from the window's middle
+  face: 1, faceK: 1,   // which way he faces (1 right), and the turn on its way
+  kind: "", base: "", baseUntil: 0, quirkAt: 0,
+  walkTo: null,        // where along the floor he is walking to (a move that walks)
+  travelUntil: 0,      // ask.js is moving the window: he walks with it
+  lift: 0, liftV: 0,   // up in the air (dropping in from the screen's edge), and falling
+  ball: null,          // his antenna's ball on the page, this frame
+  lastT: 0,
+};
+let bodyPerf = null;
+function bodyOn() { return CARD_LAYER && K.bool("desktop.guide.body", true) && !!(window.TailzuBlip && window.TailzuBlip.createPerformer); }
+function bodyPerformer() {
+  if (!bodyPerf) bodyPerf = window.TailzuBlip.createPerformer({ dpr: window.devicePixelRatio || 1, reduced });
+  return bodyPerf;
+}
+const bodyRestH = () => K.num("desktop.guide.bodyRestH", 46);
+/** His height for what is going on: the pill's at rest, bigger as soon as he is called, biggest while he listens. */
+function bodyTargetH() {
+  if (!S.shown) return bodyRestH();
+  if (typeof blipSpeaking !== "undefined" && blipSpeaking) return K.num("desktop.guide.bodySpeakH", 122);
+  if (S.state === "listening") return K.num("desktop.guide.bodyListenH", 130);
+  if (S.state === "thinking" || S.state === "doing") return K.num("desktop.guide.bodyThinkH", 116);
+  return K.num("desktop.guide.bodyCalledH", 112);
+}
+function bodyKind(t) {
+  if (!S.shown) return t < BODY.travelUntil ? "travel" : "home";
+  if (t < BODY.travelUntil) return "travel";
+  if (S.ring && !S.ring.tentative) return "point";
+  if (S.state === "error") return "oops";
+  if (S.state === "confirm" || S.state === "permission") return "asking";
+  if (typeof blipSpeaking !== "undefined" && blipSpeaking) return "speaking";
+  if (S.state === "listening") return "listening";
+  if (S.state === "thinking" || S.state === "doing") return "thinking";
+  if (S.state === "done") return "done";
+  return "waiting";
+}
+const BODY_MOVES = {
+  listening: "listen+listenLean",
+  thinking: "monk+pace+ponder",
+  speaking: "walkTalk+explain+walkTalk",
+  waiting: "rest+look",
+  point: "point", oops: "oops", asking: "look", done: "done", travel: "travel", home: "rest",
+};
+// The moves that walk him along the floor, and how fast (parts of his height a second).
+const BODY_WALKS = { walkTalk: .75, pace: .45 };
+const moveList = (kind) => String(K.str("desktop.guide.body" + kind[0].toUpperCase() + kind.slice(1), BODY_MOVES[kind] || "rest"))
+  .split(/[+,\s]+/).filter((n) => n && window.TailzuBlip.BLIP_GESTURES[n]);
+const pick = (list, not) => { const l = list.length > 1 ? list.filter((n) => n !== not) : list; return l[Math.floor(Math.random() * l.length)] || "rest"; };
+
+/** One step of him: his size, what he is doing, where he is walking. */
+function stepBody(t, ms, dt) {
+  const p = bodyPerformer();
+  // His size, on a soft spring (in steps of a 60th at most): from the pill's size up to his own over most of a second,
+  // a little past it and back (desktop.guide.bodyGrowK, its stiffness; damped a little under critical).
+  const to = bodyTargetH(), gk = Math.max(10, K.num("desktop.guide.bodyGrowK", 60)), gc = 2 * Math.sqrt(gk) * .75;
+  if (!BODY.H || reduced) { BODY.H = to; BODY.V = 0; }
+  else for (let n = Math.ceil(dt * 60) || 1, h = dt / n, i = 0; i < n; i++) { BODY.V += ((to - BODY.H) * gk - BODY.V * gc) * h; BODY.H += BODY.V * h; }
+  // Finer dots as he grows: the pill's at its size (one a 46th of him), 1.6 px at Ask's.
+  if (typeof p.cell === "function") p.cell(Math.min(K.num("desktop.guide.bodyCellPx", 1.6), BODY.H / 46));
+  // Dropping in from the screen's edge: down, a little bounce, still.
+  if (BODY.lift > 0 || BODY.liftV) {
+    BODY.liftV -= 2200 * dt; BODY.lift += BODY.liftV * dt;
+    if (BODY.lift <= 0) { BODY.lift = 0; BODY.liftV = BODY.liftV < -300 ? -BODY.liftV * .25 : 0; if (!BODY.liftV) p.play("jelly", { now: ms, then: BODY.base || "rest" }); }
+  }
+  const kind = bodyKind(t);
+  if (kind !== BODY.kind || t > BODY.baseUntil) {
+    const fresh = kind !== BODY.kind;
+    BODY.kind = kind;
+    const base = pick(moveList(kind), fresh ? "" : BODY.base);
+    if (base !== BODY.base || fresh) { BODY.base = base; BODY.walkTo = null; p.play(base, { now: ms }); }
+    BODY.baseUntil = t + K.num("desktop.guide.bodyHoldS", 4.5) + Math.random() * K.num("desktop.guide.bodyHoldSpreadS", 3);
+    if (fresh) BODY.quirkAt = t + K.num("desktop.guide.bodyQuirkFirstS", 2.5);
+  }
+  // Waiting, now and then something odd, then back to standing about.
+  if (kind === "waiting" && !reduced && t > BODY.quirkAt && p.name === BODY.base) {
+    const q = String(K.str("desktop.guide.bodyQuirks", "moonwalk+headbang+jelly+tiptoe+balance+peekaboo+float+sneeze+laugh+dance+stretch+propeller"))
+      .split(/[+,\s]+/).filter((n) => n && window.TailzuBlip.BLIP_GESTURES[n] && window.TailzuBlip.GESTURE_LENGTH[n]);
+    if (q.length) p.play(pick(q), { now: ms, then: BODY.base });
+    BODY.quirkAt = t + K.num("desktop.guide.bodyQuirkEveryS", 4) + Math.random() * K.num("desktop.guide.bodyQuirkSpreadS", 4);
+  }
+  // Walking along the floor, while the move is one that walks: to a spot, then another, turning at each.
+  const speed = BODY_WALKS[BODY.base];
+  const room = Math.max(0, Math.min(K.num("desktop.guide.bodyWalkPx", 90), W / 2 - BODY.H * .5 - 8));
+  if (speed && !reduced && room > 10 && kind !== "travel") {
+    if (BODY.walkTo === null || Math.abs(BODY.walkTo - BODY.x) < 2) {
+      let next = BODY.x;
+      for (let i = 0; i < 6 && Math.abs(next - BODY.x) < room * .6; i++) next = (Math.random() * 2 - 1) * room;
+      BODY.walkTo = next;
+    }
+    const d = BODY.walkTo - BODY.x, step = Math.sign(d) * Math.min(Math.abs(d), speed * BODY.H * dt);
+    BODY.x += step;
+    if (step) BODY.face = Math.sign(step);
+  } else if (kind !== "travel" && Math.abs(BODY.x) > room) BODY.x += (Math.sign(BODY.x) * room - BODY.x) * (1 - Math.exp(-dt * 3));
+  // Facing: where he walks; standing, toward what he points at, else toward the middle of the window.
+  if (kind === "point" && S.ring) BODY.face = S.ring.frame[0] + S.ring.frame[2] / 2 >= companionSpot().x + BODY.x ? 1 : -1;
+  else if (!speed && kind !== "travel") BODY.face = BODY.x > 6 ? -1 : 1;
+  BODY.faceK += (BODY.face - BODY.faceK) * (reduced ? 1 : 1 - Math.exp(-dt * 10));
+  if (Math.abs(BODY.faceK - BODY.face) < .01) BODY.faceK = BODY.face;
+}
+
+/** Him, drawn: on the window's floor where he has walked to, and his antenna up into the card when it is there. */
+function drawBody(t, ms, dt, rc, o) {
+  stepBody(t, ms, dt);
+  const p = bodyPerformer(), sp = companionSpot();
+  const x = sp.x + BODY.x, y = sp.y - BODY.lift, H = BODY.H;
+  const v = S.state === "listening" ? S.levelTo : typeof blipSpeaking !== "undefined" && blipSpeaking ? speechLevel() : 0;
+  // A turn squeezes him through nothing, as the walker does; never quite to nothing.
+  const fk = Math.abs(BODY.faceK) < .06 ? (BODY.faceK < 0 ? -.06 : .06) : BODY.faceK;
+  ctx.save();
+  if (fk !== 1) { ctx.translate(x, 0); ctx.scale(fk, 1); ctx.translate(-x, 0); }
+  const r = p.draw(ctx, x, y, H, ms, v);
+  ctx.restore();
+  BODY.ball = r && r.ball ? [x + (r.ball[0] - x) * fk, r.ball[1]] : null;
+  if (rc && S.cur && BODY.ball) drawBodyReach(BODY.ball, [attachX(S.cur), S.cur.y + S.cur.h - K.num("desktop.guide.antennaPlugIn", 10)], H, o.tether);
+}
+
+/** His antenna, on from its ball up into the card: one line, the ball a joint in it, the card plugged onto its end. */
+function drawBodyReach(from, card, H, k) {
+  const kk = clamp(k);
+  if (kk < .02) return;
+  const to = [from[0] + (card[0] - from[0]) * kk, from[1] + (card[1] - from[1]) * kk];
+  const L = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const c1 = [from[0], from[1] - L * .35], c2 = [to[0], to[1] + L * .38];
+  const bots = BOTS(), ink = "rgba(15,13,11,.94)", pale = "#F3E2C6";
+  const line = () => { ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], to[0], to[1]); ctx.stroke(); };
+  ctx.save();
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2.6, .026 * H); line();
+  ctx.strokeStyle = pale; ctx.lineWidth = Math.max(1, .01 * H); line();
+  const listening = S.state === "listening";
+  if (listening) {
+    ctx.globalAlpha = .6 + .4 * clamp(S.level);
+    ctx.strokeStyle = bots ? K.color("desktop.guide.botsLive", "#A9573A") : K.color("desktop.guide.tetherLive", "#E8A23C");
+    ctx.lineWidth = Math.max(1.3, .014 * H); line(); ctx.globalAlpha = 1;
+  }
+  // The ball, over where the two meet.
+  const br = Math.max(2.2, .026 * H);
+  ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(from[0], from[1], br + 1.2, 0, TAU); ctx.fill();
+  ctx.fillStyle = listening ? "#E8A23C" : pale; ctx.beginPath(); ctx.arc(from[0], from[1], br, 0, TAU); ctx.fill();
+  // On its way up, the end leads with a ball of its own; there, it is under the card.
+  if (kk < .98) { ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(to[0], to[1], br + 1.2, 0, TAU); ctx.fill(); ctx.fillStyle = pale; ctx.beginPath(); ctx.arc(to[0], to[1], br, 0, TAU); ctx.fill(); }
+  ctx.restore();
+}
+
+/** Where he is, for his window's shape and a press on him: his box as he stands (or walks) now. */
+function bodyBox() {
+  const sp = companionSpot(), H = BODY.H || bodyTargetH();
+  const top = sp.y - BODY.lift - H * 1.18;
+  return { x: sp.x + BODY.x - H * .58, y: top, w: H * 1.16, h: sp.y + COMPANION_FOOT - top };
+}
+/** Where the card hangs from: his antenna's ball as he stands at full size (not where a move takes it this frame). */
+function bodyTie() {
+  const sp = companionSpot(), H = bodyTargetH();
+  return { x: sp.x - .065 * H - 4, y: sp.y - H * .97 - 4, w: 8, h: 8, tie: true };
+}
+
+// ask.js: the window is on its way somewhere (he walks it: { dir, ms }), he dropped in from the screen's edge ({ drop }),
+// and he is home: the pill has him, nothing more of him here.
+handlers.walk = (m) => {
+  if (!bodyOn() || reduced) return;
+  const ms = Math.max(0, Math.min(6000, Number(m && m.ms) || 0)), dir = Number(m && m.dir) < 0 ? -1 : 1;
+  BODY.travelUntil = now() / 1000 + ms / 1000;
+  BODY.face = dir;
+  wake();
+};
+handlers.drop = (m) => {
+  if (!bodyOn() || reduced) return;
+  BODY.lift = Math.max(0, Math.min(400, Number(m && m.px) || 160)); BODY.liftV = 0;
+  wake();
+};
+handlers.home = () => { BODY.out = false; BODY.kind = ""; BODY.base = ""; BODY.x = 0; BODY.H = 0; BODY.ball = null; wake(); };
+// Called (the first show): he is here, as the pill had him.
+const showBeforeBody = handlers.show;
+handlers.show = (m) => {
+  if (bodyOn() && !BODY.out) {
+    BODY.out = true; BODY.H = bodyRestH(); BODY.V = 0; BODY.x = 0; BODY.face = 1; BODY.faceK = 1; BODY.kind = ""; BODY.lift = 0; BODY.liftV = 0;
+    bodyPerformer().play("rest", { now: now() });
+  }
+  showBeforeBody(m);
+};

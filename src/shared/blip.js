@@ -853,7 +853,10 @@
    * the antenna. Returns where his hand and the antenna's ball ended up.
    */
   function walkerFigure(g, W, H, st, t) {
-    const cx = W / 2, bob = st.bob, sway = Math.sin(t * TAU * .45) * .025 * st.swayK, drop = st.drop;
+    // SITTING (sit 0..1): down on his crossed legs, like a monk: the body lowered by a leg's length and the legs folded,
+    // each thigh out to the side and its shin back across in front, the shoes flat under the other knee.
+    const sit = clamp(st.sit || 0);
+    const cx = W / 2, bob = st.bob, sway = Math.sin(t * TAU * .45) * .025 * st.swayK, drop = st.drop + sit * .19 * H;
     // THE BODY'S OWN TRICKS (the gestures, BLIP_GESTURES): squashed or stretched from the feet (sqx, sqy), turned
     // about his middle (spin: a flip), the head lifted on a neck that stretches (headLift, of H) or turned right
     // round (headSpin), the curled antenna spun (antSpin) or stretched (antLen), the heavy lid down (lid 0..1),
@@ -872,6 +875,24 @@
     const headLift = (st.headLift || 0) * H;
     [-1, 1].forEach((s, i) => {
       const L = st.legs[i], hx = cx + s * .06 * H, hy = .72 * H + drop, len = .21 * H;
+      if (sit > .02) {
+        // Folded: the thigh out and a little down to the knee, the shin back across the middle to the shoe.
+        const sx2 = hx + Math.sin(L.th) * len * (1 - sit), sy2 = hy + Math.cos(L.th) * len * (1 - sit);
+        const kx = lerp(sx2, hx + s * .21 * H, sit), ky = lerp(sy2, hy + .06 * H, sit);
+        const fx = lerp(hx + Math.sin(L.th) * len, cx - s * .05 * H, sit), fy = lerp(hy + Math.cos(L.th) * len - L.lift, hy + .07 * H, sit);
+        g.strokeStyle = grey(.34); g.lineWidth = .038 * H; g.lineCap = "round"; g.lineJoin = "round";
+        g.beginPath(); g.moveTo(hx, hy); g.lineTo(kx, ky); g.lineTo(fx, fy); g.stroke();
+        g.lineCap = "butt"; g.lineWidth = .04 * H;
+        for (let k = 0; k < 4; k++) {
+          g.strokeStyle = grey(k % 2 ? .88 : .16);
+          const f0 = .3 + k * .15, f1 = f0 + .15;
+          g.beginPath(); g.moveTo(lerp(kx, fx, f0), lerp(ky, fy, f0)); g.lineTo(lerp(kx, fx, f1), lerp(ky, fy, f1)); g.stroke();
+        }
+        g.save(); g.translate(fx - s * .03 * H, fy + .012 * H); g.rotate(s * .25);
+        g.fillStyle = grey(.14); g.beginPath(); g.ellipse(0, 0, .08 * H, .032 * H, 0, 0, TAU); g.fill();
+        g.restore();
+        return;
+      }
       const ax = hx + Math.sin(L.th) * len + s * .012 * H, ay = hy + Math.cos(L.th) * len - L.lift;
       g.strokeStyle = grey(.34); g.lineWidth = .034 * H; g.lineCap = "round";
       g.beginPath(); g.moveTo(hx, hy); g.lineTo(ax, ay); g.stroke();
@@ -1338,8 +1359,8 @@
   const io2 = (k) => (k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
   // The moves themselves are the catalog's (shared/blipCatalog.js): BLIP_GESTURES[name](t, v) is a pose. Filled below.
   const BLIP_GESTURES = {};
-  const NUM = ["tilt", "brows", "headLift", "headSpin", "antSpin", "antLen", "lid", "sqx", "sqy", "spin", "hop", "bob", "glow", "mouthOpen", "antWob", "thumb", "point"];
-  const DEF = { tilt: -.03, brows: .45, headLift: 0, headSpin: 0, antSpin: 0, antLen: 1, lid: .18, sqx: 1, sqy: 1, spin: 0, hop: 0, bob: 0, glow: 0, mouthOpen: 0, antWob: 0, thumb: 0, point: 0 };
+  const NUM = ["tilt", "brows", "headLift", "headSpin", "antSpin", "antLen", "lid", "sqx", "sqy", "spin", "hop", "bob", "glow", "mouthOpen", "antWob", "thumb", "point", "sit"];
+  const DEF = { tilt: -.03, brows: .45, headLift: 0, headSpin: 0, antSpin: 0, antLen: 1, lid: .18, sqx: 1, sqy: 1, spin: 0, hop: 0, bob: 0, glow: 0, mouthOpen: 0, antWob: 0, thumb: 0, point: 0, sit: 0 };
   function gesturePose(name, t, v) { return Object.assign({ ra: [.28, .2], la: [.22, .16], look: [.6, -.1], mouth: "smile", legs: [{ th: 0, lift: 0 }, { th: 0, lift: 0 }] }, DEF, (BLIP_GESTURES[name] || BLIP_GESTURES.rest)(t, v || 0)); }
   function blendPose(a, b, k) {
     if (k >= 1) return b; const o = Object.assign({}, k < .5 ? a : b);
@@ -1414,9 +1435,14 @@
       const since = now - (prev ? prev.switched : -1e9);
       if (prev && since < 220 && !still) p = blendPose(gesturePose(prev.name, prev.frozen, v || 0), p, io2(since / 220));
       if (still) { p.hop = 0; p.spin = 0; }
-      return render(g, { H, cell: Math.max(1, Math.round(H / 46 * o.dpr) / o.dpr), x, y, st: poseState(p, H), t: (now - cur.at) / 1000, glow: p.glow || 0, padX: H * .5, padY: H * .55, lift: (p.hop || 0) * H });
+      // Its dots: a 46th of his height (the pill's look, the same at any size), or o.cellPx CSS px as the card's own
+      // window has them, so that big he is drawn finer, not coarser.
+      const cell = o.cellPx ? Math.max(2, Math.round(o.cellPx * o.dpr)) / o.dpr : Math.max(1, Math.round(H / 46 * o.dpr) / o.dpr);
+      return render(g, { H, cell, x, y, st: poseState(p, H), t: (now - cur.at) / 1000, glow: p.glow || 0, padX: H * .5, padY: H * .55, lift: (p.hop || 0) * H });
     }
-    return { play, draw, get name() { return cur.name; }, quirk: () => QUIRKS[Math.floor(Math.random() * QUIRKS.length)] };
+    return { play, draw, get name() { return cur.name; }, quirk: () => QUIRKS[Math.floor(Math.random() * QUIRKS.length)],
+      /** His dots' size from now on, CSS px (0: a 46th of his height, the pill's look). */
+      cell(px) { o.cellPx = Number.isFinite(px) && px > 0 ? px : 0; } };
   }
 
   return { createBlip, ACTS, POSES, peekSpot, createWalker, burst, WALKER_POSES, BLIP_GESTURES, gesturePose, blendPose, createPerformer, GESTURE_LENGTH, QUIRKS, HOVER, useCatalog, catalogVersion: () => catalogV };

@@ -23,7 +23,10 @@ test("the copy this build carries compiles whole: every move, the card's poses, 
   for (const name of ["rest", "sleep", "wake", "listen", "think", "write", "send", "done", "celebrate", "oops", "talk", "stroll"]) assert.ok(b.BLIP_GESTURES[name], name);
   assert.deepStrictEqual(Object.keys(b.POSES).sort(), ["confirm", "crane", "done", "hidden", "listening", "oops", "peek", "point", "thinking"]);
   assert.strictEqual(b.WALKER_POSES.key, b.WALKER_POSES.carry, "a name in the table is the same pose");
-  assert.strictEqual(b.QUIRKS.length, 12);
+  assert.strictEqual(b.QUIRKS.length, 14);
+  // The card window's whole Blip (guide/body.js): his monk sits (a field older builds leave out, with that move only).
+  for (const name of ["monk", "walkTalk", "explain", "pace", "listenLean"]) assert.ok(b.BLIP_GESTURES[name], name);
+  assert.strictEqual(b.gesturePose("monk", 2, 0).sit, 1);
   assert.ok(b.HOVER.includes("jelly"));
   assert.strictEqual(b.GESTURE_LENGTH.wake, 2.1);
 });
@@ -47,19 +50,19 @@ test("the server's catalog replaces it live: a new move plays, a changed one cha
   const b = freshBlip();
   const perf = b.createPerformer({ reduced: true });
   const next = starter();
-  next.v = 2;
+  next.v = starter().v + 1;
   next.gestures.wiggle = { length: 1, hover: true, quirk: true, let: [["w", "sin(t*20)"]], pose: { spin: "0.1*w", mouth: "grin", ra: [2.5, "0.2*w"] } };
   next.gestures.jelly.pose.mouth = "o";
   const r = b.useCatalog(next);
   assert.ok(r.ok, r.errors.join("; "));
-  assert.strictEqual(b.catalogVersion(), 2);
+  assert.strictEqual(b.catalogVersion(), next.v);
   assert.ok(b.BLIP_GESTURES.wiggle && b.HOVER.includes("wiggle") && b.QUIRKS.includes("wiggle"));
   assert.strictEqual(b.gesturePose("jelly", 0.3, 0).mouth, "o");
   // A performer made before the catalog changed plays the new move.
   perf.play("wiggle", { now: 0 });
   assert.strictEqual(perf.name, "wiggle");
   // The same version again is nothing new; a lower one (taken back on the server) is used.
-  assert.strictEqual(b.useCatalog(next).v, 2);
+  assert.strictEqual(b.useCatalog(next).v, next.v);
   const back = starter();
   assert.ok(b.useCatalog(back).ok);
   assert.strictEqual(b.catalogVersion(), back.v);

@@ -1590,6 +1590,11 @@ function guardPill(on) {
 // Where Blip stands along the pill's window, from its middle (pill:spot): he walks the bottom of the screen.
 let pillSpotX = 0;
 function pillBlipAt() {
+  // Resting at the screen's edge (his own window there): that is where he is, and Ask's Blip drops down from it.
+  if (restShown && restWin && !restWin.isDestroyed() && restWin.isVisible()) {
+    const r = restWin.getBounds();
+    return { x: r.x + r.width / 2, y: r.y + r.height, edge: true };
+  }
   if (!pillWin || pillWin.isDestroyed() || !pillWin.isVisible()) return null;
   const b = pillWin.getBounds();
   return { x: b.x + b.width / 2 + pillSpotX, y: b.y + b.height - num("desktop.pill.bottomPad", 14) - 2 };
@@ -1602,6 +1607,7 @@ let restWin = null, restWatch = null, restShown = false, restDuck = false;
 // Not at once: he goes to the edge only after desktop.rest.afterMs with no command (the pill at rest all that time),
 // walking off the bottom of the screen first (desktop.rest.walkMs). Until then he strolls the bottom (pill/roam.js).
 let restSince = Date.now(), restLater = null, restWalk = null;
+let askHoldsBlip = false;   // Ask's card window has Blip (ask.js blipAway held): no resting at the edge meanwhile
 const restOn = () => bool("bots.app", false) && bool("desktop.pill.blip", true) && bool("desktop.rest.edge", true);
 function restSend(m) {
   if (restWin && !restWin.isDestroyed() && !restWin.webContents.isLoading()) restWin.webContents.send("rest", m);
@@ -1630,7 +1636,7 @@ function createRestWindow(bounds) {
 function updateRest() {
   clearTimeout(restLater); restLater = null;
   const afterMs = Math.max(0, num("desktop.rest.afterMs", 45000));
-  const s = { on: restOn(), pillOn: pillOn(), pillState, idleMs: Date.now() - restSince, afterMs };
+  const s = { on: restOn(), pillOn: pillOn(), pillState: askHoldsBlip ? "ask" : pillState, idleMs: Date.now() - restSince, afterMs };
   const rests = restSpot.restsNow(s);
   // At rest, not idle long enough yet: looked at again when it will be.
   if (!rests && restSpot.restsNow(Object.assign({}, s, { idleMs: Infinity }))) restLater = setTimeout(updateRest, afterMs - s.idleMs + 50);
@@ -3867,7 +3873,15 @@ function setupAsk() {
     // The pill's Blip is the one that peeks over the text box: where he starts from, and the pill told he is away.
     pillBlip: pillBlipAt,
     page: (o) => pageRead.readPage(pageRead.pageDeps({ driver, dictating: () => recording }), o),
-    blipAway: (away, o) => pillSend({ blipAway: !!away, blipHeld: !!(away && o && o.held) }),
+    blipAway: (away, o) => {
+      // Ask's own window has him for as long as its question lasts: he does not go and rest at the edge meanwhile.
+      const was = askHoldsBlip;
+      askHoldsBlip = !!(away && o && o.held);
+      // Handed back: a question was a use, and the clock to the edge starts again from its end.
+      if (was && !askHoldsBlip) restSince = Date.now();
+      pillSend({ blipAway: !!away, blipHeld: askHoldsBlip });
+      updateRest();
+    },
     // The person's own files (localfiles.js): planned here, shown on a card,
     // done here. A kind of change they approved once is not asked again.
     device: {

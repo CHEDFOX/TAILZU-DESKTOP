@@ -104,6 +104,8 @@ function blipH() { return Math.max(24, K.num("desktop.guide.blipHeight", 84)); }
 // HE GROWS WHILE HE IS WITH YOU (the card's own window): called up he is a little bigger than at rest, bigger still while he
 // listens, and in between while he answers or works it out, so each part of a conversation looks like itself even with the
 // card closed. On a spring, so being called is a small pop rather than a slide.
+/** The whole of him is up in the card's own window (body.js, loaded after this file: a frame can come first). */
+function bodyUp() { return typeof bodyOn === "function" && bodyOn() && BODY.out; }
 let GROW = 1, GROW_V = 0;
 function growTarget() {
   if (!CARD_LAYER || !S.shown) return 1;
@@ -286,11 +288,11 @@ function frame() {
   if (rc) drawRim(o, rc);
   if (!peeking && !CARD_LAYER) { drawRing(t); drawPins(ms); }
   if (rc && !CARD_LAYER) roamStep(t, rc);
-  if (CARD_LAYER) { stepGrow(dt); stepActs(t); }
+  if (CARD_LAYER) { stepGrow(dt); if (!bodyUp()) stepActs(t); }
   blip.pose(poseFor());
   // Where he stands: on the card's top edge (roaming along it), or, in the card's own window, over the pill at its foot,
   // the whole time a question is up, card or no card, holding the card up on his antenna when it is there.
-  const companion = CARD_LAYER && (S.shown || blip.shown());
+  const companion = CARD_LAYER && (S.shown || blip.shown() || bodyUp());
   if (CARD_LAYER && typeof blip.antenna === "function") {
     blip.antenna({ len: K.num("desktop.guide.antennaLen", 1.35), reach: rc && S.cur ? [attachX(S.cur), S.cur.y + S.cur.h - K.num("desktop.guide.antennaPlugIn", 10)] : null, k: rc ? o.tether : 0 });
   }
@@ -331,9 +333,13 @@ function frame() {
     // It goes as the card starts to fold, not with the last of it: what
     // was still ducking would ride the shrinking card down like crumbs.
     // In the card's own window he is his own: up and down by his rise, whatever the card does.
-    ctx.save(); ctx.globalAlpha = companion ? 1 : clamp((Math.min(o.k, o.ky) - .85) / .15) * o.alpha;
-    blip.draw(ctx, sp.x, sp.y, t, dpr);
-    ctx.restore();
+    // The whole of him instead, in the card's own window (body.js): the peeking figure is still stepped, never drawn.
+    if (companion && bodyUp()) { blip.step(t); drawBody(t, ms, dt, rc, o); }
+    else {
+      ctx.save(); ctx.globalAlpha = companion ? 1 : clamp((Math.min(o.k, o.ky) - .85) / .15) * o.alpha;
+      blip.draw(ctx, sp.x, sp.y, t, dpr);
+      ctx.restore();
+    }
   } else blip.step(t);
   if (!peeking && !LAYER) drawThread(t, rc);
   // The card's voice dots: there is no card while it peeks, and a peek
@@ -341,7 +347,7 @@ function frame() {
   if (!peeking && !MARKS_LAYER) drawWave(t);
   const demoMoving = demoFrame ? demoFrame(t, dt) : false;
   hitTest();
-  const busy = S.shown || !o.over || marks.length > 0 || blip.shown() || (S.hideAt && t - S.hideAt < .6) || PK.on || demoMoving;
+  const busy = S.shown || !o.over || marks.length > 0 || blip.shown() || bodyUp() || (S.hideAt && t - S.hideAt < .6) || PK.on || demoMoving;
   if (busy) { if (!CAPTURE) raf = requestAnimationFrame(frame); }
   else ctx.clearRect(0, 0, W, H);
 }

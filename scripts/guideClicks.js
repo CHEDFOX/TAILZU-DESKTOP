@@ -371,7 +371,13 @@ async function main() {
       await sleep(900);
       const wb = cw.getBounds();
       const bh = knobs.num("desktop.guide.blipHeight", 84);
-      const him = { x: wb.x + wb.width / 2, y: wb.y + wb.height - 2 - bh * 0.35 };
+      // Where he is: the whole of him (guide/body.js) can have walked from the middle; the peeking one is at its foot.
+      const whereHim = async (b) => {
+        const box = await cw.webContents.executeJavaScript(`typeof bodyUp === "function" && bodyUp() ? JSON.stringify(bodyBox()) : ""`);
+        if (box) { const r = JSON.parse(box); return { x: b.x + r.x + r.w / 2, y: b.y + r.y + r.h * 0.55 }; }
+        return null;
+      };
+      const him = (await whereHim(wb)) || { x: wb.x + wb.width / 2, y: wb.y + wb.height - 2 - bh * 0.35 };
       await glide(him);
       await sleep(120);
       await click();
@@ -387,10 +393,10 @@ async function main() {
       await sleep(600);
       deps.guide.say("Export is at the top right, next to Share.");
       await sleep(900);
-      const grown = await cw.webContents.executeJavaScript(`({ h: blip.__h || 0, on: document.getElementById("card").classList.contains("on") })`);
-      check("...answering with the card closed, Blip is bigger than at rest", grown.h > bh && !grown.on, `height ${grown.h} (rest ${bh}), card on: ${grown.on}`);
+      const grown = await cw.webContents.executeJavaScript(`({ h: (typeof bodyUp === "function" && bodyUp() ? Math.round(BODY.H) : 0) || blip.__h || 0, on: document.getElementById("card").classList.contains("on") })`);
+      check("...answering with the card closed, Blip is bigger than at rest", grown.h > knobs.num("desktop.guide.bodyRestH", 46) && !grown.on, `height ${grown.h}, card on: ${grown.on}`);
       const wb2 = cw.getBounds();
-      const head = { x: wb2.x + wb2.width / 2, y: wb2.y + wb2.height - 2 - grown.h * 0.28 };
+      const head = (await whereHim(wb2)) || { x: wb2.x + wb2.width / 2, y: wb2.y + wb2.height - 2 - grown.h * 0.28 };
       await glide(head);
       await sleep(120);
       await click();

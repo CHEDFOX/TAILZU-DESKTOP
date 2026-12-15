@@ -3771,12 +3771,33 @@ async function splitRun(opts = {}) {
   const blip = [];
   const h = harness(Object.assign({ split: true, mute: true, blipAway: (on) => blip.push(on) }, opts));
   await h.ask.tap();
+  const cardWin = h.windows.find((w) => w.query && w.query.layer === "card");
+  // Its page has drawn him (guide/body.js): his shape says so, and the pill lets go of him.
+  h.ipc.emit("guide:shape", { sender: cardWin.webContents }, [{ x: 130, y: 600, w: 120, h: 150 }]);
   h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
   await until(() => h.sent.some((m) => m.type === "state" && m.state === "done"));
   const overlay = h.windows.find((w) => w.query && w.query.layer === "marks");
-  const cardWin = h.windows.find((w) => w.query && w.query.layer === "card");
   return { h, overlay, cardWin, blip };
 }
+
+test("split, the whole Blip: he starts where the pill's Blip stands, the pill lets go of him only once he is drawn, and he walks home", async () => {
+  const blip = [];
+  const at = { x: WORK.x + 700, y: WORK.y + WORK.height - 20 };
+  const h = harness({ split: true, mute: true, pillBlip: () => at, blipAway: (on) => blip.push(on),
+    knobs: { "desktop.agent.thread": false, "desktop.guide.foldMs": 0, "desktop.guide.walkPxS": 100000, "desktop.guide.bodyCallMs": 60000, "desktop.guide.bodyAwayMaxMs": 60000 } });
+  await h.ask.tap();
+  const cardWin = h.windows.find((w) => w.query && w.query.layer === "card");
+  const b = () => cardWin.bounds || cardWin.o;
+  assert.ok(Math.abs(b().x + b().width / 2 - at.x) <= 1 && Math.abs(b().y + b().height - (at.y + 2)) <= 1, "his window's floor is where the pill's Blip stands");
+  await sleep(80);
+  assert.deepStrictEqual(blip, [], "not drawn yet: the pill keeps him");
+  h.ipc.emit("guide:shape", { sender: cardWin.webContents }, [{ x: 130, y: 600, w: 120, h: 150 }]);
+  assert.deepStrictEqual(blip, [true], "drawn: the pill lets go");
+  h.ask.cancel("test");
+  await until(() => h.sent.some((m) => m.type === "home"), 2000);
+  assert.deepStrictEqual(blip, [true, false], "home: the pill has him back");
+  assert.ok(Math.abs(b().x + b().width / 2 - at.x) <= 1, "and he walked back there first");
+});
 
 test("split: two windows, each told its half; the screen's marks to one, the card and Blip to the other", async () => {
   const { h, overlay, cardWin, blip } = await splitRun();
@@ -3869,7 +3890,7 @@ test("split: turned on while the app runs, the next question has the card's own 
 });
 
 test("split: Blip and the card stand where they cover least, and stay put for a small gain", async () => {
-  const { h, cardWin } = await splitRun({ knobs: { "desktop.agent.thread": false, "desktop.agent.doneMs": 60000, "desktop.guide.spotPointer": 0 } });
+  const { h, cardWin } = await splitRun({ knobs: { "desktop.agent.thread": false, "desktop.agent.doneMs": 60000, "desktop.guide.spotPointer": 0, "desktop.guide.walkPxS": 100000 } });
   // Where it was made, or last put (the fake window keeps what it was made with in `o`).
   const at = () => { const b = cardWin.bounds || cardWin.o; return { cx: b.x + b.width / 2, bottom: b.y + b.height }; };
   // Little on the screen: the bottom right, on the work area's floor.

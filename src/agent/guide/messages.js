@@ -467,7 +467,12 @@ function companionParts() {
   const parts = [];
   const bh = companionBlipH();
   const cardR = card.classList.contains("on") && S.shown ? card.getBoundingClientRect() : null;
-  if (S.shown || blip.shown()) {
+  if (bodyUp()) {
+    // The whole of him (body.js), wherever he has walked to; not up into the card's shadow.
+    const b = bodyBox(), cardR0 = card.classList.contains("on") && S.shown ? card.getBoundingClientRect() : null;
+    const top = cardR0 && cardR0.height > 0 ? Math.max(b.y, Math.min(b.y + b.h * .4, cardR0.bottom + 52)) : b.y;
+    parts.push(rectOf(b.x, top, b.w, b.y + b.h - top));
+  } else if (S.shown || blip.shown()) {
     const sp = companionSpot();
     // Him, head, hands and antenna, with room for his gestures; never up into the card's shadow (grown, he reached it,
     // and the shape showed a grey box of it under the card).
@@ -495,7 +500,9 @@ function companionHits() {
 if (CARD_LAYER) setInterval(companionHits, 60);
 /** BLIP IS THE BUTTON: a press on him opens the card (or, with it open, leaves it as it is). */
 function onBlip(x, y) {
-  if (!CARD_LAYER || !(S.shown || blip.shown())) return false;
+  if (!CARD_LAYER) return false;
+  if (bodyUp()) { const b = bodyBox(); return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h; }
+  if (!(S.shown || blip.shown())) return false;
   const sp = companionSpot(), bh = companionBlipH();
   const up = bh * (.5 + .55 * Math.max(1, K.num("desktop.guide.antennaLen", 1.35)) + .42 * K.num("desktop.guide.standNeck", .9));
   return x >= sp.x - bh * .8 && x <= sp.x + bh * .8 && y >= sp.y - up && y <= sp.y + COMPANION_FOOT;

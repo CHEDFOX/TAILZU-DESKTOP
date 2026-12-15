@@ -306,12 +306,15 @@ function createAsk(ctx) {
   let busyRects = [];          // what is on the screen, screen DIP: { x, y, w, h, wt }
   let markRects = [];          // the answer's rings and marks, screen DIP
   let spotAt = null;           // where they stand now: { cx, bottom, display id }
+  let dropFrom = 0;            // he comes down from the screen's edge this far (px), at the next show
   let cardH = 200;             // the card's height when it was last drawn
   const colW = () => Math.round(Math.max(200, num("desktop.guide.width", 348) + 32));
   function candidates(area) {
     const m = num("desktop.guide.companionMargin", 12), w = colW();
     const left = area.x + w / 2 + m, right = area.x + area.width - w / 2 - m, mid = area.x + area.width / 2;
     const low = area.y + area.height - m, high = area.y + area.height * .6;
+    // The whole of him (desktop.guide.body) stands on the floor: no spots up the sides for him to float to.
+    if (bodyMode()) return [{ cx: right, bottom: low }, { cx: left, bottom: low }, { cx: mid, bottom: low }];
     return [{ cx: right, bottom: low }, { cx: left, bottom: low }, { cx: mid, bottom: low }, { cx: right, bottom: high }, { cx: left, bottom: high }];
   }
   /** What a spot would cover: Blip's box, the antenna's reach and the card above it. */
@@ -360,27 +363,90 @@ function createAsk(ctx) {
     const spot = safestSpot(d);
     const to = companionBounds(d, spot);
     spotAt = { cx: spot.cx, bottom: spot.bottom, display: d.id };
+    glideTo(to);
+  }
+  /**
+   * The card's window over to `to`. With the whole of him (bodyMode) he walks it: at desktop.guide.walkPxS, his page
+   * told how long and which way so his legs go with it; otherwise a short glide. `done` once it is there.
+   */
+  function glideTo(to, done) {
+    if (!cwin || cwin.isDestroyed()) { if (done) done(); return; }
     const from = cwin.getBounds();
-    if (sameRect(from, to)) return;
     clearInterval(glideTimer);
-    if (!cwin.isVisible() || reducedMotion()) { ctx.setBoundsExactly(cwin, to); return; }
+    if (sameRect(from, to)) { if (done) done(); return; }
+    if (!companionOut || reducedMotion()) { ctx.setBoundsExactly(cwin, to); if (done) done(); return; }
+    const walk = bodyMode();
+    const dist = Math.hypot(to.x - from.x, to.y - from.y);
+    const ms = walk ? Math.max(250, Math.min(5000, dist / Math.max(40, num("desktop.guide.walkPxS", 230)) * 1000)) : 160;
+    if (walk) send({ type: "walk", dir: to.x >= from.x ? 1 : -1, ms });
     let i = 0;
-    const steps = 8;
+    const steps = Math.max(8, Math.round(ms / 20));
     glideTimer = setInterval(() => {
       if (!cwin || cwin.isDestroyed()) { clearInterval(glideTimer); return; }
       i++;
-      const k = 1 - Math.pow(1 - i / steps, 3);
+      const u = i / steps, k = walk ? u * u * (3 - 2 * u) : 1 - Math.pow(1 - u, 3);
       const lerp = (a, b) => Math.round(a + (b - a) * k);
       try { cwin.setBounds({ x: lerp(from.x, to.x), y: lerp(from.y, to.y), width: to.width, height: to.height }); } catch { /* gone */ }
-      if (i >= steps) { clearInterval(glideTimer); ctx.setBoundsExactly(cwin, to); }
+      if (i >= steps) { clearInterval(glideTimer); ctx.setBoundsExactly(cwin, to); if (done) done(); }
     }, 20);
+  }
+  /** The whole of him in the card's own window, rather than a head over its edge (guide/body.js). */
+  const bodyMode = () => split && bool("desktop.guide.body", true);
+  let companionOut = false;    // the card's window has Blip (from showCompanion until companionAway)
+  let callTimer = null, awayTimer = null, awayPending = false;
+  /**
+   * WHERE BLIP IS NOW, for him to start from: where the pill's Blip stands (main.js pillBlip), or, resting at the screen's
+   * edge, the floor under him (he drops down to it: `drop`, px). Null when nobody can say.
+   */
+  function blipStart(display) {
+    let at = null;
+    try { at = typeof ctx.pillBlip === "function" ? ctx.pillBlip() : null; } catch { at = null; }
+    if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) return null;
+    const area = display.workArea || display.bounds, w = colW(), m = num("desktop.guide.companionMargin", 12);
+    const cx = Math.max(area.x + w / 2, Math.min(area.x + area.width - w / 2, at.x));
+    if (at.edge) {
+      const bottom = area.y + area.height - m;
+      return { cx: Math.min(cx, area.x + area.width - w / 2 - m), bottom, drop: Math.max(60, Math.min(400, bottom - at.y)) };
+    }
+    return { cx, bottom: Math.round(at.y + 2) };
+  }
+  /** The pill lets go of him: at once, or (bodyMode) once his own window has drawn him, so he is never in neither. */
+  function goAway() {
+    clearTimeout(awayTimer); awayTimer = null; awayPending = false;
+    if (blipOut || typeof ctx.blipAway !== "function") return;
+    try { ctx.blipAway(true, { held: true }); blipOut = true; } catch { /* the pill keeps him */ }
+  }
+  /** Going: he walks back to where the pill has him, and only there is he handed back. */
+  function walkHome() {
+    const finish = () => {
+      if (shown) return;
+      blipHome();
+      // A frame or two of both, the same size and pose in the same place, rather than a frame of neither.
+      soft(setTimeout(() => { if (shown) return; send({ type: "home" }); companionAway(); }, 60));
+    };
+    if (!cwin || cwin.isDestroyed()) { finish(); return; }
+    const cb = cwin.getBounds();
+    const d = displayFor({ x: cb.x + cb.width / 2, y: cb.y + cb.height / 2 });
+    const start = blipStart(d);
+    if (!start || start.drop) { finish(); return; }
+    spotAt = null;
+    glideTo(companionBounds(d, start), () => { if (!shown) finish(); });
   }
   const reducedMotion = () => bool("desktop.guide.reducedMotion", false);
   const shapes = () => platform !== "darwin" && bool("desktop.guide.companionShape", true);
   function ensureCompanion(display) {
     if (!split) return;
-    if (cwin && !cwin.isDestroyed()) { placeCompanion(display); return; }
-    const spot = safestSpot(display);
+    // Called (bodyMode, his window not out): from where Blip is now, the pill's size and pose; then over to his spot.
+    const start = bodyMode() && !companionOut ? blipStart(display) : null;
+    clearTimeout(callTimer); callTimer = null;
+    if (start) callTimer = soft(setTimeout(() => { callTimer = null; if (shown) placeCompanion(); }, Math.max(0, num("desktop.guide.bodyCallMs", 900))));
+    if (cwin && !cwin.isDestroyed()) {
+      if (start) { clearInterval(glideTimer); spotAt = null; ctx.setBoundsExactly(cwin, companionBounds(display, start)); dropFrom = start.drop || 0; }
+      else placeCompanion(display);
+      return;
+    }
+    const spot = start || safestSpot(display);
+    dropFrom = start && start.drop || 0;
     spotAt = { cx: spot.cx, bottom: spot.bottom, display: display.id };
     const b = companionBounds(display, spot);
     cready = false;
@@ -402,7 +468,7 @@ function createAsk(ctx) {
     w.webContents.on("render-process-gone", () => {
       if (cwin !== w) return;
       console.warn("[ask] the card's page went away; a new one is made for the next question");
-      cwin = null; cready = false; cqueue.length = 0;
+      cwin = null; cready = false; cqueue.length = 0; companionOut = false;
       try { w.destroy(); } catch { /* already gone */ }
       cancel("guide gone");
     });
@@ -414,7 +480,7 @@ function createAsk(ctx) {
     const a = win, b = cwin;
     win = null; ready = false; bounds = null; queue.length = 0;
     pageInside = false; boxInside = false; box = null;
-    cwin = null; cready = false; cqueue.length = 0;
+    cwin = null; cready = false; cqueue.length = 0; companionOut = false;
     clearTimeout(goneTimer); goneTimer = null;
     try { if (typeof ctx.cardTakesClicks === "function") ctx.cardTakesClicks(false); } catch { /* none */ }
     peeking = false; clearTimeout(peekGone); peekGone = null; blipHome();
@@ -426,7 +492,11 @@ function createAsk(ctx) {
     if (!cwin.isVisible()) cwin.showInactive();
     try { cwin.setAlwaysOnTop(true, str("desktop.pill.level", "screen-saver"), 2); cwin.moveTop(); } catch { /* default level */ }
     // Held: Ask always gives him back (blipHome), and a conversation can run on far past the time a peek's Blip is lent for.
-    if (!blipOut && typeof ctx.blipAway === "function") { try { ctx.blipAway(true, { held: true }); blipOut = true; } catch { /* the pill keeps him */ } }
+    companionOut = true;
+    if (!blipOut && typeof ctx.blipAway === "function") {
+      if (!bodyMode()) goAway();
+      else if (!awayPending) { awayPending = true; awayTimer = soft(setTimeout(goAway, Math.max(0, num("desktop.guide.bodyAwayMaxMs", 500)))); }
+    }
   }
   /**
    * NOTHING IN IT ANY MORE. On Windows it is never hidden: a window Windows has hidden and shown again took no clicks at all
@@ -435,6 +505,8 @@ function createAsk(ctx) {
    * down), which costs nothing and takes nothing. Elsewhere it is hidden.
    */
   function companionAway() {
+    companionOut = false;
+    clearTimeout(callTimer); callTimer = null;
     if (!cwin || cwin.isDestroyed()) return;
     if (platform === "win32" && !bool("desktop.guide.hideCompanionOnWindows", false)) {
       if (shapes() && typeof cwin.setShape === "function") { try { cwin.setShape([{ x: 0, y: 0, width: 1, height: 1 }]); } catch { /* no shapes here */ } }
@@ -817,6 +889,8 @@ function createAsk(ctx) {
       shown = true;
       // The key that answers the card: the one key, tapped once, or Ask's own pair.
       send(Object.assign({ type: "show", state, app: (data && data.app) || "", anchor: localPoint(anchor), key: oneKeyName() || str("desktop.agent.tapKey", "Alt"), once: !!oneKeyName() }, more ? { thread: true } : {}, bare ? { bare: true } : {}));
+      // From the screen's edge, where he rested: he drops down to the floor.
+      if (dropFrom) { send({ type: "drop", px: dropFrom }); dropFrom = 0; }
       // A conversation's card is a chat from its first question, with the
       // microphone's button (and its key, when that could be had) in it.
       if (convo) send(muteMessage(convo));
@@ -1020,7 +1094,7 @@ function createAsk(ctx) {
       if (peeking) { companionAway(); letPill(); return; }
       if (win && !win.isDestroyed()) { letClicksGo(); putWindowAway(); }
       // The card's own window goes with its Blip, and the pill has its own Blip back.
-      if (split) { companionAway(); blipHome(); }
+      if (split) { if (bodyMode() && !reducedMotion()) walkHome(); else { companionAway(); blipHome(); } }
       letPill();
     }, Math.max(0, num("desktop.guide.foldMs", 620)) + 80));
   }
@@ -2016,6 +2090,8 @@ function createAsk(ctx) {
   });
   // What is drawn in the card's own window (Blip, his antenna, the card), as its shape: every click on them is its own.
   ipcMain.on("guide:shape", (e, rects) => {
+    // His page has drawn him (its shape has him in it): now the pill lets go.
+    if (fromCard(e) && awayPending && Array.isArray(rects) && rects.length) goAway();
     if (!fromCard(e) || !shapes() || typeof cwin.setShape !== "function") return;
     const r = (Array.isArray(rects) ? rects : []).slice(0, 8)
       .filter((q) => q && [q.x, q.y, q.w, q.h].every((v) => Number.isFinite(v)) && q.w > 0 && q.h > 0)

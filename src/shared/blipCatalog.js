@@ -28,7 +28,7 @@
 
   const FORMAT = 1;
   /** The numbers a pose may set (shared/blip.js gesturePose), and the pairs and names. */
-  const NUM = ["tilt", "brows", "headLift", "headSpin", "antSpin", "antLen", "lid", "sqx", "sqy", "spin", "hop", "bob", "glow", "mouthOpen", "antWob", "thumb", "point"];
+  const NUM = ["tilt", "brows", "headLift", "headSpin", "antSpin", "antLen", "lid", "sqx", "sqy", "spin", "hop", "bob", "glow", "mouthOpen", "antWob", "thumb", "point", "sit"];
   const PAIRS = ["ra", "la", "look"];
   const NAMES = { mouth: ["smile", "grin", "flat", "o"], eye: ["wide", "tiny", "spiral"] };
   const FLAGS = ["handsOver", "noBlink"];
