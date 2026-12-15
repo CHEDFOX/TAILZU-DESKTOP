@@ -101,30 +101,39 @@ function tetherLine(t, total, reach) {
   trace(); ctx.strokeStyle = BOTS() ? "rgba(255,255,255,.8)" : "rgba(15,13,11,.3)"; ctx.lineWidth = tw + 1.6; ctx.stroke();
   trace(); ctx.strokeStyle = BOTS() ? K.color("desktop.guide.botsLive", "#A9573A") : K.color("desktop.guide.tetherLive", "#E8A23C"); ctx.lineWidth = tw; ctx.stroke();
 }
-/** Not listening: cream dots, every 8 px, still. Thinking, a light runs up
- *  them from the pill to the card (the card's own row of dots does the
- *  same). Gone wrong, the dot by the card is rose for a moment. */
+/** Not listening: one still line, the same hair and core as the card's own edge, from the pill right up into the card
+ *  (a row of dots read as a thread broken into pieces). Thinking, a light runs up it from the pill to the card. Gone
+ *  wrong, its end by the card is rose for a moment. */
 function tetherDots(t, total, reach, alpha) {
   const thinking = S.state === "thinking" && !reduced;
   const head = thinking ? ((t - S.stateAt) * .85) % 1.35 - .15 : -9;
   const rose = S.state === "error" ? clamp(1 - (t - S.errAt) / 1.6) : 0;
-  // About 8 px apart, spread evenly from the gap in the pill to just under
-  // the card's edge, so the last dot touches the card wherever it is. A dot
-  // every 8 px from the pill ended anywhere up to 8 px short of the card,
-  // and the thread looked as if it did not reach it. (The spacing depends
-  // on the whole thread, never on how far it has grown: the dots do not
-  // slide while it grows or is pulled home.)
-  const s0 = 4, end = Math.max(s0, total - 3), n = Math.max(1, Math.round((end - s0) / 8)), gap = (end - s0) / n;
-  for (let i = 0; i <= n; i++) {
-    const s = s0 + i * gap;
-    if (s > reach) break;
-    pointOn(s);
-    const glow = thinking ? Math.exp(-Math.pow((s / total - head) / .09, 2)) : 0;
-    // The light is the dots coming up to full where it is, from faint:
-    // over a white page a brighter cream would not show, a stronger dot does.
-    ctx.globalAlpha = alpha * (thinking ? .3 + .7 * glow : 1);
-    const last = i === n || s + gap > reach;
-    dot(ctx, PT[0], PT[1], 1.35 + glow * 1.1, last && rose > 0 ? mixRose(rose) : undefined);
+  const bots = BOTS(), core = bots ? "#0a0a0a" : "#F3E2C6", hair = bots ? "rgba(255,255,255,.85)" : "rgba(15,13,11,.62)";
+  const tw = K.num("desktop.guide.tetherWidth", 1.6);
+  // Up to the card's edge and a little into it: the card is drawn over it, so the two meet with no gap.
+  const end = Math.min(reach, total + 2), gap = Math.max(3, end / 396);
+  let n = 0;
+  for (let s = 0; n < 399; s += gap) { const ss = Math.min(s, end); pointOn(ss); tline[2 * n] = PT[0]; tline[2 * n + 1] = PT[1]; n++; if (ss >= end) break; }
+  if (n < 2) return;
+  const trace = (a, b) => { ctx.beginPath(); ctx.moveTo(tline[2 * a], tline[2 * a + 1]); for (let i = a + 1; i <= b; i++) ctx.lineTo(tline[2 * i], tline[2 * i + 1]); };
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.globalAlpha = alpha * (thinking ? .55 : 1);
+  trace(0, n - 1); ctx.strokeStyle = hair; ctx.lineWidth = tw + 1.8; ctx.stroke();
+  trace(0, n - 1); ctx.strokeStyle = core; ctx.lineWidth = tw; ctx.stroke();
+  // The light: the stretch of it round `head` at full, fading out either side.
+  if (thinking) {
+    for (let i = 0; i < n - 1; i++) {
+      const u = (i * gap) / Math.max(1, total), glow = Math.exp(-Math.pow((u - head) / .09, 2));
+      if (glow < .03) continue;
+      ctx.globalAlpha = alpha * glow;
+      trace(i, i + 1); ctx.strokeStyle = hair; ctx.lineWidth = tw + 2.6; ctx.stroke();
+      trace(i, i + 1); ctx.strokeStyle = core; ctx.lineWidth = tw + .8; ctx.stroke();
+    }
+  }
+  if (rose > 0) {
+    const from = Math.max(0, n - 1 - Math.round(24 / gap));
+    ctx.globalAlpha = alpha * rose;
+    trace(from, n - 1); ctx.strokeStyle = mixRose(1); ctx.lineWidth = tw + .4; ctx.stroke();
   }
 }
 function mixRose(k) {

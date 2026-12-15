@@ -317,7 +317,7 @@ function createAsk(ctx) {
   /** What a spot would cover: Blip's box, the antenna's reach and the card above it. */
   function footprint(c) {
     // Blip at his biggest (he grows while he listens: guide/frame.js growTarget).
-    const bh = num("desktop.guide.blipHeight", 84) * Math.max(1, num("desktop.guide.growListening", 1.5)), w = num("desktop.guide.width", 348);
+    const bh = num("desktop.guide.blipHeight", 84) * Math.max(1, num("desktop.guide.growListening", 1.9)), w = num("desktop.guide.width", 348);
     const blipBox = { x: c.cx - bh * .8, y: c.bottom - bh * 1.25, w: bh * 1.6, h: bh * 1.25 };
     const top = blipBox.y - num("desktop.guide.antennaReach", 46) - cardH;
     return [blipBox, { x: c.cx - w / 2, y: top, w, h: cardH }];

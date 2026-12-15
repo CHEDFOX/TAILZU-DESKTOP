@@ -107,10 +107,10 @@ function blipH() { return Math.max(24, K.num("desktop.guide.blipHeight", 84)); }
 let GROW = 1, GROW_V = 0;
 function growTarget() {
   if (!CARD_LAYER || !S.shown) return 1;
-  if (typeof blipSpeaking !== "undefined" && blipSpeaking) return K.num("desktop.guide.growSpeaking", 1.35);
-  if (S.state === "listening") return K.num("desktop.guide.growListening", 1.5);
-  if (S.state === "thinking" || S.state === "doing") return K.num("desktop.guide.growThinking", 1.25);
-  return K.num("desktop.guide.growCalled", 1.2);
+  if (typeof blipSpeaking !== "undefined" && blipSpeaking) return K.num("desktop.guide.growSpeaking", 1.75);
+  if (S.state === "listening") return K.num("desktop.guide.growListening", 1.9);
+  if (S.state === "thinking" || S.state === "doing") return K.num("desktop.guide.growThinking", 1.65);
+  return K.num("desktop.guide.growCalled", 1.6);
 }
 function stepGrow(dt) {
   const to = Math.max(.6, Math.min(2.2, growTarget()));
@@ -123,6 +123,32 @@ function stepGrow(dt) {
   }
   const h = companionBlipH();
   if (h !== blip.__h) { blip.__h = h; blip.size(h); }
+}
+/**
+ * HE DOES THINGS WHILE HE IS WITH YOU (the card's own window): every few seconds one of blip.js ACTS, picked by what is
+ * going on (desktop.guide.acts<State>, acts joined by +), never the same one twice running. Not while he points at
+ * something or a card asks before it acts, not with motion reduced; desktop.guide.acts off stops them.
+ */
+const ACT = { next: 0, last: "" };
+const ACTS_FOR = {
+  listening: "lean+twirl+flutter+doubletake",
+  thinking: "periscope+eyeroll+wobble+shiver+twirl",
+  speaking: "boing+wobble+wave+doubletake",
+  waiting: "duck+periscope+eyeroll+wave+boing+flutter",
+};
+function stepActs(t) {
+  const can = CARD_LAYER && !reduced && S.shown && typeof blip.act === "function" && K.bool("desktop.guide.acts", true)
+    && !(S.ring && !S.ring.tentative) && S.state !== "confirm" && S.state !== "permission" && S.state !== "error";
+  if (!can) { ACT.next = 0; return; }
+  if (!ACT.next) { ACT.next = t + K.num("desktop.guide.actFirstS", 1.4); return; }
+  if (t < ACT.next || (blip.acting && blip.acting())) return;
+  const kind = typeof blipSpeaking !== "undefined" && blipSpeaking ? "speaking"
+    : S.state === "listening" ? "listening" : S.state === "thinking" || S.state === "doing" ? "thinking" : "waiting";
+  const key = "desktop.guide.acts" + kind[0].toUpperCase() + kind.slice(1);
+  const pool = String(K.str(key, ACTS_FOR[kind])).split(/[+,\s]+/).filter((n) => n && n !== ACT.last);
+  if (pool.length) { const n = pool[Math.floor(Math.random() * pool.length)]; if (blip.act(n)) ACT.last = n; }
+  const lo = K.num("desktop.guide.actEveryS", 2.8), hi = Math.max(lo, K.num("desktop.guide.actEveryMaxS", 5.5));
+  ACT.next = t + lo + Math.random() * (hi - lo);
 }
 /** His height now: in the card's own window, grown as he is (GROW); anywhere else, the knob's. */
 function companionBlipH() { return CARD_LAYER ? Math.round(blipH() * GROW) : blipH(); }
@@ -258,13 +284,13 @@ function frame() {
   if (rc) drawRim(o, rc);
   if (!peeking && !CARD_LAYER) { drawRing(t); drawPins(ms); }
   if (rc && !CARD_LAYER) roamStep(t, rc);
-  if (CARD_LAYER) stepGrow(dt);
+  if (CARD_LAYER) { stepGrow(dt); stepActs(t); }
   blip.pose(poseFor());
   // Where he stands: on the card's top edge (roaming along it), or, in the card's own window, over the pill at its foot,
   // the whole time a question is up, card or no card, holding the card up on his antenna when it is there.
   const companion = CARD_LAYER && (S.shown || blip.shown());
   if (CARD_LAYER && typeof blip.antenna === "function") {
-    blip.antenna({ len: K.num("desktop.guide.antennaLen", 1.35), reach: rc && S.cur ? [attachX(S.cur), S.cur.y + S.cur.h + 4] : null, k: rc ? o.tether : 0 });
+    blip.antenna({ len: K.num("desktop.guide.antennaLen", 1.35), reach: rc && S.cur ? [attachX(S.cur), S.cur.y + S.cur.h - K.num("desktop.guide.antennaPlugIn", 10)] : null, k: rc ? o.tether : 0 });
   }
   if (rc || companion) {
     const sp = companion ? companionSpot() : roamPlace(rc);

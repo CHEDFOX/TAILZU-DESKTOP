@@ -23,6 +23,9 @@ function blipper() {
 /** What a route's label was (routing.js `kind`), as the gesture he does with it. */
 const ROUTED_GESTURE = { done: "done", send: "send", work: "work", look: "look", listen: "listen", routine: "routine", yourTurn: "yourTurn", bot: "send", celebrate: "celebrate" };
 const lerpN = (a, b, k) => a + (b - a) * k;
+// What he does now and then in Ask's pill, by what he is doing (each plays once, then he is back to it).
+const ASK_ACTS = { listen: "call+jelly+headbang", think: "ponder+dizzy+propeller+float", look: "jelly+sneeze+peekaboo+balance+float+laugh" };
+let askBase = "", askActAt = 0, askActLast = "", askBackAt = 0;
 let askPaperK = 1;                // the pill under him in Ask's question: none while the card is closed
 let askBh = 0;                    // his height in Ask's pill, eased between looking up and listening
 let bCapK = 0;
@@ -359,8 +362,23 @@ function drawBots(t, now, dt, x0, y0, cy) {
       // working it out, thinking; otherwise looking up.
       bx = x0 + P.w / 2;
       const g = beadHot > .5 ? "listen" : beadSlow > .5 ? "think" : "look";
-      if (pf.name !== g) pf.play(g, { now });
-      const to = g === "listen" ? K.num("desktop.pill.askBlipListenH", 60) : K.num("desktop.pill.askBlipH", 50);
+      if (askBase !== g) { askBase = g; pf.play(g, { now }); askActAt = now + K.num("desktop.pill.askActFirstMs", 1600); }
+      // Now and then, something odd (desktop.pill.askActs<Gesture>, gestures joined by +), then back to what he was doing.
+      else if (askBackAt && now > askBackAt) { askBackAt = 0; pf.play(g, { now }); }
+      else if (!REDUCED() && now > askActAt && pf.name === g) {
+        const pool = String(K.str("desktop.pill.askActs" + g[0].toUpperCase() + g.slice(1), ASK_ACTS[g])).split(/[+,\s]+/)
+          .filter((n) => n && n !== askActLast && window.TailzuBlip.BLIP_GESTURES[n]);
+        if (pool.length) {
+          askActLast = pool[Math.floor(Math.random() * pool.length)];
+          pf.play(askActLast, { now, then: g });
+          // A gesture with no end of its own (call, ponder) is given one.
+          askBackAt = window.TailzuBlip.GESTURE_LENGTH[askActLast] ? 0 : now + K.num("desktop.pill.askActHoldMs", 1800);
+        }
+        askActAt = now + K.num("desktop.pill.askActEveryMs", 3200) + Math.random() * K.num("desktop.pill.askActSpreadMs", 3000);
+      }
+      // Big while he is all there is (the card closed); the card open sits right on the pill, and he is small under it.
+      const to = !(S.data && S.data.bare) ? K.num("desktop.pill.askBlipCardH", 40)
+        : g === "listen" ? K.num("desktop.pill.askBlipListenH", 88) : K.num("desktop.pill.askBlipH", 74);
       askBh = REDUCED() || !askBh ? to : askBh + (to - askBh) * .18;
       bh = askBh;
     }
