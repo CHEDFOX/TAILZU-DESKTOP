@@ -260,13 +260,17 @@ jobs:
       - name: Look for Blip on the screen
         timeout-minutes: 4
         continue-on-error: true
-        env:
-          GUIDE_DRAWS_DIR: ${{ runner.temp }}\guide-draws
         run: |
-          npx electron scripts/guideDraws.js
-          $code = $LASTEXITCODE
-          Get-Content "$env:GUIDE_DRAWS_DIR\guide-draws.log"
-          exit $code
+          $fail = 0
+          foreach ($scale in @("1", "1.25", "1.5")) {
+            $env:GUIDE_DRAWS_SCALE = $scale
+            $env:GUIDE_DRAWS_DIR = "$env:RUNNER_TEMP\guide-draws\scale-$scale"
+            npx electron scripts/guideDraws.js
+            if ($LASTEXITCODE -ne 0) { $fail = 1 }
+            Write-Output "== at scale $scale"
+            Get-Content "$env:GUIDE_DRAWS_DIR\guide-draws.log"
+          }
+          exit $fail
       - uses: actions/upload-artifact@v4
         if: always()
         with:

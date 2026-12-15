@@ -20,6 +20,8 @@ const knobs = require("../knobs.js");
 const { webPrefs, hardenWindow, setBoundsExactly } = require("../src/main/windows.js");
 const { createAsk } = require("../src/agent/ask.js");
 
+// A display scaled as most laptops are (GUIDE_DRAWS_SCALE=1.5): Chromium is told the display's scale, as Windows would.
+if (process.env.GUIDE_DRAWS_SCALE) app.commandLine.appendSwitch("force-device-scale-factor", String(process.env.GUIDE_DRAWS_SCALE));
 const OUT = process.env.GUIDE_DRAWS_DIR || path.join(os.tmpdir(), "guide-draws");
 fs.mkdirSync(OUT, { recursive: true });
 const LOG = path.join(OUT, "guide-draws.log");
@@ -177,6 +179,9 @@ async function main() {
 
   async function cases(label, extra) {
     say(`-- ${label}`);
+    // New windows for each set: a window's shape (or its lack) is chosen when it is made.
+    for (const w of guideWins()) { try { w.destroy(); } catch { /* gone */ } }
+    await sleep(300);
     setFlags(extra);
     ask.knobs({ labels: {}, flags: Object.assign({}, BASE, extra || {}) });
     // A: Alt twice, listening: Blip alone over the pill, the card closed (card on demand).
@@ -208,6 +213,8 @@ async function main() {
 
   // D: the dictation's peek, over a text box in the middle of the screen.
   say("-- the dictation's peek");
+  for (const w of guideWins()) { try { w.destroy(); } catch { /* gone */ } }
+  await sleep(300);
   setFlags();
   const sf = d.scaleFactor || 1;
   // The driver's frames: [x, y, w, h], in physical pixels on Windows.
