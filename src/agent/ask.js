@@ -1629,7 +1629,8 @@ function createAsk(ctx) {
     }
     begun = true;
     pictureApp = { label: info.label || "", key: typeof info.pictureKey === "string" && info.pictureKey.trim() ? info.pictureKey : null };
-    agent.begin({ app: info.label || "", privateWindow: !!info.private, sensitive: !!info.sensitive, pointer });
+    // A conversation's next question (`later`) carries the ones before it, answers and all (agent.js thread).
+    agent.begin({ app: info.label || "", privateWindow: !!info.private, sensitive: !!info.sensitive, pointer, thread: later });
     // Refused: a bank (a private window, with them off). The card says so,
     // and goes doneMs after (agent.js begin): a conversation ends with it.
     if (!agent.active()) { dropListening(); dropConvo(); return; }

@@ -276,6 +276,25 @@ function createAgent(deps) {
   let speaksFlow = false;
   /** History the server takes, oldest first. Older turns fall off the front. */
   const historyMax = () => Math.max(1, Math.round(num("desktop.agent.historyMax", 16)));
+  /**
+   * THE CONVERSATION SO FAR (ask.js's thread): each question asked in it and what was answered, oldest first. Every
+   * question is a run of its own and the server keeps nothing, so without these "what is it about?" after "how is this
+   * movie?" reached it with no "it" at all. A question that is not the next turn of a conversation starts it afresh.
+   */
+  let thread = [];
+  // The server keeps the newest few whole and folds the rest into a line, as Talk does (prompt.ts threadBlock): twelve is plenty.
+  const threadMax = () => Math.max(0, Math.min(12, Math.round(num("desktop.agent.threadTurnsMax", 12))));
+  /** A finished run's question and answer, onto the conversation (a run with no question of its own adds nothing). */
+  function rememberTurn(run) {
+    const asked = clip(squash(run.goal || run.said || run.lastHeard), 500);
+    if (!asked || threadMax() === 0) return;
+    const did = run.history.filter((h) => h.did && h.result === "ok").map((h) => h.did);
+    const answered = clip(squash(run.answer) || (did.length ? `Done: ${did.slice(-3).join("; ")}` : ""), 1500);
+    // The app it was asked in: "what is it about" over the same window, or a question about another one.
+    const app = clip(squash(run.firstApp || run.app), 60);
+    thread.push(Object.assign({ asked }, app ? { app } : {}, answered ? { answered } : {}));
+    while (thread.length > threadMax()) thread.shift();
+  }
   /** Words the person reads (desktop.*, through `d.txt`, the knobs' reader); the English here without it. */
   function txt(key, fallback, vars) {
     let v;
@@ -334,7 +353,12 @@ function createAgent(deps) {
       log(`agent: guide.${method} threw: ${errText(e)}`);
     }
   }
-  function tell(run, method, ...args) { if (alive(run)) callGuide(method, args); }
+  function tell(run, method, ...args) {
+    if (!alive(run)) return;
+    // Every answer the card says is kept for the conversation (rememberTurn), as it is said.
+    if (method === "say" && typeof args[0] === "string" && args[0] && run.answer.length < 1500) run.answer = run.answer ? `${run.answer} ${args[0]}` : args[0];
+    callGuide(method, args);
+  }
 
   /** Whatever `p` gives, or ABORTED the moment the run is cancelled. */
   const race = (run, p) => Promise.race([p, run.aborted]);
@@ -383,6 +407,9 @@ function createAgent(deps) {
     if (run.tentative) { run.tentative = false; tell(run, "unpoint"); }
     if (how === "done") {
       if (text) tell(run, "state", "done", text); else tell(run, "state", "done");
+      // The conversation keeps what was asked and answered: not a stop's own words ("that took too many steps").
+      if (text && !run.stop) run.answer = run.answer ? `${run.answer} ${text}` : text;
+      if (!run.stop) rememberTurn(run);
     } else if (how === "error") {
       tell(run, "error", text || TEXT.failed);
     }
@@ -667,6 +694,7 @@ function createAgent(deps) {
       ...(canPicture && typeof driver.clickAt === "function" && bool("desktop.agent.hands", true) ? ["PictureHands"] : [])];
     if (caps.length) req.capabilities = caps;
     if (run.history.length) req.history = run.history.slice(-historyMax()).map((h) => Object.assign({}, h));
+    if (run.thread.length) req.thread = run.thread.map((t) => Object.assign({}, t));
     if (run.job) req.job = { goal: run.job.goal, plan: run.job.plan.slice(), done: run.job.done.slice(), notes: run.job.notes.slice() };
     // The whole page, on step 0 only, and never from a screen that must not be read.
     if (run.step === 0 && input.page && !refusal(snap)) {
@@ -2229,9 +2257,10 @@ function createAgent(deps) {
    * is refused too. Otherwise the guide starts listening and the screen is
    * read at the same time, while they are still speaking: the tree, and a
    * look at the window (its text and its picture), in parallel.
-   * @param {{ app?: string, privateField?: boolean, privateWindow?: boolean, sensitive?: boolean, pointer?: { x: number, y: number }, trusted?: boolean }} [opts]
+   * @param {{ app?: string, privateField?: boolean, privateWindow?: boolean, sensitive?: boolean, pointer?: { x: number, y: number }, trusted?: boolean, thread?: boolean }} [opts]
    *        `pointer` in the driver's units (Windows: physical pixels); `trusted`: the person asked for this
-   *        task or message in so many words, so its ordinary steps are not asked about (classifyRisk)
+   *        task or message in so many words, so its ordinary steps are not asked about (classifyRisk); `thread`: this is
+   *        the next question of a conversation (ask.js), so the questions and answers before it go with it
    * @returns {boolean} whether a run began
    */
   function begin(opts) {
@@ -2253,6 +2282,8 @@ function createAgent(deps) {
     }
     const p = o.pointer;
     const pointer = p && typeof p.x === "number" && typeof p.y === "number" && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x, y: p.y } : null;
+    // The next turn of a conversation carries the ones before it; any other question starts a new one.
+    if (o.thread !== true) thread = [];
     const controller = new AbortController();
     const id = crypto.randomUUID().replace(/-/g, "");
     const run = {
@@ -2261,7 +2292,7 @@ function createAgent(deps) {
       over: false, started: false, stop: "",
       app: clip(squash(o.app), 60), firstApp: "", privateWindow: !!o.privateWindow,
       snapshot: { ok: false, error: "not read yet", elements: [] }, frames: new Map(), byId: new Map(),
-      mode: null, step: 0, history: [], goal: "", said: "", fresh: false, pageSent: false, lastHeard: "", seen: new Map(),
+      mode: null, step: 0, history: [], thread: thread.slice(-threadMax()), answer: "", goal: "", said: "", fresh: false, pageSent: false, lastHeard: "", seen: new Map(),
       plan: null, planDone: 0, job: null, deadline: 0, deadlineTimer: null, snapPromise: null, lookPromise: null, pagePromise: null,
       pointer, look: null, snapSeen: null, lookSeen: null, previewCache: null, previewKey: "", tentative: false,
       acted: false, pictureSent: false, permit: "", pictureFrame: null, marks: 0, says: 0,

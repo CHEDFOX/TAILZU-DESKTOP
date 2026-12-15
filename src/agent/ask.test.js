@@ -3349,11 +3349,17 @@ test("a conversation: the second answer comes into the same card, below the firs
   const says = h.sent.filter((m) => m.type === "say").map((m) => m.text);
   assert.deepStrictEqual(says, ["Top right.", "Bottom right, by the box."], "both answers, in order, in one card");
   assert.ok(!t.includes("hide"));
-  // Step 0 of a new run: the server keeps the conversation, and nothing of the first run's goes as its history.
+  // Step 0 of a new run: nothing of the first run's steps goes as its history. The server keeps nothing between runs, so
+  // the conversation goes with it instead: the first question and its answer (agent.js thread), and the first carried none.
   const [a, b] = h.requests.map((r) => r.req);
   assert.notStrictEqual(a.runId, b.runId);
   assert.strictEqual(b.step, 0);
   assert.strictEqual(b.history, undefined);
+  assert.strictEqual(a.thread, undefined);
+  assert.strictEqual(b.thread.length, 1);
+  assert.strictEqual(b.thread[0].answered, "Top right.");
+  assert.ok(b.thread[0].asked, "the first question's words go with it");
+  assert.strictEqual(h.calls.filter((c) => c[0] === "begin").map((c) => !!c[1].thread).join(), "false,true");
   // And listening again after that one too.
   await until(() => h.starts() === 3);
 });
