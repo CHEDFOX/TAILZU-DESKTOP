@@ -23,9 +23,9 @@ test("the copy this build carries compiles whole: every move, the card's poses, 
   for (const name of ["rest", "sleep", "wake", "listen", "think", "write", "send", "done", "celebrate", "oops", "talk", "stroll"]) assert.ok(b.BLIP_GESTURES[name], name);
   assert.deepStrictEqual(Object.keys(b.POSES).sort(), ["confirm", "crane", "done", "hidden", "listening", "oops", "peek", "point", "thinking"]);
   assert.strictEqual(b.WALKER_POSES.key, b.WALKER_POSES.carry, "a name in the table is the same pose");
-  assert.strictEqual(b.QUIRKS.length, 14);
+  assert.strictEqual(b.QUIRKS.length, 15);
   // The card window's whole Blip (guide/body.js): his monk sits (a field older builds leave out, with that move only).
-  for (const name of ["monk", "walkTalk", "explain", "pace", "listenLean"]) assert.ok(b.BLIP_GESTURES[name], name);
+  for (const name of ["monk", "walkTalk", "explain", "pace", "listenLean", "periscope"]) assert.ok(b.BLIP_GESTURES[name], name);
   assert.strictEqual(b.gesturePose("monk", 2, 0).sit, 1);
   assert.ok(b.HOVER.includes("jelly"));
   assert.strictEqual(b.GESTURE_LENGTH.wake, 2.1);
