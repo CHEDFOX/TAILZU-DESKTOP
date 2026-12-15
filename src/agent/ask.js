@@ -306,15 +306,12 @@ function createAsk(ctx) {
   let busyRects = [];          // what is on the screen, screen DIP: { x, y, w, h, wt }
   let markRects = [];          // the answer's rings and marks, screen DIP
   let spotAt = null;           // where they stand now: { cx, bottom, display id }
-  let dropFrom = 0;            // he comes down from the screen's edge this far (px), at the next show
   let cardH = 200;             // the card's height when it was last drawn
   const colW = () => Math.round(Math.max(200, num("desktop.guide.width", 348) + 32));
   function candidates(area) {
     const m = num("desktop.guide.companionMargin", 12), w = colW();
     const left = area.x + w / 2 + m, right = area.x + area.width - w / 2 - m, mid = area.x + area.width / 2;
     const low = area.y + area.height - m, high = area.y + area.height * .6;
-    // The whole of him (desktop.guide.body) stands on the floor: no spots up the sides for him to float to.
-    if (bodyMode()) return [{ cx: right, bottom: low }, { cx: left, bottom: low }, { cx: mid, bottom: low }];
     return [{ cx: right, bottom: low }, { cx: left, bottom: low }, { cx: mid, bottom: low }, { cx: right, bottom: high }, { cx: left, bottom: high }];
   }
   /** What a spot would cover: Blip's box, the antenna's reach and the card above it. */
@@ -355,30 +352,28 @@ function createAsk(ctx) {
     return { x, y, width: w, height: Math.round(spot.bottom - y) };
   }
   /** Over to the safest spot, if it is somewhere else: a short glide, not a jump. */
-  let glideTimer = null;
+  let glideTimer = null, goTok = 0;
+  /** Plain data of at most 4 KB as JSON (a note between our pages), or undefined. */
+  const smallNote = (v) => { try { const j = JSON.stringify(v); return j && j.length <= 4096 ? JSON.parse(j) : undefined; } catch { return undefined; } };
   function placeCompanion(display) {
     if (!split || !cwin || cwin.isDestroyed()) return;
     const cb = cwin.getBounds();
     const d = display || displayFor({ x: cb.x + cb.width / 2, y: cb.y + cb.height / 2 });
+    // The whole of him (guide/body.js): where he goes, and when, is his page's to say; it is told what there is.
+    if (bodyMode()) { sendWhere(d); return; }
     const spot = safestSpot(d);
     const to = companionBounds(d, spot);
     spotAt = { cx: spot.cx, bottom: spot.bottom, display: d.id };
-    glideTo(to);
+    glideTo(to, 160);
   }
-  /**
-   * The card's window over to `to`. With the whole of him (bodyMode) he walks it: at desktop.guide.walkPxS, his page
-   * told how long and which way so his legs go with it; otherwise a short glide. `done` once it is there.
-   */
-  function glideTo(to, done) {
+  /** The card's window over to `to` in `ms`: eased in and out when it is a walk (over a fifth of a second), a quick
+   *  glide when it is not; `done` once it is there. Not out (nothing in it to see move), or motion reduced: at once. */
+  function glideTo(to, ms, done) {
     if (!cwin || cwin.isDestroyed()) { if (done) done(); return; }
     const from = cwin.getBounds();
     clearInterval(glideTimer);
-    if (sameRect(from, to)) { if (done) done(); return; }
-    if (!companionOut || reducedMotion()) { ctx.setBoundsExactly(cwin, to); if (done) done(); return; }
-    const walk = bodyMode();
-    const dist = Math.hypot(to.x - from.x, to.y - from.y);
-    const ms = walk ? Math.max(250, Math.min(5000, dist / Math.max(40, num("desktop.guide.walkPxS", 230)) * 1000)) : 160;
-    if (walk) send({ type: "walk", dir: to.x >= from.x ? 1 : -1, ms });
+    if (sameRect(from, to) || !ms || !companionOut || reducedMotion()) { if (!sameRect(from, to)) ctx.setBoundsExactly(cwin, to); if (done) done(); return; }
+    const walk = ms > 200;
     let i = 0;
     const steps = Math.max(8, Math.round(ms / 20));
     glideTimer = setInterval(() => {
@@ -390,63 +385,55 @@ function createAsk(ctx) {
       if (i >= steps) { clearInterval(glideTimer); ctx.setBoundsExactly(cwin, to); if (done) done(); }
     }, 20);
   }
-  /** The whole of him in the card's own window, rather than a head over its edge (guide/body.js). */
+  /**
+   * THE WHOLE OF HIM (desktop.guide.body, guide/body.js): his page is told what there is (sendWhere) and says what it
+   * wants done (guide:go, guide:blip). Where he stands, when he walks, how he comes off the pill and goes home: all of
+   * it is the page's, which the server can change (uiBundle.js) without a release. This side only does what a page
+   * cannot: move its window, and have the pill let go of him or take him back.
+   */
   const bodyMode = () => split && bool("desktop.guide.body", true);
   let companionOut = false;    // the card's window has Blip (from showCompanion until companionAway)
-  let callTimer = null, awayTimer = null, awayPending = false;
+  let homeTimer = null;        // the card has gone: the page has this long to take him home, or he is handed back anyway
   /**
-   * WHERE BLIP IS NOW, for him to start from: where the pill's Blip stands (main.js pillBlip), or, resting at the screen's
-   * edge, the floor under him (he drops down to it: `drop`, px). Null when nobody can say.
+   * WHAT THERE IS, for his page (a "where" message): its window, the work area, where Blip is now (the pill's Blip, or
+   * resting at the screen's edge: `edge`), and every spot he and the card could stand in with what each would cover
+   * (cost) and the margin, so it can choose for itself. Screen DIP throughout.
    */
-  function blipStart(display) {
-    let at = null;
-    try { at = typeof ctx.pillBlip === "function" ? ctx.pillBlip() : null; } catch { at = null; }
-    if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) return null;
-    const area = display.workArea || display.bounds, w = colW(), m = num("desktop.guide.companionMargin", 12);
-    const cx = Math.max(area.x + w / 2, Math.min(area.x + area.width - w / 2, at.x));
-    if (at.edge) {
-      const bottom = area.y + area.height - m;
-      return { cx: Math.min(cx, area.x + area.width - w / 2 - m), bottom, drop: Math.max(60, Math.min(400, bottom - at.y)) };
-    }
-    return { cx, bottom: Math.round(at.y + 2) };
+  function whereFacts(display) {
+    const cb = cwin && !cwin.isDestroyed() ? cwin.getBounds() : null;
+    const d = display || (cb ? displayFor({ x: cb.x + cb.width / 2, y: cb.y + cb.height / 2 }) : screen.getPrimaryDisplay());
+    const area = d.workArea || d.bounds;
+    let pillBlip = null;
+    try { pillBlip = typeof ctx.pillBlip === "function" ? ctx.pillBlip() : null; } catch { pillBlip = null; }
+    if (pillBlip && !(Number.isFinite(pillBlip.x) && Number.isFinite(pillBlip.y))) pillBlip = null;
+    const spots = candidates(area).map((c) => ({ cx: Math.round(c.cx), bottom: Math.round(c.bottom), cost: Math.round(costOf(c)) }));
+    return {
+      type: "where", win: cb, work: { x: area.x, y: area.y, width: area.width, height: area.height },
+      pillBlip: pillBlip ? { x: Math.round(pillBlip.x), y: Math.round(pillBlip.y), edge: !!pillBlip.edge } : null,
+      spots, colW: colW(), margin: num("desktop.guide.companionMargin", 12), reduced: reducedMotion(),
+    };
   }
-  /** The pill lets go of him: at once, or (bodyMode) once his own window has drawn him, so he is never in neither. */
+  function sendWhere(display) { if (bodyMode() && cwin && !cwin.isDestroyed()) send(whereFacts(display)); }
+  /** The pill lets go of him (his page has drawn him: guide:blip "out"; or at once, when it is not the whole of him). */
   function goAway() {
-    clearTimeout(awayTimer); awayTimer = null; awayPending = false;
     if (blipOut || typeof ctx.blipAway !== "function") return;
     try { ctx.blipAway(true, { held: true }); blipOut = true; } catch { /* the pill keeps him */ }
   }
-  /** Going: he walks back to where the pill has him, and only there is he handed back. */
-  function walkHome() {
-    const finish = () => {
-      if (shown) return;
-      blipHome();
-      // A frame or two of both, the same size and pose in the same place, rather than a frame of neither.
-      soft(setTimeout(() => { if (shown) return; send({ type: "home" }); companionAway(); }, 60));
-    };
-    if (!cwin || cwin.isDestroyed()) { finish(); return; }
-    const cb = cwin.getBounds();
-    const d = displayFor({ x: cb.x + cb.width / 2, y: cb.y + cb.height / 2 });
-    const start = blipStart(d);
-    if (!start || start.drop) { finish(); return; }
-    spotAt = null;
-    glideTo(companionBounds(d, start), () => { if (!shown) finish(); });
+  /** He is home (guide:blip "home", or his page never said so in time): the pill has him, and his window lets go. */
+  function handBack() {
+    clearTimeout(homeTimer); homeTimer = null;
+    if (shown) return;
+    blipHome();
+    // A frame or two of both, the same size and pose in the same place, rather than a frame of neither; and his page
+    // told he is home, in case it was not the one that said so.
+    soft(setTimeout(() => { if (!shown) { send({ type: "home" }); companionAway(); } }, 60));
   }
   const reducedMotion = () => bool("desktop.guide.reducedMotion", false);
   const shapes = () => platform !== "darwin" && bool("desktop.guide.companionShape", true);
   function ensureCompanion(display) {
     if (!split) return;
-    // Called (bodyMode, his window not out): from where Blip is now, the pill's size and pose; then over to his spot.
-    const start = bodyMode() && !companionOut ? blipStart(display) : null;
-    clearTimeout(callTimer); callTimer = null;
-    if (start) callTimer = soft(setTimeout(() => { callTimer = null; if (shown) placeCompanion(); }, Math.max(0, num("desktop.guide.bodyCallMs", 900))));
-    if (cwin && !cwin.isDestroyed()) {
-      if (start) { clearInterval(glideTimer); spotAt = null; ctx.setBoundsExactly(cwin, companionBounds(display, start)); dropFrom = start.drop || 0; }
-      else placeCompanion(display);
-      return;
-    }
-    const spot = start || safestSpot(display);
-    dropFrom = start && start.drop || 0;
+    if (cwin && !cwin.isDestroyed()) { placeCompanion(display); return; }
+    const spot = safestSpot(display);
     spotAt = { cx: spot.cx, bottom: spot.bottom, display: display.id };
     const b = companionBounds(display, spot);
     cready = false;
@@ -493,10 +480,9 @@ function createAsk(ctx) {
     try { cwin.setAlwaysOnTop(true, str("desktop.pill.level", "screen-saver"), 2); cwin.moveTop(); } catch { /* default level */ }
     // Held: Ask always gives him back (blipHome), and a conversation can run on far past the time a peek's Blip is lent for.
     companionOut = true;
-    if (!blipOut && typeof ctx.blipAway === "function") {
-      if (!bodyMode()) goAway();
-      else if (!awayPending) { awayPending = true; awayTimer = soft(setTimeout(goAway, Math.max(0, num("desktop.guide.bodyAwayMaxMs", 500)))); }
-    }
+    clearTimeout(homeTimer); homeTimer = null;
+    // The whole of him: the pill lets go when his page says it has drawn him (guide:blip "out").
+    if (!bodyMode()) goAway();
   }
   /**
    * NOTHING IN IT ANY MORE. On Windows it is never hidden: a window Windows has hidden and shown again took no clicks at all
@@ -506,7 +492,6 @@ function createAsk(ctx) {
    */
   function companionAway() {
     companionOut = false;
-    clearTimeout(callTimer); callTimer = null;
     if (!cwin || cwin.isDestroyed()) return;
     if (platform === "win32" && !bool("desktop.guide.hideCompanionOnWindows", false)) {
       if (shapes() && typeof cwin.setShape === "function") { try { cwin.setShape([{ x: 0, y: 0, width: 1, height: 1 }]); } catch { /* no shapes here */ } }
@@ -886,11 +871,11 @@ function createAsk(ctx) {
       // The card's own window, on the pill (a conversation's next question keeps it where it is).
       if (split && !more) { markRects = []; ensureCompanion(where); }
       showCompanion();
+      // His page is told what there is before it hears the question: where it is, and where Blip is now.
+      sendWhere(where);
       shown = true;
       // The key that answers the card: the one key, tapped once, or Ask's own pair.
       send(Object.assign({ type: "show", state, app: (data && data.app) || "", anchor: localPoint(anchor), key: oneKeyName() || str("desktop.agent.tapKey", "Alt"), once: !!oneKeyName() }, more ? { thread: true } : {}, bare ? { bare: true } : {}));
-      // From the screen's edge, where he rested: he drops down to the floor.
-      if (dropFrom) { send({ type: "drop", px: dropFrom }); dropFrom = 0; }
       // A conversation's card is a chat from its first question, with the
       // microphone's button (and its key, when that could be had) in it.
       if (convo) send(muteMessage(convo));
@@ -1094,7 +1079,11 @@ function createAsk(ctx) {
       if (peeking) { companionAway(); letPill(); return; }
       if (win && !win.isDestroyed()) { letClicksGo(); putWindowAway(); }
       // The card's own window goes with its Blip, and the pill has its own Blip back.
-      if (split) { if (bodyMode() && !reducedMotion()) walkHome(); else { companionAway(); blipHome(); } }
+      if (split) {
+        // The whole of him: his page takes him home (guide:go, then guide:blip "home"); told where home is now.
+        if (bodyMode()) { sendWhere(); clearTimeout(homeTimer); homeTimer = soft(setTimeout(handBack, Math.max(500, num("desktop.guide.homeMaxMs", 8000)))); }
+        else { companionAway(); blipHome(); }
+      }
       letPill();
     }, Math.max(0, num("desktop.guide.foldMs", 620)) + 80));
   }
@@ -2090,8 +2079,6 @@ function createAsk(ctx) {
   });
   // What is drawn in the card's own window (Blip, his antenna, the card), as its shape: every click on them is its own.
   ipcMain.on("guide:shape", (e, rects) => {
-    // His page has drawn him (its shape has him in it): now the pill lets go.
-    if (fromCard(e) && awayPending && Array.isArray(rects) && rects.length) goAway();
     if (!fromCard(e) || !shapes() || typeof cwin.setShape !== "function") return;
     const r = (Array.isArray(rects) ? rects : []).slice(0, 8)
       .filter((q) => q && [q.x, q.y, q.w, q.h].every((v) => Number.isFinite(v)) && q.w > 0 && q.h > 0)
@@ -2102,6 +2089,31 @@ function createAsk(ctx) {
   });
   // A press on Blip: the card.
   ipcMain.on("guide:openCard", (e) => { if (fromCard(e)) openCard(); });
+  // THE PAGE'S OWN MOVES (the whole of him, guide/body.js): its window's floor to a point on the screen, over `ms`
+  // (DIP; kept on the work area), answered with "moved" and what there is now. Only while a question has it.
+  ipcMain.on("guide:go", (e, to) => {
+    if (!fromCard(e) || !split || !to || typeof to !== "object") return;
+    const cx = Number(to.cx), bottom = Number(to.bottom), ms = Math.max(0, Math.min(8000, Number(to.ms) || 0));
+    if (!Number.isFinite(cx) || !Number.isFinite(bottom)) return;
+    const d = displayFor({ x: cx, y: bottom - 4 }), area = d.workArea || d.bounds;
+    const spot = { cx: Math.max(area.x, Math.min(area.x + area.width, cx)), bottom: Math.max(area.y + 40, Math.min(area.y + area.height, bottom)) };
+    spotAt = { cx: spot.cx, bottom: spot.bottom, display: d.id };
+    const tok = ++goTok;
+    glideTo(companionBounds(d, spot), ms, () => { if (tok === goTok) send(Object.assign(whereFacts(d), { type: "moved", tok: Number(to.tok) || 0 })); });
+  });
+  // The pill lets go of Blip ("out": his page has drawn him) or has him back ("home": he walked back to it).
+  ipcMain.on("guide:blip", (e, what) => {
+    if (!fromCard(e) || !split) return;
+    if (what === "out" && companionOut) goAway();
+    else if (what === "home") handBack();
+  });
+  // A note from one of our pages to the other (the card's to the pill's, guide:toPill; the pill's back, pillNote below):
+  // plain data, small, for whatever the two pages agree between them. Main reads none of it.
+  ipcMain.on("guide:toPill", (e, note) => {
+    if (!fromGuide(e) || typeof ctx.pillNote !== "function") return;
+    const n = smallNote(note);
+    if (n !== undefined) { try { ctx.pillNote(n); } catch { /* the pill is not there */ } }
+  });
   ipcMain.on("guide:box", (e, b) => {
     if (!fromOverlay(e) || split) return;
     const ok = b && typeof b === "object" && [b.x, b.y, b.w, b.h, b.slack].every((v) => typeof v === "number" && Number.isFinite(v)) && b.w > 0 && b.h > 0;
@@ -2203,6 +2215,8 @@ function createAsk(ctx) {
     cardClosed: () => shown && bare,
     /** A press on the pill while a question has it: the card, if it is closed; otherwise the question put away. */
     pillPress() { if (shown && bare) openCard(); else cancel("pill"); },
+    /** A note from the pill's page to the card's (main.js pill:toGuide): passed on as it came, plain data. */
+    pillNote(note) { const n = smallNote(note); if (n !== undefined) send({ type: "pill", note: n }); },
     // Blip over the text box while a dictation records (createPeekWatch).
     // Never a card: none of these makes the question active or shown.
     peek,

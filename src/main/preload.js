@@ -54,6 +54,8 @@ contextBridge.exposeInMainWorld("tailzu", {
   pillAction: (a) => ipcRenderer.send("pill:action", String(a || "")),
   // pill → main: talk mode's sentence `id` has been said (pill/voice.js).
   pillSpoken: (id) => ipcRenderer.send("pill:spoken", Number(id) || 0),
+  // pill → Ask's card page: a note (plain data) for whatever the two pages agree between them (main.js pill:toGuide).
+  pillToGuide: (note) => ipcRenderer.send("pill:toGuide", note),
   // pill → main: where Blip stands along the pill's window (px from its middle), as he walks it (pill/bots.js).
   pillSpot: (s) => ipcRenderer.send("pill:spot", { blip: Number(s && s.blip) || 0 }),
   // main → overlay
@@ -194,6 +196,13 @@ contextBridge.exposeInMainWorld("tailzuGuide", {
   companionShape: (rects) => ipcRenderer.send("guide:shape", (Array.isArray(rects) ? rects : []).slice(0, 8)
     .map((r) => ({ x: Math.round(Number(r && r.x) || 0), y: Math.round(Number(r && r.y) || 0), w: Math.round(Number(r && r.w) || 0), h: Math.round(Number(r && r.h) || 0) }))),
   openCard: () => ipcRenderer.send("guide:openCard"),
+  // THE WHOLE BLIP'S OWN MOVES (ask.js guide:go, guide:blip): the card window's floor to a point on the screen
+  // ({ cx, bottom } in DIP, over ms; answered with a "moved" message), and the pill letting go of Blip ("out") or having
+  // him back ("home"). And a note to the pill's page (plain data). Each carries only what it says.
+  companionGo: (to) => ipcRenderer.send("guide:go", {
+    cx: Number(to && to.cx), bottom: Number(to && to.bottom), ms: Number(to && to.ms) || 0, tok: Number(to && to.tok) || 0 }),
+  companionBlip: (what) => ipcRenderer.send("guide:blip", what === "out" || what === "home" ? what : ""),
+  toPill: (note) => ipcRenderer.send("guide:toPill", note),
   knobs: () => ipcRenderer.invoke("app:knobs"),
   onKnobs: (cb) => ipcRenderer.on("knobs", (_e, k) => cb(k)),
 });

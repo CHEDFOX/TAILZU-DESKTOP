@@ -26,6 +26,7 @@ const BODY = {
   lift: 0, liftV: 0,   // up in the air (dropping in from the screen's edge), and falling
   ball: null,          // his antenna's ball on the page, this frame
   lastT: 0,
+  hidden: false,       // his window is on its way to where Blip is: nothing of him drawn yet
   neckAt: 0,           // when he next stretches his neck
 };
 let bodyPerf = null;
@@ -134,6 +135,8 @@ function stepBody(t, ms, dt) {
 
 /** Him, drawn: on the window's floor where he has walked to, and his antenna up into the card when it is there. */
 function drawBody(t, ms, dt, rc, o) {
+  // Not yet where Blip is (his window on its way there): nothing of him, and the pill still has him.
+  if (BODY.hidden) return;
   stepBody(t, ms, dt);
   const p = bodyPerformer(), sp = companionSpot();
   const x = sp.x + BODY.x, y = sp.y - BODY.lift, H = BODY.H;
@@ -146,6 +149,7 @@ function drawBody(t, ms, dt, rc, o) {
   ctx.restore();
   BODY.ball = r && r.ball ? [x + (r.ball[0] - x) * fk, r.ball[1]] : null;
   if (rc && S.cur && BODY.ball) drawBodyReach(BODY.ball, [attachX(S.cur), S.cur.y + S.cur.h - K.num("desktop.guide.antennaPlugIn", 10)], H, o.tether);
+  bodyAfterFrame(t);
 }
 
 /** His antenna, on from its ball up into the card: one line, the ball a joint in it, the card plugged onto its end. */
@@ -190,27 +194,123 @@ function bodyTie() {
   return { x: sp.x - .065 * H - 4, y: sp.y - H * .97 - 4, w: 8, h: 8, tie: true };
 }
 
-// ask.js: the window is on its way somewhere (he walks it: { dir, ms }), he dropped in from the screen's edge ({ drop }),
-// and he is home: the pill has him, nothing more of him here.
-handlers.walk = (m) => {
-  if (!bodyOn() || reduced) return;
-  const ms = Math.max(0, Math.min(6000, Number(m && m.ms) || 0)), dir = Number(m && m.dir) < 0 ? -1 : 1;
-  BODY.travelUntil = now() / 1000 + ms / 1000;
-  BODY.face = dir;
+// ---- HIS CHOREOGRAPHY ----------------------------------------------------------------------------------------------
+// All of it is this page's, so the server can change it (main/uiBundle.js) without a release. The app only does what a
+// page cannot (ask.js): moves this window (bridge.companionGo, answered with "moved"), has the pill let go of him or take
+// him back (bridge.companionBlip), and tells this page what there is ("where": this window, the work area, where Blip is
+// now, the spots he could stand in and what each would cover). In an app without those (an older build, the review page)
+// he simply stands where the window is, and the app hands him over as it always did.
+const PLAN = { where: null, gen: 0, phase: "", drawn: 0, goTok: 0, goWait: null };
+const canMove = () => typeof bridge.companionGo === "function" && typeof bridge.companionBlip === "function";
+const floorOf = (w) => (w && isNum(w.x) && isNum(w.width) ? { cx: w.x + w.width / 2, bottom: w.y + w.height } : null);
+/** Where Blip is now, as a floor for this window: the pill's Blip's, or the floor under him at the screen's edge (drop). */
+function blipNowSpot(f) {
+  const at = f && f.pillBlip, a = f && f.work;
+  if (!at || !a) return null;
+  const half = (f.colW || 380) / 2, m = isNum(f.margin) ? f.margin : 12;
+  const cx = Math.max(a.x + half, Math.min(a.x + a.width - half, at.x));
+  if (at.edge) {
+    const bottom = a.y + a.height - m;
+    return { cx: Math.min(cx, a.x + a.width - half - m), bottom, drop: Math.max(60, Math.min(400, bottom - at.y)) };
+  }
+  return { cx, bottom: at.y + 2 };
+}
+/** Where he stands: of the spots on the floor, the one that covers least; where he is, unless another is clearly better. */
+function pickSpot(f) {
+  const spots = (f && Array.isArray(f.spots) ? f.spots : []).filter((q) => q && isNum(q.cx) && isNum(q.bottom) && isNum(q.cost));
+  if (!spots.length) return null;
+  const floor = Math.max(...spots.map((q) => q.bottom));
+  const on = spots.filter((q) => Math.abs(q.bottom - floor) < 2);
+  let best = on[0];
+  for (const q of on) if (q.cost < best.cost) best = q;
+  const here = floorOf(f.win), cur = here && on.find((q) => Math.abs(q.cx - here.cx) < 3);
+  if (cur && best.cost > cur.cost * K.num("desktop.guide.spotKeep", .7) - 400) return cur;
+  return best;
+}
+/** How long a walk takes (desktop.guide.walkPxS): none when there is nowhere to go or motion is held still. */
+function walkMs(from, to) {
+  if (!from || !to || reduced) return 0;
+  const d = Math.hypot(to.cx - from.cx, to.bottom - from.bottom);
+  return d < 3 ? 0 : Math.max(250, Math.min(5000, d / Math.max(40, K.num("desktop.guide.walkPxS", 230)) * 1000));
+}
+/** This window's floor over to `to`: walked (his legs with it) over `ms`, or a jump (0). True once it is there. */
+function goTo(to, ms) {
+  return new Promise((resolve) => {
+    if (!canMove() || !to) { resolve(false); return; }
+    const tok = ++PLAN.goTok;
+    if (PLAN.goWait) PLAN.goWait.resolve(false);
+    PLAN.goWait = { tok, resolve };
+    const here = floorOf(PLAN.where && PLAN.where.win);
+    if (ms > 0) {
+      BODY.travelUntil = now() / 1000 + ms / 1000;
+      if (here && Math.abs(to.cx - here.cx) > 2) BODY.face = to.cx > here.cx ? 1 : -1;
+    }
+    bridge.companionGo({ cx: to.cx, bottom: to.bottom, ms, tok });
+    setTimeout(() => { if (PLAN.goWait && PLAN.goWait.tok === tok) { PLAN.goWait = null; resolve(false); } }, ms + 1500);
+  });
+}
+function walkToSpot() {
+  const f = PLAN.where, to = pickSpot(f), from = floorOf(f && f.win);
+  if (!to || !from || PLAN.goWait || (Math.abs(to.cx - from.cx) < 3 && Math.abs(to.bottom - from.bottom) < 3)) return;
+  const gen = PLAN.gen;
+  PLAN.phase = "walking";
+  goTo(to, walkMs(from, to)).then(() => { if (gen === PLAN.gen && PLAN.phase === "walking") PLAN.phase = "here"; });
+}
+handlers.where = (m) => {
+  PLAN.where = m;
+  // Told again mid-question (the screen changed; the answer ringed something): over to a better spot, if he is standing.
+  if (BODY.out && S.shown && PLAN.phase === "here") walkToSpot();
   wake();
 };
-handlers.drop = (m) => {
-  if (!bodyOn() || reduced) return;
-  BODY.lift = Math.max(0, Math.min(400, Number(m && m.px) || 160)); BODY.liftV = 0;
+handlers.moved = (m) => {
+  PLAN.where = Object.assign({}, PLAN.where || {}, m, { type: "where" });
+  const w = PLAN.goWait;
+  if (w && (!m.tok || m.tok === w.tok)) { PLAN.goWait = null; w.resolve(true); }
+};
+/** Called: this window's floor to where Blip is now, him drawn there as the pill had him, the pill told it can let go;
+ *  a moment where he was, growing; then over to his spot. */
+async function arrive() {
+  const gen = ++PLAN.gen;
+  BODY.out = true; BODY.H = bodyRestH(); BODY.V = 0; BODY.x = 0; BODY.face = 1; BODY.faceK = 1; BODY.kind = ""; BODY.lift = 0; BODY.liftV = 0; BODY.neckAt = 0;
+  PLAN.drawn = 0; PLAN.phase = "arriving";
+  bodyPerformer().play("rest", { now: now() });
+  const start = canMove() ? blipNowSpot(PLAN.where) : null;
+  BODY.hidden = !!start;
+  if (start) await goTo(start, 0);
+  if (gen !== PLAN.gen) return;
+  BODY.hidden = false;
+  if (start && start.drop && !reduced) { BODY.lift = start.drop; BODY.liftV = 0; }
+  wake();
+  setTimeout(() => { if (gen === PLAN.gen && S.shown) { PLAN.phase = "here"; walkToSpot(); } }, Math.max(0, K.num("desktop.guide.bodyCallMs", 900)));
+}
+/** Going (the card folded away): he shrinks, walks back to where the pill has him, and is handed back there. */
+async function leave() {
+  const gen = ++PLAN.gen;
+  PLAN.phase = "leaving";
+  if (!canMove()) { setTimeout(() => { if (gen === PLAN.gen && !S.shown) handlers.home(); }, 400); return; }
+  const until = now() + 1500;
+  while (Math.abs(BODY.H - bodyRestH()) > 2 && now() < until) await new Promise((r) => setTimeout(r, 50));
+  if (gen !== PLAN.gen) return;
+  const home = blipNowSpot(PLAN.where), from = floorOf(PLAN.where && PLAN.where.win);
+  if (home && !home.drop) await goTo(home, walkMs(from, home));
+  if (gen !== PLAN.gen || S.shown) return;
+  bridge.companionBlip("home");
+  setTimeout(() => { if (gen === PLAN.gen && !S.shown) handlers.home(); }, 60);
+}
+/** Each frame, after he is drawn: the pill lets go once he has been on screen a frame; the card gone, he leaves. */
+function bodyAfterFrame(t) {
+  if (BODY.out && !BODY.hidden && PLAN.drawn < 3) { PLAN.drawn++; if (PLAN.drawn === 2 && canMove()) bridge.companionBlip("out"); }
+  if (BODY.out && !S.shown && S.hideAt && PLAN.phase !== "leaving" && t - S.hideAt > K.num("desktop.guide.foldMs", 620) / 1000) leave();
+}
+// He is home: the pill has him; nothing more of him here (the app may say so too, when it gave up waiting).
+handlers.home = () => {
+  PLAN.gen++; PLAN.phase = ""; BODY.out = false; BODY.hidden = false; BODY.neckAt = 0; BODY.kind = ""; BODY.base = ""; BODY.x = 0; BODY.H = 0; BODY.ball = null;
   wake();
 };
-handlers.home = () => { BODY.out = false; BODY.neckAt = 0; BODY.kind = ""; BODY.base = ""; BODY.x = 0; BODY.H = 0; BODY.ball = null; wake(); };
-// Called (the first show): he is here, as the pill had him.
 const showBeforeBody = handlers.show;
 handlers.show = (m) => {
-  if (bodyOn() && !BODY.out) {
-    BODY.out = true; BODY.H = bodyRestH(); BODY.V = 0; BODY.x = 0; BODY.face = 1; BODY.faceK = 1; BODY.kind = ""; BODY.lift = 0; BODY.liftV = 0;
-    bodyPerformer().play("rest", { now: now() });
-  }
+  if (bodyOn() && !BODY.out) arrive();
+  // A new question while he was on his way home: he stays, and goes over to his spot again.
+  else if (bodyOn() && PLAN.phase === "leaving") { PLAN.gen++; PLAN.phase = "here"; if (PLAN.goWait) { const w = PLAN.goWait; PLAN.goWait = null; w.resolve(false); } walkToSpot(); }
   showBeforeBody(m);
 };

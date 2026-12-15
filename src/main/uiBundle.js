@@ -35,6 +35,12 @@
  *      one at once; renderers crashing twice in a row from the bundle set it aside for the rest of the run. Both are
  *      logged with the reason. desktop.ui.enabled (a knob, on by default) turns the whole thing off from the server.
  *
+ * WHAT THE PAGES DECIDE, AND WHAT THE APP ONLY DOES. Ask's card window gives its page plain commands (preload
+ * tailzuGuide.companionGo, companionBlip, toPill) and plain facts ("where": its window, the work area, where Blip is,
+ * every spot with what it would cover); everything Blip does with them, from coming off the pill to walking home, is
+ * the page's (agent/guide/body.js), and so the server's. A change there is a bundle, not a release. Only a new kind of
+ * command is a release, and a bundle that needs one says so (its bridge list) and is not taken by an app without it.
+ *
  * A bundle that verifies mid-run is used by the next window made (the pill at the next launch, Ask's card and the
  * resting Blip the next time theirs is built); a window already open keeps the bundle it was loaded from, which
  * stays served from memory for it.

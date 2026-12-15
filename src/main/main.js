@@ -1874,6 +1874,8 @@ ipcMain.on("pill:action", (e, a) => {
 });
 // Talk mode's voice: the pill has said a sentence (pill/voice.js).
 ipcMain.on("pill:spoken", (e, id) => { if (fromPill(e)) talkSpoken(id); });
+// A note from the pill's page to Ask's card page: handed on (ask.js pillNote), read by nobody here.
+ipcMain.on("pill:toGuide", (e, note) => { if (fromPill(e) && ask && typeof ask.pillNote === "function") ask.pillNote(note); });
 // The token for one request from the recorder. It was handed one token at
 // the start of a dictation and used it for every stretch, so a dictation
 // that outlived it (an hour's token, a press in its last minutes) was
@@ -3873,6 +3875,8 @@ function setupAsk() {
     // The pill's Blip is the one that peeks over the text box: where he starts from, and the pill told he is away.
     pillBlip: pillBlipAt,
     page: (o) => pageRead.readPage(pageRead.pageDeps({ driver, dictating: () => recording }), o),
+    // A note from Ask's card page to the pill's page (ask.js guide:toPill): handed on, read by nobody here.
+    pillNote: (note) => pillSend({ guideNote: note }),
     blipAway: (away, o) => {
       // Ask's own window has him for as long as its question lasts: he does not go and rest at the edge meanwhile.
       const was = askHoldsBlip;
