@@ -414,7 +414,8 @@ function createAsk(ctx) {
     if (!split || !cwin || cwin.isDestroyed()) return;
     if (!cwin.isVisible()) cwin.showInactive();
     try { cwin.setAlwaysOnTop(true, str("desktop.pill.level", "screen-saver"), 2); cwin.moveTop(); } catch { /* default level */ }
-    if (!blipOut && typeof ctx.blipAway === "function") { try { ctx.blipAway(true); blipOut = true; } catch { /* the pill keeps him */ } }
+    // Held: Ask always gives him back (blipHome), and a conversation can run on far past the time a peek's Blip is lent for.
+    if (!blipOut && typeof ctx.blipAway === "function") { try { ctx.blipAway(true, { held: true }); blipOut = true; } catch { /* the pill keeps him */ } }
   }
   /**
    * NOTHING IN IT ANY MORE. On Windows it is never hidden: a window Windows has hidden and shown again took no clicks at all
@@ -525,7 +526,8 @@ function createAsk(ctx) {
     if (phase === "closing" && pillPhase === null) return null;
     if (!fresh && phase === pillPhase) return pillAt;
     let r = null;
-    try { r = ctx.pillAsk(phase, !!fresh); } catch (e) { console.warn("[ask] the pill would not take the question:", (e && e.message) || e); }
+    // `bare`: the card is closed, so the pill under Blip goes and he stands alone (pill/bots.js).
+    try { r = ctx.pillAsk(phase, !!fresh, { bare }); } catch (e) { console.warn("[ask] the pill would not take the question:", (e && e.message) || e); }
     pillPhase = phase;
     if (phase !== "closing") {
       const ok = r && [r.x, r.y, r.w, r.h].every((v) => typeof v === "number" && Number.isFinite(v)) && r.w > 0 && r.h > 0;
@@ -680,6 +682,8 @@ function createAsk(ctx) {
     if (!shown || !bare) return;
     bare = false;
     send({ type: "card" });
+    // Docked, the pill under him comes back: the card's thread rises from it.
+    if (docking() && pillPhase && pillPhase !== "closing" && typeof ctx.pillBare === "function") { try { ctx.pillBare(false); } catch { /* the pill keeps how it was */ } }
   }
   /** A card with a question on it, and the wait for its answer: `pick` turns
    *  what the guide (or Alt twice) answered into what the agent is given,

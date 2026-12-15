@@ -1724,7 +1724,7 @@ function pill(state, data) {
  * puts it, so the card and the pill are on the one display: also when the
  * last question's card still has it, up or folding on another display.
  */
-function pillAsk(phase, first) {
+function pillAsk(phase, first, o) {
   if (!pillOn()) return null;
   // The pill is saying where the words went ("Asked Tailzu · Type it
   // instead"): the card grows from a seed of its own until that is put away.
@@ -1734,7 +1734,7 @@ function pillAsk(phase, first) {
   if (move === "rest") { pill("rest"); return null; }
   const w = createPillWindow();
   if (move === "take") setBoundsExactly(w, pillBounds());
-  pill("ask", { phase });
+  pill("ask", { phase, bare: !!(o && o.bare) });
   try { return capsuleRect(w.getBounds(), { num, bool }, pillSpotX); } catch { return null; }
 }
 
@@ -3799,6 +3799,8 @@ function setupAsk() {
     // The question's card grows out of the pill, and the pill follows its
     // phases (pillAsk).
     pillAsk,
+    // The card opened under a question that has the pill (ask.js openCard): the pill comes back under Blip.
+    pillBare: (bare) => { if (pillState === "ask") { pillData = Object.assign({}, pillData, { bare: !!bare }); pillSend({ askBare: !!bare }); } },
     // A conversation's mute key (desktop.agent.muteHotkey), held only while one is up.
     globalShortcut,
     driver,
@@ -3865,7 +3867,7 @@ function setupAsk() {
     // The pill's Blip is the one that peeks over the text box: where he starts from, and the pill told he is away.
     pillBlip: pillBlipAt,
     page: (o) => pageRead.readPage(pageRead.pageDeps({ driver, dictating: () => recording }), o),
-    blipAway: (away) => pillSend({ blipAway: !!away }),
+    blipAway: (away, o) => pillSend({ blipAway: !!away, blipHeld: !!(away && o && o.held) }),
     // The person's own files (localfiles.js): planned here, shown on a card,
     // done here. A kind of change they approved once is not asked again.
     device: {

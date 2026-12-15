@@ -23,6 +23,7 @@ function blipper() {
 /** What a route's label was (routing.js `kind`), as the gesture he does with it. */
 const ROUTED_GESTURE = { done: "done", send: "send", work: "work", look: "look", listen: "listen", routine: "routine", yourTurn: "yourTurn", bot: "send", celebrate: "celebrate" };
 const lerpN = (a, b, k) => a + (b - a) * k;
+let askPaperK = 1;                // the pill under him in Ask's question: none while the card is closed
 let askBh = 0;                    // his height in Ask's pill, eased between looking up and listening
 let bCapK = 0;
 // When Blip left to peek over the text box (0: he is here). Away longer than desktop.pill.blipAwayMaxMs, he is drawn
@@ -33,7 +34,9 @@ let blipResting = false;
 const blipAway = (now) => blipAwayAt > 0 && now - blipAwayAt < K.num("desktop.pill.blipAwayMaxMs", 90000);
 // Out for a question of Ask's (its own window, over where the pill is): Ask always says when he is home again (ask.js
 // blipHome), and a conversation runs on far past blipAwayMaxMs, so no time limit there: past it a second Blip came back here.
-const blipOut = (now, st) => st === "ask" ? blipAwayAt > 0 : blipAway(now);
+// Held (Ask's card window has him: blipAway(true, { held })): no time limit either, whatever state the pill is in.
+let blipHeld = false;
+const blipOut = (now, st) => st === "ask" || blipHeld ? blipAwayAt > 0 : blipAway(now);
 /** The gesture for a state the pill is put in (setState), from the one it was in. */
 function blipFor(st, data, from) {
   const p = blipper(), now = clock();
@@ -212,7 +215,7 @@ function botsTargets(st) {
   if (BLIP() && blipAway(clock()) && (st === "listening" || st === "writing" || st === "done") && K.bool("desktop.pill.awayHides", true)) g.show = 0;
   // ASK'S QUESTION, BLIP OUT IN HIS OWN WINDOW: he stands where the pill is, and is all there is to see and to press (a press on
   // him opens the card). A pill left under him read as a second thing, beneath him, that did nothing he did not.
-  if (BLIP() && st === "ask" && blipOut(clock(), st) && K.bool("desktop.pill.askAwayHides", true)) g.show = 0;
+  if (BLIP() && (st === "ask" || (st === "rest" && blipHeld)) && blipOut(clock(), st) && K.bool("desktop.pill.askAwayHides", true)) g.show = 0;
   return g;
 }
 /** The ✕ at the listening pill's end, where onCancel looks for it. */
@@ -245,7 +248,9 @@ function drawBots(t, now, dt, x0, y0, cy) {
   if (st === "error" && t < 0.42) ctx.translate(Math.sin(t * 60) * 3 * (1 - t / 0.42), 0);
   // The pill: white with a line, a soft shadow that firms up once it is in use.
   bCapK = ease(bCapK, (st === "listening" && bCaption()) || (st === "talk" && bTalkWords()) ? 1 : 0, 9, dt);
-  const paperK = !BLIP() ? 1 : st === "rest" ? outCubic(P.text) : st === "listening" || st === "talk" ? outCubic(bCapK) : st === "writing" ? 0 : 1;
+  // Ask's question with the card closed (docked, ask.js bare): Blip stands alone, no pill under him; it comes with the card.
+  askPaperK = ease(askPaperK, st === "ask" && S.data && S.data.bare ? 0 : 1, 9, dt);
+  const paperK = !BLIP() ? 1 : st === "rest" ? outCubic(P.text) : st === "listening" || st === "talk" ? outCubic(bCapK) : st === "writing" ? 0 : st === "ask" ? askPaperK : 1;
   ctx.globalAlpha = P.show * (0.86 + 0.14 * P.solid) * paperK;
   ctx.shadowColor = `rgba(0,0,0,${0.08 + 0.06 * P.solid})`; ctx.shadowBlur = 10 + 10 * P.solid; ctx.shadowOffsetY = 2 + 4 * P.solid;
   ctx.fillStyle = B.paper(); ctx.beginPath(); ctx.roundRect(x0, y0, P.w, P.h, r); ctx.fill();

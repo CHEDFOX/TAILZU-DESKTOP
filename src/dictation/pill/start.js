@@ -21,7 +21,9 @@ function onPill(m) {
   // Blip has gone to peek over the text box (ask.js): the pill draws him again once he is back.
   // At rest Blip is at the edge of the screen (dictation/rest/): the pill shows him only once it is in use.
   if (typeof m.restAway === "boolean") { blipRestAway(m.restAway, Number(m.walkMs) || 0); wake(); if (!m.state) return; }
-  if (typeof m.blipAway === "boolean") { blipAwayAt = m.blipAway ? clock() : 0; wake(); if (!m.state) return; }
+  if (typeof m.blipAway === "boolean") { blipAwayAt = m.blipAway ? clock() : 0; blipHeld = !!(m.blipAway && m.blipHeld); wake(); if (!m.state) return; }
+  // Ask's card opened (or closed) under the same phase: only whether Blip stands alone changes.
+  if (typeof m.askBare === "boolean") { if (S.name === "ask") S.data.bare = m.askBare; wake(); if (!m.state) return; }
   // Talk mode's voice (voice.js).
   if (m.hush) hushVoice();
   if (m.say && typeof m.say === "object") sayVoice(m.say);

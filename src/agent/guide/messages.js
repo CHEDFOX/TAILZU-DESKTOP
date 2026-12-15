@@ -466,11 +466,14 @@ const rectOf = (x, y, w, h) => ({ x: Math.floor(x), y: Math.floor(y), w: Math.ce
 function companionParts() {
   const parts = [];
   const bh = companionBlipH();
+  const cardR = card.classList.contains("on") && S.shown ? card.getBoundingClientRect() : null;
   if (S.shown || blip.shown()) {
     const sp = companionSpot();
-    // Him, head, hands and antenna, with room for his gestures.
+    // Him, head, hands and antenna, with room for his gestures; never up into the card's shadow (grown, he reached it,
+    // and the shape showed a grey box of it under the card).
     const up = bh * (.5 + .55 * Math.max(1, K.num("desktop.guide.antennaLen", 1.35)));
-    parts.push(rectOf(sp.x - bh * .8, sp.y - up, bh * 1.6, up + COMPANION_FOOT));
+    const top = cardR && cardR.height > 0 ? Math.max(sp.y - up, Math.min(sp.y - bh * .6, cardR.bottom + 52)) : sp.y - up;
+    parts.push(rectOf(sp.x - bh * .8, top, bh * 1.6, sp.y + COMPANION_FOOT - top));
   }
   if (card.classList.contains("on") && S.shown) {
     const r = card.getBoundingClientRect();
