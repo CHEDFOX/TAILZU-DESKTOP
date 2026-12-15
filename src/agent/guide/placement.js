@@ -64,9 +64,14 @@ function tetherLen() { return CARD_LAYER ? K.num("desktop.guide.antennaReach", 4
  */
 const COMPANION_FOOT = 2;
 function companionSpot() { return { x: W / 2, y: H - COMPANION_FOOT }; }
+let TIE_BALL = null;
 function companionTie() {
   const sp = companionSpot(), bh = companionBlipH();
-  const ball = blip.antennaBall();
+  // Where his antenna's ball is as he stands; while he acts (a boing, a lean) the card keeps to that and the stalk gives,
+  // so what is being read does not jump about with him.
+  const live = blip.antennaBall();
+  if (live && !(blip.acting && blip.acting())) TIE_BALL = live;
+  const ball = TIE_BALL || live;
   // Until he has been drawn once, where it will be: up and a little left of his middle, as his curled antenna is.
   const bx = ball ? ball[0] : sp.x - .07 * bh, by = ball ? Math.min(ball[1], sp.y - .62 * bh) : sp.y - .86 * bh;
   return { x: bx - 4, y: by - 4, w: 8, h: 8, tie: true };

@@ -317,7 +317,7 @@ function createAsk(ctx) {
   /** What a spot would cover: Blip's box, the antenna's reach and the card above it. */
   function footprint(c) {
     // Blip at his biggest (he grows while he listens: guide/frame.js growTarget).
-    const bh = num("desktop.guide.blipHeight", 84) * Math.max(1, num("desktop.guide.growListening", 1.9)), w = num("desktop.guide.width", 348);
+    const bh = num("desktop.guide.blipHeight", 84) * Math.max(1, num("desktop.guide.growListening", 2.2)), w = num("desktop.guide.width", 348);
     const blipBox = { x: c.cx - bh * .8, y: c.bottom - bh * 1.25, w: bh * 1.6, h: bh * 1.25 };
     const top = blipBox.y - num("desktop.guide.antennaReach", 46) - cardH;
     return [blipBox, { x: c.cx - w / 2, y: top, w, h: cardH }];
@@ -408,6 +408,17 @@ function createAsk(ctx) {
     });
     w.on("closed", () => { if (cwin === w) { cwin = null; cready = false; } });
     ctx.loadPage(w, "guide", { query: { layer: "card" }, needs: "tailzuGuide.companionShape" });
+  }
+  /** Both windows thrown away, quietly (nothing is up in them): the next show makes them again, split or not as asked. */
+  function remakeWindows() {
+    const a = win, b = cwin;
+    win = null; ready = false; bounds = null; queue.length = 0;
+    pageInside = false; boxInside = false; box = null;
+    cwin = null; cready = false; cqueue.length = 0;
+    clearTimeout(goneTimer); goneTimer = null;
+    try { if (typeof ctx.cardTakesClicks === "function") ctx.cardTakesClicks(false); } catch { /* none */ }
+    peeking = false; clearTimeout(peekGone); peekGone = null; blipHome();
+    for (const w of [a, b]) if (w && !w.isDestroyed()) { try { w.destroy(); } catch { /* already gone */ } }
   }
   /** Up, over the pill (its Blip is this one now). */
   function showCompanion() {
@@ -787,8 +798,12 @@ function createAsk(ctx) {
       // (`more`): the pill stays where it is, and the card keeps the turns
       // before it. Put under the cursor again, it took the card with it.
       const more = !!convo && convo.kept && shown;
-      // Split or not is decided before the pill is touched, and kept while the windows last.
-      if ((!win || win.isDestroyed()) && (!cwin || cwin.isDestroyed())) split = bool("desktop.guide.companion", true) && typeof ctx.loadPage === "function";
+      // Split or not is decided before the pill is touched, and kept while the windows last. A new question with nothing
+      // up, when the server has changed its mind since they were made, makes them again: kept for the life of the app, a
+      // card that hung from the pill went on doing so long after the card's own window was turned on.
+      const wantSplit = bool("desktop.guide.companion", true) && typeof ctx.loadPage === "function";
+      if (!more && !shown && wantSplit !== split && ((win && !win.isDestroyed()) || (cwin && !cwin.isDestroyed()))) remakeWindows();
+      if ((!win || win.isDestroyed()) && (!cwin || cwin.isDestroyed())) split = wantSplit;
       // A conversation's next question keeps the card as it is; a new one starts closed, unless it cannot be heard.
       if (!more) bare = onDemand();
       const r = pillTo(state === "listening" || state === "thinking" ? state : "showing", !more);

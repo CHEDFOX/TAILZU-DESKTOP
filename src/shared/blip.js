@@ -71,7 +71,7 @@
   const env = (k, a, b) => { const x = Math.max(0, Math.min(1, k < a ? k / a : k > 1 - b ? (1 - k) / b : 1)); return x * x * (3 - 2 * x); };
   const ACTS = {
     // His neck goes up like a periscope; he looks left, then right, then comes down.
-    periscope: { T: 2.6, kicks: [[.12, 7], [.88, -6]], at: (k) => ({ neck: env(k, .2, .22), look: [.034 * Math.sin(k * TAU * 1.1), -.01, env(k, .15, .2)], brows: .35 * env(k, .2, .2), lid: 0 }) },
+    periscope: { T: 2.6, kicks: [[.12, 7], [.88, -6]], at: (k) => ({ neck: 2.4 * env(k, .2, .22), look: [.034 * Math.sin(k * TAU * 1.1), -.01, env(k, .15, .2)], brows: .35 * env(k, .2, .2), lid: 0 }) },
     // Down, then up past where he was, a spring in him.
     boing: { T: 1.2, kicks: [[.28, 10]], at: (k) => ({ rise: k < .28 ? -.35 * Math.sin(Math.PI * k / .56) : .22 * Math.cos((k - .28) * 22) * Math.exp(-(k - .28) * 6), hop: k > .28 ? .8 * (1 - k) : 0, brows: k > .28 ? .4 : -.2 }) },
     // His head wobbles side to side, less and less, the antenna whipping with it.
@@ -89,7 +89,7 @@
     // A shiver through him, eye half shut.
     shiver: { T: 1.1, kicks: [[.1, 4], [.3, -4], [.5, 4], [.7, -3]], at: (k, e) => ({ tilt: .1 * Math.sin(e * 75) * env(k, .1, .3), lid: .45 * env(k, .1, .2), rise: -.05 * env(k, .1, .3) }) },
     // Listening hard: he leans in, neck out a little, brow up.
-    lean: { T: 2.4, at: (k) => ({ tilt: -.2 * env(k, .25, .3), neck: .35 * env(k, .25, .3), brows: .55 * env(k, .25, .3), look: [-.006, .014, env(k, .25, .3)], lid: 0 }) },
+    lean: { T: 2.4, at: (k) => ({ tilt: -.2 * env(k, .25, .3), neck: 1.45 * env(k, .25, .3), brows: .55 * env(k, .25, .3), look: [-.006, .014, env(k, .25, .3)], lid: 0 }) },
     // Two quick blinks and a raised brow: he heard something.
     flutter: { T: 1, at: (k) => ({ lid: (k > .1 && k < .2) || (k > .32 && k < .42) ? 1 : 0, brows: .7 * env(k, .1, .3), rise: .06 * env(k, .4, .4) }) },
   };
@@ -109,7 +109,7 @@
     let still = false;        // reduced motion: no bob, no sway, no hop, no nod
     // A moment's change to the pose he is in, from the card's choreography (guide/frame.js ROAM): `rise` no higher than
     // this (just his antenna over the edge as he travels along it, just his eye as he sneaks up), a `hop`, a `tilt` added.
-    const tw = { rise: null, hop: 0, tilt: 0, waves: 0, ripple: 0, spring: 0, eye: 0, mouth: 0, glow: 0 };
+    const tw = { rise: null, hop: 0, tilt: 0, neck: 0, waves: 0, ripple: 0, spring: 0, eye: 0, mouth: 0, glow: 0 };
     // HOW HE LISTENS (tweak's waves, ripple, spring, eye, mouth; any of them, eased in and out like the pose):
     //   waves   arcs coming in to his antenna
     //   ripple  each syllable a ring of amber dots flowing out from his antenna through his head
@@ -160,7 +160,8 @@
       const dy = lift + bob + nod * .07 * H + (speaking ? talkK * .018 * H : 0);
       const sway = still ? 0 : Math.sin(t * TAU * .45) * .02;
       // Where things are aimed from: the eye, and the near shoulder.
-      const neckLen = clamp(p.neck || 0) * NECK * H;
+      // Up to two and a half times the long neck he was drawn with (the periscope); standing with you, a good part of it.
+      const neckLen = Math.max(0, Math.min(2.5, p.neck || 0)) * NECK * H;
       const hx = cx, hy = .3 * H + dy - neckLen, R = .16 * H;
       const side = target && target[0] < anchor[0] ? -1 : 1;
 
@@ -420,6 +421,7 @@
         if (k === "rise" && tw.rise !== null) g = Math.min(g, tw.rise);
         else if (k === "hop" && tw.hop) g = Math.max(g, tw.hop);
         else if (k === "tilt" && tw.tilt) g += tw.tilt;
+        else if (k === "neck" && tw.neck) g = Math.max(g || 0, tw.neck);
         cur[k] += (g - cur[k]) * rate;
       }
       const ease = 1 - Math.pow(.004, dt);
@@ -478,7 +480,7 @@
         if (a.hand) { p.hands = Math.max(cur.hands || 0, a.hand[2]); target = [ax + a.hand[0] * H, ay + a.hand[1] * H]; }
       }
       // Room above the head for the neck, only while it is stretched.
-      const UP = Math.ceil(clamp(p.neck || 0) * NECK * H / cell) * cell;
+      const UP = Math.ceil(Math.max(0, Math.min(2.5, p.neck || 0)) * NECK * H / cell) * cell;
       const bw = Math.ceil(W / cell), bh = Math.ceil((EDGE * H + UP) / cell) + 1;
       if (!buf || cellPx !== cell || buf.width !== bw || buf.height !== bh) {
         buf = (typeof OffscreenCanvas !== "undefined") ? new OffscreenCanvas(bw, bh) : Object.assign(document.createElement("canvas"), { width: bw, height: bh });
@@ -692,6 +694,8 @@
         tw.rise = typeof v.rise === "number" && Number.isFinite(v.rise) ? v.rise : null;
         tw.hop = typeof v.hop === "number" && Number.isFinite(v.hop) ? v.hop : 0;
         tw.tilt = typeof v.tilt === "number" && Number.isFinite(v.tilt) ? v.tilt : 0;
+        // His neck at least this long (standing with you, guide/frame.js): 1 is the long neck he was drawn with.
+        tw.neck = typeof v.neck === "number" && Number.isFinite(v.neck) ? Math.max(0, Math.min(2.5, v.neck)) : 0;
         for (const k of ["waves", "ripple", "spring", "eye", "mouth", "glow"]) tw[k] = typeof v[k] === "number" && Number.isFinite(v[k]) ? clamp(v[k]) : 0;
       },
       /** Reduced motion: it holds still, faces and all (see snap). */

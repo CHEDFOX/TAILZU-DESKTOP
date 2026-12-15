@@ -471,7 +471,7 @@ function companionParts() {
     const sp = companionSpot();
     // Him, head, hands and antenna, with room for his gestures; never up into the card's shadow (grown, he reached it,
     // and the shape showed a grey box of it under the card).
-    const up = bh * (.5 + .55 * Math.max(1, K.num("desktop.guide.antennaLen", 1.35)));
+    const up = bh * (.5 + .55 * Math.max(1, K.num("desktop.guide.antennaLen", 1.35)) + .42 * K.num("desktop.guide.standNeck", .9));
     const top = cardR && cardR.height > 0 ? Math.max(sp.y - up, Math.min(sp.y - bh * .6, cardR.bottom + 52)) : sp.y - up;
     parts.push(rectOf(sp.x - bh * .8, top, bh * 1.6, sp.y + COMPANION_FOOT - top));
   }
@@ -497,7 +497,7 @@ if (CARD_LAYER) setInterval(companionHits, 60);
 function onBlip(x, y) {
   if (!CARD_LAYER || !(S.shown || blip.shown())) return false;
   const sp = companionSpot(), bh = companionBlipH();
-  const up = bh * (.5 + .55 * Math.max(1, K.num("desktop.guide.antennaLen", 1.35)));
+  const up = bh * (.5 + .55 * Math.max(1, K.num("desktop.guide.antennaLen", 1.35)) + .42 * K.num("desktop.guide.standNeck", .9));
   return x >= sp.x - bh * .8 && x <= sp.x + bh * .8 && y >= sp.y - up && y <= sp.y + COMPANION_FOOT;
 }
 if (CARD_LAYER) {

@@ -107,10 +107,10 @@ function blipH() { return Math.max(24, K.num("desktop.guide.blipHeight", 84)); }
 let GROW = 1, GROW_V = 0;
 function growTarget() {
   if (!CARD_LAYER || !S.shown) return 1;
-  if (typeof blipSpeaking !== "undefined" && blipSpeaking) return K.num("desktop.guide.growSpeaking", 1.75);
-  if (S.state === "listening") return K.num("desktop.guide.growListening", 1.9);
-  if (S.state === "thinking" || S.state === "doing") return K.num("desktop.guide.growThinking", 1.65);
-  return K.num("desktop.guide.growCalled", 1.6);
+  if (typeof blipSpeaking !== "undefined" && blipSpeaking) return K.num("desktop.guide.growSpeaking", 2);
+  if (S.state === "listening") return K.num("desktop.guide.growListening", 2.2);
+  if (S.state === "thinking" || S.state === "doing") return K.num("desktop.guide.growThinking", 1.9);
+  return K.num("desktop.guide.growCalled", 1.9);
 }
 function stepGrow(dt) {
   const to = Math.max(.6, Math.min(2.2, growTarget()));
@@ -145,7 +145,9 @@ function stepActs(t) {
   const kind = typeof blipSpeaking !== "undefined" && blipSpeaking ? "speaking"
     : S.state === "listening" ? "listening" : S.state === "thinking" || S.state === "doing" ? "thinking" : "waiting";
   const key = "desktop.guide.acts" + kind[0].toUpperCase() + kind.slice(1);
-  const pool = String(K.str(key, ACTS_FOR[kind])).split(/[+,\s]+/).filter((n) => n && n !== ACT.last);
+  // With the card open, nothing that takes his head up into it (it hangs just above his antenna).
+  const tall = card.classList.contains("on") ? String(K.str("desktop.guide.actsTall", "periscope")).split(/[+,\s]+/) : [];
+  const pool = String(K.str(key, ACTS_FOR[kind])).split(/[+,\s]+/).filter((n) => n && n !== ACT.last && !tall.includes(n));
   if (pool.length) { const n = pool[Math.floor(Math.random() * pool.length)]; if (blip.act(n)) ACT.last = n; }
   const lo = K.num("desktop.guide.actEveryS", 2.8), hi = Math.max(lo, K.num("desktop.guide.actEveryMaxS", 5.5));
   ACT.next = t + lo + Math.random() * (hi - lo);
@@ -304,7 +306,10 @@ function frame() {
     const styles = listening ? String(K.str("desktop.guide.listenStyle", "glow+spring")).toLowerCase().split(/[+,\s]+/) : [];
     const how = {};
     for (const k of ["glow", "waves", "ripple", "spring", "eye", "mouth"]) if (styles.includes(k)) how[k] = 1;
-    if (typeof blip.tweak === "function") blip.tweak(Object.assign(lean, companion ? {} : roamTweak(t), how));
+    // Standing with you in the card's own window, his neck stretched up (desktop.guide.standNeck; 1 is the neck he was
+    // drawn with): taller, and more of him to see than a head over an edge.
+    const stand = companion && S.shown ? { neck: K.num("desktop.guide.standNeck", .9) } : {};
+    if (typeof blip.tweak === "function") blip.tweak(Object.assign(lean, stand, companion ? {} : roamTweak(t), how));
     // Speaking, his mouth follows his own voice (speech.js speechLevel), unless the server turns it off.
     if (typeof blip.talk === "function") blip.talk(K.bool("desktop.guide.talkMouth", true) ? speechLevel() : -1);
     if (typeof blip.talkStyle === "function") blip.talkStyle(K.str("desktop.guide.talkStyle", "pixels"));

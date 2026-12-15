@@ -203,7 +203,7 @@ function harness(opts = {}) {
     // Electron's globalShortcut, when a test plays the mute key.
     globalShortcut: opts.globalShortcut,
   });
-  return { setPoint: (f) => { screenPoint = f; }, ask, sent, recorder, log, windows, requests, speakCalls, taskCalls, ipc, actions, calls, allowed, deps: () => deps,
+  return { knobs, setPoint: (f) => { screenPoint = f; }, ask, sent, recorder, log, windows, requests, speakCalls, taskCalls, ipc, actions, calls, allowed, deps: () => deps,
     heardCalls: () => calls.filter((c) => c[0] === "heard"),
     previews: () => calls.filter((c) => c[0] === "preview").map((c) => c[1]),
     types: () => sent.map((m) => m.type),
@@ -3850,6 +3850,22 @@ test("split: the card's window goes after the fold, and the pill has its Blip ba
   h.ask.cancel("test");
   await until(() => !cardWin.visible, 1500);
   assert.deepStrictEqual(blip, [true, false]);
+});
+
+test("split: turned on while the app runs, the next question has the card's own window (the old one is thrown away)", async () => {
+  const h = harness({ split: true, mute: true, knobs: { "desktop.guide.companion": false, "desktop.agent.thread": false, "desktop.guide.foldMs": 0 } });
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.sent.some((m) => m.type === "state" && m.state === "done"));
+  assert.ok(!h.windows.some((w) => w.query && w.query.layer), "docked: one window, no layers");
+  const docked = h.windows[0];
+  h.ask.cancel("test");
+  await sleep(300);
+  h.knobs["desktop.guide.companion"] = true;
+  await h.ask.tap();
+  await until(() => h.windows.some((w) => w.query && w.query.layer === "card"), 1500);
+  assert.ok(docked.destroyed, "the docked window went");
+  assert.ok(h.windows.find((w) => w.query && w.query.layer === "card").visible, "the card's own window is up");
 });
 
 test("split: Blip and the card stand where they cover least, and stay put for a small gain", async () => {
