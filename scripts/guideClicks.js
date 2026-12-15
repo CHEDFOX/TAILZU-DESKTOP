@@ -378,6 +378,25 @@ async function main() {
       await sleep(900);
       const open = await cw.webContents.executeJavaScript(`document.getElementById("card").classList.contains("on")`);
       check("a press on Blip opens the card", open === true, `card on: ${open}`);
+      await putAway();
+      // 6d. The same mid-answer: the card closed, Blip grown and talking. A press on his eye opens it, so the card can be
+      // had at any point of a conversation.
+      await jump({ x: work.x + 30, y: work.y + 30 });
+      active = true;
+      deps.guide.show("listening", { app: "Notepad", anchor: { x: work.x + work.width / 2, y: work.y + work.height - 160 } });
+      await sleep(600);
+      deps.guide.say("Export is at the top right, next to Share.");
+      await sleep(900);
+      const grown = await cw.webContents.executeJavaScript(`({ h: blip.__h || 0, on: document.getElementById("card").classList.contains("on") })`);
+      check("...answering with the card closed, Blip is bigger than at rest", grown.h > bh && !grown.on, `height ${grown.h} (rest ${bh}), card on: ${grown.on}`);
+      const wb2 = cw.getBounds();
+      const head = { x: wb2.x + wb2.width / 2, y: wb2.y + wb2.height - 2 - grown.h * 0.28 };
+      await glide(head);
+      await sleep(120);
+      await click();
+      await sleep(900);
+      const open2 = await cw.webContents.executeJavaScript(`document.getElementById("card").classList.contains("on")`);
+      check("...and a press on him while he answers opens it", open2 === true, `card on: ${open2}`);
       voiceIsOff = true;
       knobs.setKnobs({ labels: {}, flags: { "desktop.agent.voiceConfirm": false, "desktop.agent.speak": false, "desktop.agent.serverVoice": false, "desktop.agent.confirmMs": 120000, "desktop.guide.spotPointer": 0 } });
       await putAway();

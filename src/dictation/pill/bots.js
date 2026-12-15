@@ -23,6 +23,7 @@ function blipper() {
 /** What a route's label was (routing.js `kind`), as the gesture he does with it. */
 const ROUTED_GESTURE = { done: "done", send: "send", work: "work", look: "look", listen: "listen", routine: "routine", yourTurn: "yourTurn", bot: "send", celebrate: "celebrate" };
 const lerpN = (a, b, k) => a + (b - a) * k;
+let askBh = 0;                    // his height in Ask's pill, eased between looking up and listening
 let bCapK = 0;
 // When Blip left to peek over the text box (0: he is here). Away longer than desktop.pill.blipAwayMaxMs, he is drawn
 // again all the same: a peek whose end was never told must not leave the pill empty.
@@ -30,6 +31,9 @@ let blipAwayAt = 0;
 // He rests at the screen's edge (main.js updateRest): at rest the pill leaves him out.
 let blipResting = false;
 const blipAway = (now) => blipAwayAt > 0 && now - blipAwayAt < K.num("desktop.pill.blipAwayMaxMs", 90000);
+// Out for a question of Ask's (its own window, over where the pill is): Ask always says when he is home again (ask.js
+// blipHome), and a conversation runs on far past blipAwayMaxMs, so no time limit there: past it a second Blip came back here.
+const blipOut = (now, st) => st === "ask" ? blipAwayAt > 0 : blipAway(now);
 /** The gesture for a state the pill is put in (setState), from the one it was in. */
 function blipFor(st, data, from) {
   const p = blipper(), now = clock();
@@ -206,6 +210,9 @@ function botsTargets(st) {
   }
   // Blip is over the text box and the words go into it as they are said: no pill and nothing in it, until he is home.
   if (BLIP() && blipAway(clock()) && (st === "listening" || st === "writing" || st === "done") && K.bool("desktop.pill.awayHides", true)) g.show = 0;
+  // ASK'S QUESTION, BLIP OUT IN HIS OWN WINDOW: he stands where the pill is, and is all there is to see and to press (a press on
+  // him opens the card). A pill left under him read as a second thing, beneath him, that did nothing he did not.
+  if (BLIP() && st === "ask" && blipOut(clock(), st) && K.bool("desktop.pill.askAwayHides", true)) g.show = 0;
   return g;
 }
 /** The ✕ at the listening pill's end, where onCancel looks for it. */
@@ -334,19 +341,32 @@ function drawBots(t, now, dt, x0, y0, cy) {
   }
   ctx.restore();
   // Blip, over the pill's edge: feet in its left end, his head out over the top. Not clipped by it.
-  if (blip && P.show > 0.01 && !blipAway(now) && !(st === "rest" && blipResting)) {
+  let drewBlip = false;
+  if (blip && P.show > 0.01 && !blipOut(now, st) && !(st === "rest" && blipResting)) {
     const pf = blipper();
     if (st === "rest" && !REDUCED() && pf.name === "rest" && now > blipQuirkAt && P.text < 0.01) { pf.play(pf.quirk(), { now, then: "rest" }); blipQuirkAt = nextQuirk(now); }
     let bx, bh;
     if (st === "listening" || st === "talk") { bx = x0 + 8 + 14; bh = 52; }
     else if (st === "rest") { bx = lerpN(x0 + P.w / 2, x0 + 7 + 14, outCubic(P.text)); bh = 46; }
-    else if (st === "ask") { bx = x0 + P.w / 2; bh = 40; }
+    else if (st === "ask") {
+      // Ask's question with him still here (no card window to go to): he shows which part of it this is himself, and
+      // bigger than at rest, as he does in the card's window: listening, a hand at his ear and his antenna lit;
+      // working it out, thinking; otherwise looking up.
+      bx = x0 + P.w / 2;
+      const g = beadHot > .5 ? "listen" : beadSlow > .5 ? "think" : "look";
+      if (pf.name !== g) pf.play(g, { now });
+      const to = g === "listen" ? K.num("desktop.pill.askBlipListenH", 60) : K.num("desktop.pill.askBlipH", 50);
+      askBh = REDUCED() || !askBh ? to : askBh + (to - askBh) * .18;
+      bh = askBh;
+    }
     else { bx = x0 + 6 + 16; bh = 50; }
     // A task running, the pill stays put and he walks about the strip; going to the edge, he walks off it.
     const rm = roamMode();
     if (rm === "work" || rm === "leave") bx = W / 2 + roamNow.x;
-    const hearing = st === "listening" || (st === "talk" && S.data.phase === "listen");
-    const level = hearing && now - bandsAt < 250 ? Math.min(1, Math.max(...bands) * 1.3) : 0;
+    const hearing = st === "listening" || (st === "talk" && S.data.phase === "listen") || (st === "ask" && beadHot > .5);
+    let level = hearing && now - bandsAt < 250 ? Math.min(1, Math.max(...bands) * 1.3) : 0;
+    // Ask listening: his antenna is lit from the start, not only once a voice is heard (the voice brightens it further).
+    if (st === "ask" && hearing) level = Math.max(level, K.num("desktop.pill.askListenGlow", .6));
     if (st === "talk") talkSign(bx, y0 + P.h - 2, bh, now);
     // HE IS WHAT PEOPLE POINT AT. The pill's box at rest is 40 x 30 at his feet and he stands 46 tall over it, so his
     // face and head — where anybody hovers or clicks — took nothing, and he read as not answering at all.
@@ -358,9 +378,11 @@ function drawBots(t, now, dt, x0, y0, cy) {
     pf.draw(ctx, bx, y0 + P.h - 2, bh, now, level);
     if (back) ctx.restore();
     moving = true;
+    drewBlip = true;
   }
-  // Ask: the bead on the small pill's top edge, where the guide's thread leaves it. Clay while it listens.
-  if (bead > 0.01) {
+  // Ask: the bead on the small pill's top edge, where the guide's thread leaves it. Clay while it listens. Not with Blip
+  // standing there: it lands on his body, an amber hole in him, and his antenna says he is listening.
+  if (bead > 0.01 && !drewBlip) {
     const R = K.num("desktop.pill.askBead", 3.5) * bead, still = REDUCED();
     const breath = still ? 1 : 0.5 + 0.5 * Math.sin(now / 1000 * 2 * Math.PI / Math.max(0.2, K.num("desktop.pill.askBreathS", 1.25)));
     const rr = R * (1 - 0.2 * beadHot * (1 - breath));

@@ -465,7 +465,7 @@ let shapeSent = "";
 const rectOf = (x, y, w, h) => ({ x: Math.floor(x), y: Math.floor(y), w: Math.ceil(w), h: Math.ceil(h) });
 function companionParts() {
   const parts = [];
-  const bh = Math.max(24, K.num("desktop.guide.blipHeight", 84));
+  const bh = companionBlipH();
   if (S.shown || blip.shown()) {
     const sp = companionSpot();
     // Him, head, hands and antenna, with room for his gestures.
@@ -493,7 +493,7 @@ if (CARD_LAYER) setInterval(companionHits, 60);
 /** BLIP IS THE BUTTON: a press on him opens the card (or, with it open, leaves it as it is). */
 function onBlip(x, y) {
   if (!CARD_LAYER || !(S.shown || blip.shown())) return false;
-  const sp = companionSpot(), bh = Math.max(24, K.num("desktop.guide.blipHeight", 84));
+  const sp = companionSpot(), bh = companionBlipH();
   const up = bh * (.5 + .55 * Math.max(1, K.num("desktop.guide.antennaLen", 1.35)));
   return x >= sp.x - bh * .8 && x <= sp.x + bh * .8 && y >= sp.y - up && y <= sp.y + COMPANION_FOOT;
 }
@@ -504,6 +504,11 @@ if (CARD_LAYER) {
     if (card.classList.contains("on") && card.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
     e.preventDefault();
     if (bridge.openCard) bridge.openCard();
+  });
+  // He is a button: the hand over him while the card is closed, so it can be seen that a press opens it.
+  document.addEventListener("pointermove", (e) => {
+    const press = !card.classList.contains("on") && onBlip(e.clientX, e.clientY) ? "pointer" : "";
+    if (document.body.style.cursor !== press) document.body.style.cursor = press;
   });
 }
 handlers.cursor = (m) => {

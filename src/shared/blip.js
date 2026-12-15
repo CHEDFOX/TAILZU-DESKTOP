@@ -76,7 +76,7 @@
     let still = false;        // reduced motion: no bob, no sway, no hop, no nod
     // A moment's change to the pose he is in, from the card's choreography (guide/frame.js ROAM): `rise` no higher than
     // this (just his antenna over the edge as he travels along it, just his eye as he sneaks up), a `hop`, a `tilt` added.
-    const tw = { rise: null, hop: 0, tilt: 0, waves: 0, ripple: 0, spring: 0, eye: 0, mouth: 0 };
+    const tw = { rise: null, hop: 0, tilt: 0, waves: 0, ripple: 0, spring: 0, eye: 0, mouth: 0, glow: 0 };
     // HOW HE LISTENS (tweak's waves, ripple, spring, eye, mouth; any of them, eased in and out like the pose):
     //   waves   arcs coming in to his antenna
     //   ripple  each syllable a ring of amber dots flowing out from his antenna through his head
@@ -84,7 +84,9 @@
     //   eye     his pupil swells with the voice, his eye opens wide as they speak up and looks at them, a slow blink at
     //           each pause, an amber ring round the pupil that breathes with the voice
     //   mouth   his mouth opens and shuts with their syllables, following every word
-    let waveK = 0, rippleK = 0, springK = 0, eyeK = 0, mouthK = 0;
+    //   glow    HIS ANTENNA LIGHTS UP: stalks and ball amber, the ball a little bigger and glowing, brighter as they speak up.
+    //           His antenna is his ear: this is what listening looks like, on him and nowhere else on his body.
+    let waveK = 0, rippleK = 0, springK = 0, eyeK = 0, mouthK = 0, glowK = 0;
     // A syllable's start (the voice jumping up) and a pause (it falling away), read off level() and used at the next step.
     let onsetPending = 0, pausePending = false, loudSince = false, lastOnset = -1e9, slowBlinkAt = -1e9;
     let ripples = [];
@@ -240,6 +242,13 @@
       };
       c.strokeStyle = "rgba(15,13,11,.94)"; c.lineWidth = Math.max(2.6, .032 * H); stalks();
       c.strokeStyle = pale; c.lineWidth = Math.max(1, .011 * H); stalks();
+      // Listening (glow): the stalks' pale core turns amber, brighter with the voice.
+      if (glowK > .01) {
+        const a0 = c.globalAlpha;
+        c.globalAlpha = a0 * glowK * (.7 + .3 * clamp(level));
+        c.strokeStyle = o.live; c.lineWidth = Math.max(1.3, .016 * H); stalks();
+        c.globalAlpha = a0;
+      }
       // The ball: amber while the microphone is open.
       const br = .03 * H;
       // (At a quarter of whatever the caller draws it at: Blip fades with the
@@ -247,10 +256,7 @@
       // swells and brightens with it, the way the pill's thread is plucked.
       // No glow round the antenna's ball: live, the ball itself turns amber, and that is all.
       // Reaching up to the card, the ball goes with the stalk's end (drawn on the page, after the face): none here.
-      if (!(reach && reachK > .02)) {
-        c.fillStyle = ink; c.beginPath(); c.arc(kx, ky, br + .012 * H, 0, TAU); c.fill();
-        c.fillStyle = live ? o.live : pale; c.beginPath(); c.arc(kx, ky, br, 0, TAU); c.fill();
-      }
+      if (!(reach && reachK > .02)) drawBall(c, kx, ky, br, H, ink, pale);
       // HEARING YOU: three arcs over the antenna's ball, coming in to it, brighter the louder the voice. His antenna is
       // his ear; at the size he peeks at, a hand held to an ear is only a lump, and this reads at any size.
       if (waveK > .01) {
@@ -364,6 +370,7 @@
       springK += ((still ? 0 : tw.spring) - springK) * ease;
       eyeK += (tw.eye - eyeK) * ease;
       mouthK += (tw.mouth - mouthK) * ease;
+      glowK += (tw.glow - glowK) * ease;
       if (onsetPending > 0) {
         if (t - lastOnset > .1) {
           lastOnset = t;
@@ -522,10 +529,32 @@
       const line = () => { ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.quadraticCurveTo(mx, my, to[0], to[1]); ctx.stroke(); };
       ctx.strokeStyle = "rgba(15,13,11,.94)"; ctx.lineWidth = Math.max(2.6, .032 * H); line();
       ctx.strokeStyle = pale; ctx.lineWidth = Math.max(1, .011 * H); line();
-      const br = .03 * H;
-      ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(to[0], to[1], br + .012 * H, 0, TAU); ctx.fill();
-      ctx.fillStyle = live ? o.live : pale; ctx.beginPath(); ctx.arc(to[0], to[1], br, 0, TAU); ctx.fill();
+      if (glowK > .01) {
+        ctx.globalAlpha = glowK * (.7 + .3 * clamp(level));
+        ctx.strokeStyle = o.live; ctx.lineWidth = Math.max(1.3, .016 * H); line();
+        ctx.globalAlpha = 1;
+      }
+      drawBall(ctx, to[0], to[1], .03 * H, H, ink, pale);
       ctx.restore();
+    }
+    /**
+     * The antenna's ball: amber while the microphone is open (live), pale otherwise. Listening with a glow, it swells a
+     * little and a soft amber light breathes round it with the voice; at rest there is no glow at all.
+     */
+    function drawBall(c, x, y, br, H, ink, pale) {
+      const g = glowK > .01 ? glowK : 0, lv = clamp(level);
+      const r = br * (1 + g * (.3 + .3 * lv));
+      if (g) {
+        const halo = r * (2.4 + 1.6 * lv);
+        const grad = c.createRadialGradient(x, y, r * .6, x, y, halo);
+        grad.addColorStop(0, `rgba(232,162,60,${(.45 + .4 * lv) * g})`);
+        grad.addColorStop(1, "rgba(232,162,60,0)");
+        c.fillStyle = grad; c.beginPath(); c.arc(x, y, halo, 0, TAU); c.fill();
+      }
+      c.fillStyle = ink; c.beginPath(); c.arc(x, y, r + .012 * H, 0, TAU); c.fill();
+      c.fillStyle = live || g > .5 ? o.live : pale; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+      // Lit from inside while it listens: a bright core.
+      if (g) { c.fillStyle = `rgba(255,236,200,${.55 * g * (.4 + .6 * lv)})`; c.beginPath(); c.arc(x - r * .25, y - r * .25, r * .45, 0, TAU); c.fill(); }
     }
 
     return {
@@ -568,7 +597,7 @@
         tw.rise = typeof v.rise === "number" && Number.isFinite(v.rise) ? v.rise : null;
         tw.hop = typeof v.hop === "number" && Number.isFinite(v.hop) ? v.hop : 0;
         tw.tilt = typeof v.tilt === "number" && Number.isFinite(v.tilt) ? v.tilt : 0;
-        for (const k of ["waves", "ripple", "spring", "eye", "mouth"]) tw[k] = typeof v[k] === "number" && Number.isFinite(v[k]) ? clamp(v[k]) : 0;
+        for (const k of ["waves", "ripple", "spring", "eye", "mouth", "glow"]) tw[k] = typeof v[k] === "number" && Number.isFinite(v[k]) ? clamp(v[k]) : 0;
       },
       /** Reduced motion: it holds still, faces and all (see snap). */
       still(on) { still = !!on; },

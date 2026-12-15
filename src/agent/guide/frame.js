@@ -95,6 +95,37 @@ const ROAM = { f: 0, from: 0, to: 0, phase: "up", at: 0, next: 0, dur: 0, entry:
 const rnd = (a, b) => a + Math.random() * (b - a);
 const easeInOut = (k) => (k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 function blipH() { return Math.max(24, K.num("desktop.guide.blipHeight", 84)); }
+/**
+ * BLIP GROWS WHEN HE IS WANTED (the card's own window only). Over the pill with the card closed, Blip is all there is to see,
+ * and a listening, a thinking and a speaking Blip of the same size read as the same Blip. So he grows when he is called, and
+ * stays grown while he listens (desktop.guide.growListening), works it out (growThinking) and answers out loud
+ * (growSpeaking); muted, paused, or with the answer said, he settles back. Eased, never a jump; reduced motion: at once.
+ */
+// HE GROWS WHILE HE IS WITH YOU (the card's own window): called up he is a little bigger than at rest, bigger still while he
+// listens, and in between while he answers or works it out, so each part of a conversation looks like itself even with the
+// card closed. On a spring, so being called is a small pop rather than a slide.
+let GROW = 1, GROW_V = 0;
+function growTarget() {
+  if (!CARD_LAYER || !S.shown) return 1;
+  if (typeof blipSpeaking !== "undefined" && blipSpeaking) return K.num("desktop.guide.growSpeaking", 1.35);
+  if (S.state === "listening") return K.num("desktop.guide.growListening", 1.5);
+  if (S.state === "thinking" || S.state === "doing") return K.num("desktop.guide.growThinking", 1.25);
+  return K.num("desktop.guide.growCalled", 1.2);
+}
+function stepGrow(dt) {
+  const to = Math.max(.6, Math.min(2.2, growTarget()));
+  if (reduced || !dt) { GROW = reduced ? to : GROW; GROW_V = 0; }
+  else {
+    // Damped a little under critical: about a twentieth past the new size, then back.
+    // (In steps of a 60th at most: a slow frame would throw the spring.)
+    for (let n = Math.ceil(dt * 60), h = dt / n, i = 0; i < n; i++) { GROW_V += ((to - GROW) * 150 - GROW_V * 17) * h; GROW += GROW_V * h; }
+    if (Math.abs(GROW - to) < .003 && Math.abs(GROW_V) < .02) { GROW = to; GROW_V = 0; }
+  }
+  const h = companionBlipH();
+  if (h !== blip.__h) { blip.__h = h; blip.size(h); }
+}
+/** His height now: in the card's own window, grown as he is (GROW); anywhere else, the knob's. */
+function companionBlipH() { return CARD_LAYER ? Math.round(blipH() * GROW) : blipH(); }
 /** Where he would be if he never roamed: on the left of the top edge, or on the right when the ring he points at is. */
 function roamHomeF(rc) {
   const right = S.ring && !S.ring.tentative && (S.ring.frame[0] + S.ring.frame[2] / 2) > rc.left + rc.width * .62;
@@ -227,6 +258,7 @@ function frame() {
   if (rc) drawRim(o, rc);
   if (!peeking && !CARD_LAYER) { drawRing(t); drawPins(ms); }
   if (rc && !CARD_LAYER) roamStep(t, rc);
+  if (CARD_LAYER) stepGrow(dt);
   blip.pose(poseFor());
   // Where he stands: on the card's top edge (roaming along it), or, in the card's own window, over the pill at its foot,
   // the whole time a question is up, card or no card, holding the card up on his antenna when it is there.
@@ -240,10 +272,12 @@ function frame() {
     // and a small nod, "uh-huh", each time they pause after saying something.
     const listening = S.state === "listening" && ROAM.phase === "up";
     const lean = listening && !reduced ? { tilt: -0.12 + 0.05 * Math.sin(t * 2.2) } : {};
-    // How he listens: desktop.guide.listenStyle, any of waves, ripple, spring, eye and mouth joined by + (blip.js tweak).
-    const styles = listening ? String(K.str("desktop.guide.listenStyle", "ripple+spring+eye")).toLowerCase().split(/[+,\s]+/) : [];
+    // How he listens: desktop.guide.listenStyle, any of glow, waves, ripple, spring, eye and mouth joined by + (blip.js tweak).
+    // glow+spring: his antenna lights up and springs with their syllables. The eye's ring and the ripple through his head read
+    // as a hole in him at his size, so they are off unless the server asks for them.
+    const styles = listening ? String(K.str("desktop.guide.listenStyle", "glow+spring")).toLowerCase().split(/[+,\s]+/) : [];
     const how = {};
-    for (const k of ["waves", "ripple", "spring", "eye", "mouth"]) if (styles.includes(k)) how[k] = 1;
+    for (const k of ["glow", "waves", "ripple", "spring", "eye", "mouth"]) if (styles.includes(k)) how[k] = 1;
     if (typeof blip.tweak === "function") blip.tweak(Object.assign(lean, companion ? {} : roamTweak(t), how));
     // Speaking, his mouth follows his own voice (speech.js speechLevel), unless the server turns it off.
     if (typeof blip.talk === "function") blip.talk(K.bool("desktop.guide.talkMouth", true) ? speechLevel() : -1);

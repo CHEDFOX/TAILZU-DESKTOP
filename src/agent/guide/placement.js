@@ -65,7 +65,7 @@ function tetherLen() { return CARD_LAYER ? K.num("desktop.guide.antennaReach", 4
 const COMPANION_FOOT = 2;
 function companionSpot() { return { x: W / 2, y: H - COMPANION_FOOT }; }
 function companionTie() {
-  const sp = companionSpot(), bh = Math.max(24, K.num("desktop.guide.blipHeight", 84));
+  const sp = companionSpot(), bh = companionBlipH();
   const ball = blip.antennaBall();
   // Until he has been drawn once, where it will be: up and a little left of his middle, as his curled antenna is.
   const bx = ball ? ball[0] : sp.x - .07 * bh, by = ball ? Math.min(ball[1], sp.y - .62 * bh) : sp.y - .86 * bh;
