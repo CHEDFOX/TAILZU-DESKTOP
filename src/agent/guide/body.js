@@ -26,6 +26,7 @@ const BODY = {
   lift: 0, liftV: 0,   // up in the air (dropping in from the screen's edge), and falling
   ball: null,          // his antenna's ball on the page, this frame
   lastT: 0,
+  neckAt: 0,           // when he next stretches his neck
 };
 let bodyPerf = null;
 function bodyOn() { return CARD_LAYER && K.bool("desktop.guide.body", true) && !!(window.TailzuBlip && window.TailzuBlip.createPerformer); }
@@ -83,6 +84,7 @@ function stepBody(t, ms, dt) {
     if (BODY.lift <= 0) { BODY.lift = 0; BODY.liftV = BODY.liftV < -300 ? -BODY.liftV * .25 : 0; if (!BODY.liftV) p.play("jelly", { now: ms, then: BODY.base || "rest" }); }
   }
   const kind = bodyKind(t);
+  const fresh0 = !BODY.kind;
   if (kind !== BODY.kind || t > BODY.baseUntil) {
     const fresh = kind !== BODY.kind;
     BODY.kind = kind;
@@ -97,6 +99,18 @@ function stepBody(t, ms, dt) {
       .split(/[+,\s]+/).filter((n) => n && window.TailzuBlip.BLIP_GESTURES[n] && window.TailzuBlip.GESTURE_LENGTH[n]);
     if (q.length) p.play(pick(q), { now: ms, then: BODY.base });
     BODY.quirkAt = t + K.num("desktop.guide.bodyQuirkEveryS", 4) + Math.random() * K.num("desktop.guide.bodyQuirkSpreadS", 4);
+  }
+  // NOW AND THEN, HIS NECK: in any part of a question, every so often (desktop.guide.bodyNeckEveryS and its spread), up
+  // and up, far too long, a look round from up there, and back down to what he was doing (desktop.guide.bodyNecks: the
+  // moves that do it). Not with the card open: it hangs just over his head.
+  if (!BODY.neckAt || fresh0) BODY.neckAt = t + K.num("desktop.guide.bodyNeckFirstS", 6) + Math.random() * 4;
+  if (!reduced && t > BODY.neckAt && p.name === BODY.base && ["listening", "thinking", "speaking", "waiting"].includes(kind)) {
+    if (!card.classList.contains("on")) {
+      const q = String(K.str("desktop.guide.bodyNecks", "periscope")).split(/[+,\s]+/)
+        .filter((n) => n && window.TailzuBlip.BLIP_GESTURES[n] && window.TailzuBlip.GESTURE_LENGTH[n]);
+      if (q.length) { p.play(pick(q), { now: ms, then: BODY.base }); BODY.quirkAt = Math.max(BODY.quirkAt, t + 4); }
+    }
+    BODY.neckAt = t + K.num("desktop.guide.bodyNeckEveryS", 10) + Math.random() * K.num("desktop.guide.bodyNeckSpreadS", 8);
   }
   // Walking along the floor, while the move is one that walks: to a spot, then another, turning at each.
   const speed = BODY_WALKS[BODY.base];
@@ -165,7 +179,9 @@ function drawBodyReach(from, card, H, k) {
 /** Where he is, for his window's shape and a press on him: his box as he stands (or walks) now. */
 function bodyBox() {
   const sp = companionSpot(), H = BODY.H || bodyTargetH();
-  const top = sp.y - BODY.lift - H * 1.18;
+  // His head up on a long neck: all of it is him, to press on.
+  const tall = bodyPerf && /^(periscope|float)$/.test(bodyPerf.name) ? 1.25 : 0;
+  const top = sp.y - BODY.lift - H * (1.18 + tall);
   return { x: sp.x + BODY.x - H * .58, y: top, w: H * 1.16, h: sp.y + COMPANION_FOOT - top };
 }
 /** Where the card hangs from: his antenna's ball as he stands at full size (not where a move takes it this frame). */
@@ -188,7 +204,7 @@ handlers.drop = (m) => {
   BODY.lift = Math.max(0, Math.min(400, Number(m && m.px) || 160)); BODY.liftV = 0;
   wake();
 };
-handlers.home = () => { BODY.out = false; BODY.kind = ""; BODY.base = ""; BODY.x = 0; BODY.H = 0; BODY.ball = null; wake(); };
+handlers.home = () => { BODY.out = false; BODY.neckAt = 0; BODY.kind = ""; BODY.base = ""; BODY.x = 0; BODY.H = 0; BODY.ball = null; wake(); };
 // Called (the first show): he is here, as the pill had him.
 const showBeforeBody = handlers.show;
 handlers.show = (m) => {

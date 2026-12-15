@@ -1438,7 +1438,9 @@
       // Its dots: a 46th of his height (the pill's look, the same at any size), or o.cellPx CSS px as the card's own
       // window has them, so that big he is drawn finer, not coarser.
       const cell = o.cellPx ? Math.max(2, Math.round(o.cellPx * o.dpr)) / o.dpr : Math.max(1, Math.round(H / 46 * o.dpr) / o.dpr);
-      return render(g, { H, cell, x, y, st: poseState(p, H), t: (now - cur.at) / 1000, glow: p.glow || 0, padX: H * .5, padY: H * .55, lift: (p.hop || 0) * H });
+      return render(g, { H, cell, x, y, st: poseState(p, H), t: (now - cur.at) / 1000, glow: p.glow || 0, padX: H * .5,
+        // Room over him for his head however far his neck has taken it (the periscope: well over his own height).
+        padY: H * (.55 + Math.max(0, (p.headLift || 0) - .3)), lift: (p.hop || 0) * H });
     }
     return { play, draw, get name() { return cur.name; }, quirk: () => QUIRKS[Math.floor(Math.random() * QUIRKS.length)],
       /** His dots' size from now on, CSS px (0: a 46th of his height, the pill's look). */
