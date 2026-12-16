@@ -2395,6 +2395,12 @@ function buildMenu() {
       type: "checkbox", checked: cfg.autoStart,
       click: (item) => setLocal("autoStart", item.checked), row: "startAtLogin",
     },
+    ...(bool("desktop.wake.allowed", true) ? [{
+      // Call Blip by voice (dictation/wake): its own switch, off until the person turns it on.
+      label: txt("desktop.tray.wakeVoice", "Wake on your voice"),
+      type: "checkbox", checked: cfg.wake === true,
+      click: (item) => setLocal("wake", item.checked), row: "wakeVoice",
+    }] : []),
     { type: "separator" },
     // The double-tap first, because it is the way in now and the chord is the
     // fallback. A row that says the gesture is unavailable matters more than
@@ -2769,6 +2775,8 @@ function localSettings() {
   const one = oneKeyShown();
   return {
     pill: cfg.pill !== false, pauseFlush: cfg.pauseFlush !== false, autoStart: !!cfg.autoStart,
+    // Call Blip by voice (dictation/wake): the switch, and whether this build has it and the server allows it.
+    wake: cfg.wake === true, wakeReady: bool("desktop.wake.allowed", true),
     live: !!cfg.live, tap: one ? cfg.tap !== false : !!cfg.tap && tapActive, tapKeys: one ? [] : cfg.tapKeys.slice(),
     hotkey: one || prettyKey(cfg.hotkey), hold: one ? true : !!cfg.hold && holdActive, holdKey: one || cfg.holdKey,
     // No notes chord with the one key (bindHotkeys is not asked for one): the window says "take notes" with the key instead.
@@ -2778,7 +2786,7 @@ function localSettings() {
   };
 }
 // What the window may change, and of what type. Nothing else is written.
-const SETTABLE = { pill: "boolean", pauseFlush: "boolean", autoStart: "boolean", live: "boolean", tap: "boolean" };
+const SETTABLE = { pill: "boolean", pauseFlush: "boolean", autoStart: "boolean", live: "boolean", tap: "boolean", wake: "boolean" };
 ipcMain.handle("app:config", (e) => (fromApp(e) ? localSettings() : null));
 // Ask's Paste: the clipboard's text, to the app's own window only, and not without end.
 // A site signed in on this computer (siteView.js). The cookies and storage never leave this process: the window gets a yes, or a count.
@@ -4756,12 +4764,18 @@ app.whenReady().then(() => {
  * dictation — because the one key's brain is what decides whether what follows is a question about the screen or words
  * for the box in front (docs/ask-decide.md). A wake word is the key without the key, not a third way in.
  *
- * NOTHING LISTENS YET. A local listener has to call `wakeHeard(score)`; writing one is native work on each platform
- * (wake.js's LISTENER says what it must do, and must not). Until then this is reached, holds a switch that is off, and
- * fires for nobody — which is why it is wired now rather than later: the decision is cheap to get wrong quietly, and it
- * is this half, not the listening, that decides whether a microphone is open in an app it should not be.
+ * THE LISTENER (dictation/wake/listenerWin.js): a speech recognizer on this computer, held to the ways people call for
+ * it (calling.js: its names, "hey buddy", "are you there", "can you help me"), in a hidden window whose microphone is
+ * open only while the clock below says listening is allowed. A call brings Blip out, as Alt twice does (ask.tap); with
+ * Ask off, it starts a dictation, as the key does.
+ *
+ * The person's own switch (cfg.wake: the tray's "Wake on your voice", and the settings window's), off until they turn
+ * it on: being allowed the microphone once is not permission to listen all day. The server can only take it away
+ * (desktop.wake.allowed), never turn it on.
  */
 const { makeWake } = require("../dictation/wake/wake.js");
+const { createWakeListener } = require("../dictation/wake/listenerWin.js");
+const { makeModelStore } = require("../dictation/wake/model.js");
 
 const wake = makeWake({
   settings: {
@@ -4781,11 +4795,15 @@ function machineLocked() {
 function wakeNow() {
   wake.context({
     // Off by default, and its own switch: being allowed the microphone once is not permission to listen all day.
-    on: bool("desktop.wake.on", false),
+    on: wakeSwitch(),
     recording,
     askUp: !!ask && (ask.active() || ask.shown()),
-    callUp: !!talk && typeof talk.active === "function" ? !!talk.active() : false,
+    // A call, or talking with X0 in its own window: either has the microphone.
+    callUp: (!!talk && typeof talk.active === "function" && !!talk.active()) || (!!winVoice && typeof winVoice.active === "function" && !!winVoice.active()),
     locked: machineLocked(),
+    // The app in front is read only when a call is about to start something (wakeHeard), so an off-limits answer is for
+    // that call: it does not keep the microphone shut after the person has moved on.
+    offLimits: false,
   });
   return wake;
 }
@@ -4795,29 +4813,64 @@ function wakeNow() {
  * The app in front is checked only once the word is otherwise good enough to act on, because reading it costs a call.
  */
 async function wakeHeard(score) {
-  if (wakeNow().heard(score) !== "fire") return false;
+  const said = wakeNow().heard(score);
+  if (said !== "fire") return said;
   // An app that is off limits (money, health, a private window while the server has them off): nothing is started there.
   try {
     const info = await frontApp.frontInfo();
-    if (info && frontApp.offLimits(info)) { wake.context({ offLimits: true }); return false; }
+    if (info && frontApp.offLimits(info)) { wake.context({ offLimits: true }); return "ignored"; }
   } catch { /* unknown: the dictation's own guards still apply */ }
   wake.context({ offLimits: false });
-  if (recording) return false;
-  toggleDictation();
-  return true;
+  return wakeSummon() ? "fire" : "ignored";
 }
 
 /** Speech followed a middling hit. Confirms it, and nothing else: speech alone can never start anything. */
 async function wakeSpeech() {
   if (wakeNow().speech() !== "fire") return false;
+  return wakeSummon();
+}
+
+/** The person's switch, and the server's leave for it. Signed out, nothing listens. */
+function wakeSwitch() { return cfg.wake === true && bool("desktop.wake.allowed", true) && signedIn(); }
+
+/**
+ * A call was heard and it counts: Blip comes out, as Alt twice brings him (ask.tap), when Ask is on and the microphone
+ * is free; otherwise the key's own dictation (desktop.wake.does "dictate" makes that the rule).
+ */
+function wakeSummon() {
   if (recording) return false;
+  if ((talk && talk.active()) || (winVoice && winVoice.active())) return false;
+  if (askOn() && str("desktop.wake.does", "ask") !== "dictate") { void ask.tap(); return true; }
   toggleDictation();
   return true;
 }
 
-// A listener, when there is one, talks to these. Named so that a helper process can reach them over the same bridge
-// everything else uses; the renderer never sees them, because the renderer is not what hears.
-// Only the recorder window, which is where a listener would live, like every other handler's sender check.
+const wakeListener = createWakeListener({
+  BrowserWindow, ipcMain, webPrefs, hardenWindow,
+  models: makeModelStore({ dir: path.join(app.getPath("userData"), "wake"), log: (l) => console.log("[wake]", l) }),
+  names: () => wakeNames(),
+  log: (l) => console.log("[wake]", l),
+  onCall: (s) => wakeHeard(s.score),  // "fire" · "waiting" · "ignored"
+  onSpeech: () => { void wakeSpeech(); },
+});
+
+/**
+ * THE CLOCK THAT OPENS AND CLOSES THE MICROPHONE: listening exactly while wake.js would act on a call (the switch on, no
+ * dictation, Ask down, no call, the machine unlocked). Read every tick rather than tracked through every place those
+ * change, so nothing can go stale; only a change reaches the window. Off: the window and its model are let go.
+ */
+let wakeWasOn = false;
+function wakeTick() {
+  const on = wakeSwitch();
+  if (!on) { if (wakeWasOn) wakeListener.off(); wakeWasOn = false; return; }
+  wakeWasOn = true;
+  wake.tick();
+  wakeListener.sync(wakeNow().state().on);
+}
+app.whenReady().then(() => { setInterval(wakeTick, Math.max(250, num("desktop.wake.tickMs", 700))); });
+
+// The recorder window's own way in to the same decision, for a spotter living there (the listener above has its own
+// window and channels, listenerWin.js). Only the recorder window, like every other handler's sender check.
 ipcMain.handle("wake:heard", (e, score) => (isFrom(e, recorderWin) ? wakeHeard(typeof score === "number" ? score : 0) : null));
 ipcMain.handle("wake:speech", (e) => (isFrom(e, recorderWin) ? wakeSpeech() : null));
 ipcMain.handle("wake:state", (e) => (isFrom(e, recorderWin) ? wakeNow().state() : null));

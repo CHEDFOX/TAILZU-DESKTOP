@@ -269,3 +269,12 @@ contextBridge.exposeInMainWorld("tailzuRunner", {
   knobs: () => ipcRenderer.invoke("runner:knobs"),
   onKnobs: (cb) => ipcRenderer.on("knobs", (_e, k) => cb(k)),
 });
+
+// The wake listener's hidden window (dictation/wake/listener.html). The main process answers these for that window only
+// (listenerWin.js): what it hears is a phrase from its grammar or "[unk]", never words, and goes nowhere but there.
+contextBridge.exposeInMainWorld("tailzuWake", {
+  onRun: (cb) => ipcRenderer.on("listener:run", (_e, p) => cb(p)),
+  model: () => ipcRenderer.invoke("listener:model"),
+  heard: (v) => ipcRenderer.send("listener:heard", v),
+  status: (v) => ipcRenderer.send("listener:status", v),
+});

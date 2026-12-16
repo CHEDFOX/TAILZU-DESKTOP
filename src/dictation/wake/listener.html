@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- The wake listener's hidden window (listenerWin.js). This app's own scripts, and the speech engine's worker and
+         WebAssembly, which it starts from a blob: of its own. The engine's WebAssembly bindings (Emscripten's embind)
+         build their functions with new Function, so this one window allows eval: it loads nothing but this app's own
+         files, cannot navigate (hardenWindow) and has no connections out. The model arrives from the main process as
+         bytes, and nothing it hears leaves this computer. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'unsafe-eval' 'wasm-unsafe-eval'; worker-src blob:; connect-src blob: data:; media-src blob: mediastream:" />
+    <title>X0 Bot listener</title>
+  </head>
+  <body>
+    <script src="../../vendor/vosk/vosk.js"></script>
+    <script src="listener.js"></script>
+  </body>
+</html>
