@@ -41,6 +41,7 @@ function harness(opts = {}) {
   let screenPoint = null;   // where the pointer is, when a test moves it (setPoint)
   const sent = [];          // what the guide window was sent
   const voiceState = { off: opts.voiceOff === true };   // the speaker button's choice
+  const textState = { scale: opts.textScale || 1 };     // the card's text size, as they last asked for it
   const recorder = [];      // what the recorder was sent
   const log = [];           // both, in the order they happened
   const windows = [];
@@ -138,6 +139,8 @@ function harness(opts = {}) {
     // The card's speaker button, as main keeps it (localState.askVoiceOff).
     voiceOff: () => voiceState.off === true,
     setVoiceOff: (off) => { voiceState.off = off === true; },
+    textScale: () => textState.scale,
+    setTextScale: (v) => { textState.scale = v; },
     lookPermission: opts.lookPermission,
     screen: opts.screen || {
       getCursorScreenPoint: () => (screenPoint ? screenPoint() : { x: 500, y: 400 }),
@@ -206,6 +209,7 @@ function harness(opts = {}) {
     globalShortcut: opts.globalShortcut,
   });
   return { knobs, setPoint: (f) => { screenPoint = f; }, ask, sent, recorder, log, windows, requests, speakCalls, taskCalls, ipc, actions, calls, allowed, deps: () => deps,
+    voiceState, textState,
     heardCalls: () => calls.filter((c) => c[0] === "heard"),
     previews: () => calls.filter((c) => c[0] === "preview").map((c) => c[1]),
     types: () => sent.map((m) => m.type),
@@ -3569,6 +3573,52 @@ test("the speaker button turns the voice off mid-answer: what is being said stop
   assert.ok(!h.types().includes("voice"), "the audio that was on its way is dropped");
   h.ipc.emit("guide:voice", fromCard(h));
   assert.ok(h.sent.filter((m) => m.type === "voiceOff").at(-1).off === false, "pressed again, answers are said aloud again");
+});
+
+// ---- what they tell Ask about itself (agent.js "ui", ask.js guide.ui) -------------------------------------------
+
+test("\"don't speak, make it bigger\": the voice goes off before the answer, the text grows and is kept, and a board is the pages'", async () => {
+  const h = harness({ knobs: { "desktop.agent.serverVoice": true }, steps: [[
+    { t: "heard", text: "don't speak, bigger, and explain pythagoras", mode: "show" },
+    { t: "ui", v: 1, act: "voice", data: { off: true } },
+    { t: "ui", v: 1, act: "text", data: { step: 1 } },
+    { t: "ui", v: 1, act: "board", data: { open: true, title: "Pythagoras" } },
+    { t: "ui", v: 2, act: "voice", data: { off: false } },
+    { t: "say", text: "In a right triangle, a² + b² = c²." },
+    { t: "done" },
+  ]] });
+  await h.ask.tap();
+  h.clip();
+  await until(() => h.said(/right triangle/));
+  await sleep(60);
+  const caps = h.requests[0].req.capabilities || [];
+  assert.ok(caps.includes("UiEvents") && caps.includes("UiBoard"), "it says it can take them: " + caps.join(","));
+  assert.strictEqual(h.voiceState.off, true, "the voice is off, as the speaker button would leave it");
+  assert.deepStrictEqual(h.speakCalls, [], "and the answer that came after it is not said");
+  assert.ok(h.sent.some((m) => m.type === "voiceOff" && m.off === true));
+  assert.strictEqual(h.textState.scale, 1.15, "a step up the ladder, kept on this computer");
+  assert.ok(h.sent.some((m) => m.type === "ui" && m.act === "text" && m.data.scale === 1.15));
+  const board = h.sent.find((m) => m.type === "ui" && m.act === "board");
+  assert.deepStrictEqual(board && board.data, { open: true, title: "Pythagoras" }, "passed on as it came");
+  assert.ok(!h.sent.some((m) => m.type === "ui" && m.act === "voice"), "voice is done here, never by the pages; a v2 event is not read at all");
+});
+
+test("text size: up and down a short ladder, and back to normal", async () => {
+  const h = harness({ textScale: 1.75, steps: [[
+    { t: "heard", text: "bigger", mode: "show" },
+    { t: "ui", v: 1, act: "text", data: { step: 1 } },
+    { t: "say", text: "As big as it goes." },
+    { t: "ui", v: 1, act: "text", data: { step: -1 } },
+    { t: "ui", v: 1, act: "text", data: { step: 0 } },
+    { t: "done" },
+  ]] });
+  await h.ask.tap();
+  h.clip();
+  await until(() => h.said(/big as it goes/));
+  await sleep(40);
+  const scales = h.sent.filter((m) => m.type === "ui" && m.act === "text").map((m) => m.data.scale);
+  assert.deepStrictEqual(scales, [1.75, 1.5, 1], "kept at the top, then one down, then normal");
+  assert.strictEqual(h.textState.scale, 1);
 });
 
 // ---- the server's flow instructions (agent.js takeFlow) ---------------------------------------------------------

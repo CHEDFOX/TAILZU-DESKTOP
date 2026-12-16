@@ -3941,6 +3941,9 @@ function setupAsk() {
     // Answers read, not heard: the card's speaker button, remembered here (ask.js toggleVoice).
     voiceOff: () => localState.askVoiceOff === true,
     setVoiceOff: (off) => { localState.askVoiceOff = off === true; saveLocalState(); },
+    // The card's text size, as they last asked for it ("make it bigger"): ask.js keeps it to its own ladder.
+    textScale: () => (typeof localState.askTextScale === "number" ? localState.askTextScale : 1),
+    setTextScale: (v) => { localState.askTextScale = Number(v) || 1; saveLocalState(); },
     // A look's word on Screen Recording changed: the setup card is told, so
     // it can offer the restart a granted permission still needs — and when the
     // look was refused for want of it, the window's own card asks for it where

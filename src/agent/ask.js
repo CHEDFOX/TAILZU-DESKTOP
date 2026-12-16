@@ -42,6 +42,8 @@ const { PEEK_STATES, PEEK_GONE_MS, PEEK_HOME_MS, peekFrame } = require("./peek.j
 
 // What the guide can draw (guide/ draw).
 const MARKS = new Set(["box", "circle", "underline", "highlight", "arrow", "number", "label", "path"]);
+/** The card's text sizes, smallest to largest; 1 is as it was drawn. */
+const TEXT_SCALES = [0.9, 1, 1.15, 1.3, 1.5, 1.75];
 // The ones drawn round (or under, or over) a frame.
 const FRAMED = new Set(["box", "circle", "underline", "highlight"]);
 
@@ -281,7 +283,8 @@ function createAsk(ctx) {
   function routeOf(m) {
     if (!split) return "overlay";
     const t = m && m.type;
-    if (t === "show" || t === "hide") return "both";
+    // The server's ui commands go to both halves: the card's (its text size) and the marks layer's (a board).
+    if (t === "show" || t === "hide" || t === "ui") return "both";
     return OVERLAY_ONLY.has(t) || MARKS.has(t) ? "overlay" : "card";
   }
   function send(m) {
@@ -307,7 +310,7 @@ function createAsk(ctx) {
   let markRects = [];          // the answer's rings and marks, screen DIP
   let spotAt = null;           // where they stand now: { cx, bottom, display id }
   let cardH = 200;             // the card's height when it was last drawn
-  const colW = () => Math.round(Math.max(200, num("desktop.guide.width", 348) + 32));
+  const colW = () => Math.round(Math.max(200, num("desktop.guide.width", 348) * textScale() + 32));
   function candidates(area) {
     const m = num("desktop.guide.companionMargin", 12), w = colW();
     const left = area.x + w / 2 + m, right = area.x + area.width - w / 2 - m, mid = area.x + area.width / 2;
@@ -317,7 +320,7 @@ function createAsk(ctx) {
   /** What a spot would cover: Blip's box, the antenna's reach and the card above it. */
   function footprint(c) {
     // Blip at his biggest (he grows while he listens: guide/frame.js growTarget).
-    const bh = num("desktop.guide.blipHeight", 84) * Math.max(1, num("desktop.guide.growListening", 2.2)), w = num("desktop.guide.width", 348);
+    const bh = num("desktop.guide.blipHeight", 84) * Math.max(1, num("desktop.guide.growListening", 2.2)), w = num("desktop.guide.width", 348) * textScale();
     const blipBox = { x: c.cx - bh * .8, y: c.bottom - bh * 1.25, w: bh * 1.6, h: bh * 1.25 };
     const top = blipBox.y - num("desktop.guide.antennaReach", 46) - cardH;
     return [blipBox, { x: c.cx - w / 2, y: top, w, h: cardH }];
@@ -451,6 +454,8 @@ function createAsk(ctx) {
     else w.setIgnoreMouseEvents(true, { forward: true });
     if (bool("desktop.guide.contentProtection", false)) { try { w.setContentProtection(true); } catch { /* unsupported */ } }
     ctx.hardenWindow(w);
+    // The card's text at the size they asked for (guide.ui "text"), before anything else is drawn in it.
+    if (textScale() !== 1) cqueue.push({ type: "ui", act: "text", data: { scale: textScale() } });
     w.webContents.once("did-finish-load", () => { if (cwin !== w) return; cready = true; for (const m of cqueue.splice(0)) w.webContents.send("guide", m); });
     w.webContents.on("render-process-gone", () => {
       if (cwin !== w) return;
@@ -991,6 +996,28 @@ function createAsk(ctx) {
     hide() { dropConvo(); hide(); },
     // They asked to see it written (the server's CARD).
     card() { openCard(); },
+    /**
+     * THE SERVER'S UI COMMANDS (agent.js "ui"): what they told Ask about itself. "voice" and "text" are done here, at once,
+     * so the answer that follows is already said (or not) and drawn at the new size; every other act is the pages' (a
+     * board on the marks layer, and whatever comes next), passed on unread: a new one is a bundle, not a release.
+     */
+    ui(act, data) {
+      const a = String(act || "").slice(0, 32);
+      const d = data && typeof data === "object" && !Array.isArray(data) ? data : {};
+      if (!a) return;
+      if (a === "voice") { setVoice(d.off === true); return; }
+      if (a === "text") { stepText(Number(d.step)); return; }
+      // A lesson's board (guide/board.js) takes the left of the screen: Blip and the card keep to the rest of it.
+      if (a === "board" && (d.open === true || d.close === true)) {
+        markRects = markRects.filter((r) => !r.board);
+        if (d.open === true && bounds) {
+          markRects.push({ x: bounds.x + bounds.width * num("desktop.board.left", 0.04), y: bounds.y + bounds.height * num("desktop.board.top", 0.07),
+            w: bounds.width * num("desktop.board.width", 0.58), h: bounds.height * num("desktop.board.height", 0.86), wt: 20, board: true });
+        }
+        if (split && cwin && !cwin.isDestroyed()) placeCompanion();
+      }
+      send({ type: "ui", act: a, data: d });
+    },
     // A button on the finished card for what stopped the answer: only
     // "screenSettings", the Mac's Screen Recording page (agent.js
     // TEXT.needScreen), and only where this computer can open it. Its click
@@ -1115,11 +1142,28 @@ function createAsk(ctx) {
    * The server's desktop.agent.speak still turns the voice off for everyone; this only ever turns it off for one person.
    */
   const voiceOff = () => typeof ctx.voiceOff === "function" && ctx.voiceOff() === true;
-  function toggleVoice() {
-    const off = !voiceOff();
-    try { if (typeof ctx.setVoiceOff === "function") ctx.setVoiceOff(off); } catch { /* kept for this run only */ }
+  function toggleVoice() { setVoice(!voiceOff()); }
+  /** The voice off or on, as the speaker button sets it, or as they said it ("don't speak", "talk to me again"). */
+  function setVoice(off) {
+    try { if (typeof ctx.setVoiceOff === "function") ctx.setVoiceOff(off === true); } catch { /* kept for this run only */ }
     if (off) quiet();
-    send({ type: "voiceOff", off });
+    send({ type: "voiceOff", off: off === true });
+  }
+  /**
+   * THE CARD'S TEXT SIZE ("make it bigger", "smaller", "normal size"): a step up or down a short ladder, or back to 1 for
+   * step 0. Remembered on this computer (main.js localState.askTextScale), like the voice. The card and its window grow
+   * with it (colW), and the page draws every size of it from one number (guide.html --ts).
+   */
+  function textScale() {
+    const v = typeof ctx.textScale === "function" ? Number(ctx.textScale()) : 1;
+    return TEXT_SCALES.includes(v) ? v : 1;
+  }
+  function stepText(step) {
+    const i = TEXT_SCALES.indexOf(textScale());
+    const next = step === 0 || !Number.isFinite(step) ? 1 : TEXT_SCALES[Math.max(0, Math.min(TEXT_SCALES.length - 1, i + (step > 0 ? 1 : -1)))];
+    try { if (typeof ctx.setTextScale === "function") ctx.setTextScale(next); } catch { /* this run only */ }
+    send({ type: "ui", act: "text", data: { scale: next } });
+    if (split && cwin && !cwin.isDestroyed()) placeCompanion();
   }
   function sayAloud(text, opts) {
     const tok = voiceTok;

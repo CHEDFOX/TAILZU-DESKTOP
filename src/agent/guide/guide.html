@@ -102,7 +102,7 @@
     --sans:"Instrument Sans","Noto Sans Devanagari",-apple-system,"Segoe UI",system-ui,sans-serif;
     --serif:"Newsreader","Noto Sans Devanagari",Georgia,serif;
     --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
-    --w:348px; --r:18px;
+    --ts:1; --w:calc(348px * var(--ts)); --r:18px;
   }
   html, body { margin:0; background:transparent; overflow:hidden; user-select:none; -webkit-user-select:none; cursor:default; }
   #fx { position:fixed; left:0; top:0; pointer-events:none; }
@@ -117,7 +117,7 @@
     border-radius:var(--r); background:var(--ink); color:var(--pale);
     box-shadow: inset 0 0 0 1px var(--rule), 0 1px 0 rgba(255,255,255,.04) inset,
       0 24px 56px -14px rgba(0,0,0,.55), 0 4px 14px rgba(0,0,0,.28);
-    font:400 15px/1.45 var(--sans); -webkit-font-smoothing:antialiased;
+    font:400 calc(15px * var(--ts))/1.45 var(--sans); -webkit-font-smoothing:antialiased;
     transform:translate3d(-9999px, 0, 0);
     visibility:hidden; overflow:hidden;
   }
@@ -149,8 +149,8 @@
   #card[data-state="confirm"][data-risk="always"] #lamp, #card[data-state="error"] #lamp { background:var(--err); }
   #card[data-state="done"] #lamp { background:var(--pale); }
   @keyframes lamp { 0%,100% { box-shadow:0 0 0 0 rgba(232,162,60,.55); } 60% { box-shadow:0 0 0 6px rgba(232,162,60,0); } }
-  #eyebrow { font:500 10px/1 var(--mono); letter-spacing:.18em; text-transform:uppercase; color:var(--pale-2); white-space:nowrap; }
-  #app { font:500 10px/1 var(--mono); letter-spacing:.18em; text-transform:uppercase; color:var(--pale-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  #eyebrow { font:500 calc(10px * var(--ts))/1 var(--mono); letter-spacing:.18em; text-transform:uppercase; color:var(--pale-2); white-space:nowrap; }
+  #app { font:500 calc(10px * var(--ts))/1 var(--mono); letter-spacing:.18em; text-transform:uppercase; color:var(--pale-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
   #app:not(:empty)::before { content:"·"; margin-right:8px; color:var(--pale-3); }
   #card[data-state="confirm"] #eyebrow { color:var(--live); }
   #card[data-state="confirm"][data-risk="always"] #eyebrow, #card[data-state="error"] #eyebrow { color:var(--err); }
@@ -158,7 +158,7 @@
     display:grid; place-items:center; cursor:pointer; transition:background .15s, color .15s; }
   /* What went with the question, said plainly where the card begins: "1
      picture sent". A quiet chip, never amber: it is a record, not a light. */
-  #badge { margin-left:auto; flex:0 0 auto; font:500 9px/1 var(--mono); letter-spacing:.12em; text-transform:uppercase; color:var(--pale-2);
+  #badge { margin-left:auto; flex:0 0 auto; font:500 calc(9px * var(--ts))/1 var(--mono); letter-spacing:.12em; text-transform:uppercase; color:var(--pale-2);
     padding:4px 8px 4px 7px; border-radius:999px; box-shadow:inset 0 0 0 1px var(--rule); background:rgba(243,226,198,.04); white-space:nowrap; }
   #badge:empty { display:none; }
   #badge::before { content:""; display:inline-block; width:5px; height:4px; margin-right:6px; vertical-align:1px; border-radius:1px;
@@ -200,28 +200,28 @@
   #turns p { margin:0; overflow-wrap:anywhere; }
   #turns .q, #card[data-convo] #heard { width:fit-content; max-width:84%; margin-left:auto; box-sizing:border-box; padding:6px 11px 7px;
     border-radius:14px 14px 4px 14px; background:rgba(243,226,198,.075); box-shadow:inset 0 0 0 1px var(--rule);
-    font:400 14px/1.36 var(--sans); font-style:normal; color:var(--pale); }
+    font:400 calc(14px * var(--ts))/1.36 var(--sans); font-style:normal; color:var(--pale); }
   #card[data-convo] #heard { display:block; -webkit-line-clamp:unset; margin-top:14px; }
   #card[data-convo] #heard:empty { display:none; }
   /* Scrolled, what passes under the header fades out rather than being cut
      through a line; at the top the fade is over the turns' own margin. */
   #card[data-convo] #chat { -webkit-mask-image:linear-gradient(180deg, transparent 0, #000 12px); mask-image:linear-gradient(180deg, transparent 0, #000 12px); }
-  #turns .a { font:400 14px/1.42 var(--sans); color:var(--pale-2); text-wrap:pretty; }
+  #turns .a { font:400 calc(14px * var(--ts))/1.42 var(--sans); color:var(--pale-2); text-wrap:pretty; }
   #turns .t[data-err] .a { color:var(--pale-3); }
   #turns .t[data-err] .a::before { content:""; display:inline-block; width:5px; height:5px; margin-right:6px; vertical-align:1px; border-radius:50%; background:var(--err); opacity:.8; }
-  #card[data-convo] #say { margin-top:8px; font-size:15px; }
+  #card[data-convo] #say { margin-top:8px; font-size:calc(15px * var(--ts)); }
 
   /* A URL, a path or an address has nowhere to break, and the column is
      312px wide: it breaks anywhere rather than run off the card's edge,
      where part of what is about to be typed could not be seen. */
-  #heard { margin:11px 0 0; font:400 italic 15.5px/1.34 var(--serif); color:var(--pale-2); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+  #heard { margin:11px 0 0; font:400 italic calc(15.5px * var(--ts))/1.34 var(--serif); color:var(--pale-2); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
   #heard:empty { display:none; }
 
   #voice { display:none; height:30px; margin-top:12px; }
   #card[data-state="listening"] #voice, #card[data-state="thinking"] #voice { display:block; }
   #voice canvas { display:block; width:100%; height:30px; }
 
-  #say { margin:10px 0 0; font:500 16px/1.42 var(--sans); letter-spacing:-.006em; color:var(--pale); text-wrap:pretty; overflow-wrap:anywhere; }
+  #say { margin:10px 0 0; font:500 calc(16px * var(--ts))/1.42 var(--sans); letter-spacing:-.006em; color:var(--pale); text-wrap:pretty; overflow-wrap:anywhere; }
   #say:empty { display:none; }
   #say .w { opacity:0; display:inline-block; max-width:100%; overflow-wrap:anywhere; transform:translateY(3px); animation:word .34s cubic-bezier(.2,.8,.2,1) forwards; }
   @keyframes word { to { opacity:1; transform:none; } }
@@ -229,10 +229,10 @@
 
   #steps { list-style:none; margin:7px 0 0; padding:0; display:grid; gap:7px; }
   #steps:empty { display:none; }
-  #steps li { display:grid; grid-template-columns:20px minmax(0, 1fr); gap:10px; align-items:center; font:400 13.5px/1.3 var(--sans); color:var(--pale-2); transition:color .2s; }
+  #steps li { display:grid; grid-template-columns:20px minmax(0, 1fr); gap:10px; align-items:center; font:400 calc(13.5px * var(--ts))/1.3 var(--sans); color:var(--pale-2); transition:color .2s; }
   #steps li span { min-width:0; overflow-wrap:anywhere; }
   #steps li i { width:18px; height:18px; border-radius:50%; box-sizing:border-box; border:1px solid var(--pale-3); display:grid; place-items:center;
-    font:500 9px/1 var(--mono); font-style:normal; color:var(--pale-3); position:relative; }
+    font:500 calc(9px * var(--ts))/1 var(--mono); font-style:normal; color:var(--pale-3); position:relative; }
   #steps li[data-s="doing"] { color:var(--pale); }
   #steps li[data-s="doing"] i { border-color:transparent; color:var(--live); }
   #steps li[data-s="doing"] i::after { content:""; position:absolute; inset:-1px; border-radius:50%; border:1.5px dotted var(--live); animation:spin 2.4s linear infinite; }
@@ -245,8 +245,8 @@
 
   #ask { display:none; margin-top:13px; }
   #card[data-state="confirm"] #ask { display:block; }
-  #ask .what { font:500 10px/1.2 var(--mono); letter-spacing:.16em; text-transform:uppercase; color:var(--pale-3); overflow-wrap:anywhere; }
-  #ask blockquote { margin:7px 0 0; padding:1px 0 1px 12px; border-left:2px solid var(--live); font:400 17px/1.36 var(--serif); color:var(--pale);
+  #ask .what { font:500 calc(10px * var(--ts))/1.2 var(--mono); letter-spacing:.16em; text-transform:uppercase; color:var(--pale-3); overflow-wrap:anywhere; }
+  #ask blockquote { margin:7px 0 0; padding:1px 0 1px 12px; border-left:2px solid var(--live); font:400 calc(17px * var(--ts))/1.36 var(--serif); color:var(--pale);
     display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
   #ask blockquote:empty { display:none; }
   #card[data-risk="always"] #ask blockquote { border-left-color:var(--err); }
@@ -256,12 +256,12 @@
   /* The boxes of a sign-in card: the page's real fields, named in their own language. */
   #fields { display:flex; flex-direction:column; gap:8px; margin-top:12px; }
   #fields .f { display:flex; flex-direction:column; gap:3px; }
-  #fields .f span { font-size:11px; opacity:.7; }
-  #fields input { font:inherit; font-size:13px; padding:7px 9px; border:1px solid currentColor; border-radius:7px;
+  #fields .f span { font-size:calc(11px * var(--ts)); opacity:.7; }
+  #fields input { font:inherit; font-size:calc(13px * var(--ts)); padding:7px 9px; border:1px solid currentColor; border-radius:7px;
     background:transparent; color:inherit; outline:none; }
   #fields input:focus { box-shadow:0 0 0 2px currentColor inset; }
   #ways button { font-weight:500; }
-  #ask button { font:600 13.5px/1 var(--sans); border:0; border-radius:999px; cursor:pointer; transition:background .15s, color .15s, transform .1s; }
+  #ask button { font:600 calc(13.5px * var(--ts))/1 var(--sans); border:0; border-radius:999px; cursor:pointer; transition:background .15s, color .15s, transform .1s; }
   #ask button:active { transform:scale(.97); }
   #yes { background:var(--pale); color:var(--ink); padding:10px 18px; }
   #yes:hover { background:#FFF6E8; }
@@ -271,13 +271,13 @@
   /* The server's own card for a connected app (a message, a change): the
      exact words in full, what it will and won't do, and a third answer. */
   #ask[data-server] blockquote { display:block; max-height:30vh; overflow-y:auto; -webkit-line-clamp:unset; white-space:pre-line; overflow-wrap:anywhere; }
-  #note { margin:10px 0 0; font:400 12.5px/1.4 var(--sans); color:var(--pale-2); overflow-wrap:anywhere; }
+  #note { margin:10px 0 0; font:400 calc(12.5px * var(--ts))/1.4 var(--sans); color:var(--pale-2); overflow-wrap:anywhere; }
   #note[hidden], #edit[hidden] { display:none; }
   /* Hidden means gone: their own display rules would otherwise keep an empty row's margin above the buttons. */
   #ways[hidden], #fields[hidden] { display:none; }
   #edit { background:transparent; color:var(--pale); padding:10px 12px; box-shadow:inset 0 0 0 1px rgba(243,226,198,.3); }
   #edit:hover { background:rgba(243,226,198,.07); }
-  #ask kbd { margin-left:auto; font:500 9.5px/1 var(--mono); letter-spacing:.12em; text-transform:uppercase; color:var(--pale-3); white-space:nowrap; }
+  #ask kbd { margin-left:auto; font:500 calc(9.5px * var(--ts))/1 var(--mono); letter-spacing:.12em; text-transform:uppercase; color:var(--pale-3); white-space:nowrap; }
 
   /* May a picture go. Three answers on one row; a long app name gives way
      (it is in the header too) rather than push Not now off it. */
@@ -286,10 +286,10 @@
   #card[data-state="permission"] #lamp { background:var(--live); }
   #card[data-state="permission"] #eyebrow { color:var(--live); }
   #card[data-state="permission"] #foot { display:none; }
-  #permitText { margin:0; padding:1px 0 1px 12px; border-left:2px solid var(--live); font:400 16px/1.38 var(--serif); color:var(--pale); overflow-wrap:anywhere; }
+  #permitText { margin:0; padding:1px 0 1px 12px; border-left:2px solid var(--live); font:400 calc(16px * var(--ts))/1.38 var(--serif); color:var(--pale); overflow-wrap:anywhere; }
   #permitText:empty { display:none; }
   #permit .row { display:flex; align-items:center; gap:4px; margin-top:14px; }
-  #permit button { font:600 13px/1 var(--sans); border:0; border-radius:999px; cursor:pointer; white-space:nowrap; transition:background .15s, color .15s, transform .1s; }
+  #permit button { font:600 calc(13px * var(--ts))/1 var(--sans); border:0; border-radius:999px; cursor:pointer; white-space:nowrap; transition:background .15s, color .15s, transform .1s; }
   #permit button:active { transform:scale(.97); }
   #once { flex:none; background:var(--pale); color:var(--ink); padding:10px 14px; }
   #once:hover { background:#FFF6E8; }
@@ -305,19 +305,19 @@
   #offer { margin-top:13px; }
   #offer[hidden] { display:none; }
   #card[data-state="permission"] #offer, #card[data-state="confirm"] #offer { display:none; }
-  #offerBtn { font:600 13px/1 var(--sans); border:0; border-radius:999px; cursor:pointer; background:var(--pale); color:var(--ink); padding:10px 14px;
+  #offerBtn { font:600 calc(13px * var(--ts))/1 var(--sans); border:0; border-radius:999px; cursor:pointer; background:var(--pale); color:var(--ink); padding:10px 14px;
     max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; transition:background .15s, transform .1s; }
   #offerBtn:hover { background:#FFF6E8; }
   #offerBtn:active { transform:scale(.97); }
 
-  #foot { margin-top:13px; font:500 9.5px/1 var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--pale-3); }
+  #foot { margin-top:13px; font:500 calc(9.5px * var(--ts))/1 var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--pale-3); }
   #foot:empty { display:none; }
   #card[data-state="confirm"] #foot { display:none; }
 
   /* The label on the ring. */
   #chip { position:fixed; left:0; top:0; padding:6px 10px 6px 9px; border-radius:999px; background:var(--ink); color:var(--pale);
     box-shadow: inset 0 0 0 1px var(--rule), 0 6px 18px rgba(0,0,0,.35);
-    font:500 10px/1 var(--mono); letter-spacing:.14em; text-transform:uppercase; white-space:nowrap; max-width:260px; overflow:hidden; text-overflow:ellipsis;
+    font:500 calc(10px * var(--ts))/1 var(--mono); letter-spacing:.14em; text-transform:uppercase; white-space:nowrap; max-width:260px; overflow:hidden; text-overflow:ellipsis;
     opacity:0; transform:translate3d(var(--x,0px), var(--y,0px), 0) scale(.94); transition:opacity .2s ease, transform .3s cubic-bezier(.2,.9,.24,1); pointer-events:none; }
   #chip.on { opacity:1; transform:translate3d(var(--x,0px), var(--y,0px), 0); }
   #chip::before { content:""; display:inline-block; width:5px; height:5px; border-radius:50%; background:var(--live); margin-right:8px; vertical-align:1px; }
@@ -340,7 +340,7 @@
     --rule:#e6e6e6; --live:#A9573A; --err:#0a0a0a;
     --sans:"Tailzu Geist","Noto Sans Devanagari",-apple-system,"Segoe UI",system-ui,sans-serif;
     --serif:var(--sans); --mono:var(--sans);
-    --w:340px; --r:18px;
+    --w:calc(340px * var(--ts)); --r:18px;
   }
   :root.bots #card { box-shadow: inset 0 0 0 1px var(--rule), 0 18px 44px -14px rgba(0,0,0,.22), 0 3px 10px rgba(0,0,0,.06); }
   /* The card's own window (ask.js companion) is cut to the card, 6px round it (messages.js companionParts): a long shadow
@@ -355,23 +355,23 @@
   :root.bots #card[data-state="thinking"] #lamp { background:var(--live); }
   :root.bots #card[data-state="confirm"] #lamp, :root.bots #card[data-state="permission"] #lamp { background:var(--pale); }
   :root.bots #card[data-state="done"] #lamp { background:transparent; box-shadow:inset 0 0 0 1.5px var(--pale); }
-  :root.bots #eyebrow { font:400 14px/1.2 "Tailzu Geist SemiBold", var(--sans); letter-spacing:-.1px; text-transform:none; color:var(--pale); }
+  :root.bots #eyebrow { font:400 calc(14px * var(--ts))/1.2 "Tailzu Geist SemiBold", var(--sans); letter-spacing:-.1px; text-transform:none; color:var(--pale); }
   :root.bots #card[data-state="confirm"] #eyebrow, :root.bots #card[data-state="permission"] #eyebrow,
   :root.bots #card[data-state="error"] #eyebrow { color:var(--pale); }
-  :root.bots #app { font:400 12px/1.2 var(--sans); letter-spacing:0; text-transform:none; color:var(--pale-3); }
-  :root.bots #badge { font:400 11px/1 var(--sans); letter-spacing:0; text-transform:none; color:var(--pale-2); background:var(--ink-2); box-shadow:none; }
+  :root.bots #app { font:400 calc(12px * var(--ts))/1.2 var(--sans); letter-spacing:0; text-transform:none; color:var(--pale-3); }
+  :root.bots #badge { font:400 calc(11px * var(--ts))/1 var(--sans); letter-spacing:0; text-transform:none; color:var(--pale-2); background:var(--ink-2); box-shadow:none; }
   :root.bots #badge::before { box-shadow:inset 0 0 0 1px var(--pale-2); }
   :root.bots #close { width:28px; height:28px; color:var(--pale-3); }
   :root.bots #close:hover { background:var(--ink-2); color:var(--pale); }
-  :root.bots #heard { margin-top:10px; font:400 12.5px/1.4 var(--sans); color:var(--pale-3); }
-  :root.bots #say { font:400 15px/1.45 "Tailzu Geist Medium", var(--sans); letter-spacing:0; color:var(--pale); }
-  :root.bots #steps li { font:400 13.5px/1.35 var(--sans); }
-  :root.bots #steps li i { font:400 10px/1 var(--sans); }
+  :root.bots #heard { margin-top:10px; font:400 calc(12.5px * var(--ts))/1.4 var(--sans); color:var(--pale-3); }
+  :root.bots #say { font:400 calc(15px * var(--ts))/1.45 "Tailzu Geist Medium", var(--sans); letter-spacing:0; color:var(--pale); }
+  :root.bots #steps li { font:400 calc(13.5px * var(--ts))/1.35 var(--sans); }
+  :root.bots #steps li i { font:400 calc(10px * var(--ts))/1 var(--sans); }
   :root.bots #steps li[data-s="failed"] i { border-color:var(--pale); color:var(--pale); }
-  :root.bots #ask .what { font:400 11px/1.3 "Tailzu Geist SemiBold", var(--sans); letter-spacing:.4px; color:var(--pale-3); }
-  :root.bots #ask blockquote, :root.bots #permitText { border-left:0; background:var(--ink-2); border-radius:12px; padding:9px 12px; font:400 14px/1.4 var(--sans); color:var(--pale); }
+  :root.bots #ask .what { font:400 calc(11px * var(--ts))/1.3 "Tailzu Geist SemiBold", var(--sans); letter-spacing:.4px; color:var(--pale-3); }
+  :root.bots #ask blockquote, :root.bots #permitText { border-left:0; background:var(--ink-2); border-radius:12px; padding:9px 12px; font:400 calc(14px * var(--ts))/1.4 var(--sans); color:var(--pale); }
   /* The pills: one ink primary, the rest outline, 44 tall (STYLE.md). */
-  :root.bots #ask button, :root.bots #permit button, :root.bots #offerBtn { font:400 14px/1 "Tailzu Geist Medium", var(--sans); height:44px; padding:0 18px; border-radius:22px; }
+  :root.bots #ask button, :root.bots #permit button, :root.bots #offerBtn { font:400 calc(14px * var(--ts))/1 "Tailzu Geist Medium", var(--sans); height:44px; padding:0 18px; border-radius:22px; }
   :root.bots #yes, :root.bots #once, :root.bots #offerBtn, :root.bots #card[data-risk="always"] #yes { background:#0a0a0a; color:#ffffff; }
   :root.bots #yes:hover, :root.bots #once:hover, :root.bots #offerBtn:hover { background:#3d3d3d; }
   :root.bots #edit, :root.bots #always { background:#ffffff; color:var(--pale); box-shadow:inset 0 0 0 1px #d4d4d4; }
@@ -379,15 +379,15 @@
   :root.bots #no, :root.bots #notnow { background:#ffffff; color:var(--pale); box-shadow:inset 0 0 0 1px #d4d4d4; }
   :root.bots #no:hover, :root.bots #notnow:hover { background:var(--ink-2); color:var(--pale); }
   :root.bots #ask .row, :root.bots #permit .row { gap:8px; flex-wrap:wrap; }
-  :root.bots #ask kbd { font:400 11px/1 var(--sans); letter-spacing:0; text-transform:none; color:var(--pale-3); }
-  :root.bots #note { font:400 12.5px/1.4 var(--sans); color:var(--pale-2); }
-  :root.bots #foot { font:400 11px/1.3 var(--sans); letter-spacing:0; text-transform:none; color:var(--pale-3); }
+  :root.bots #ask kbd { font:400 calc(11px * var(--ts))/1 var(--sans); letter-spacing:0; text-transform:none; color:var(--pale-3); }
+  :root.bots #note { font:400 calc(12.5px * var(--ts))/1.4 var(--sans); color:var(--pale-2); }
+  :root.bots #foot { font:400 calc(11px * var(--ts))/1.3 var(--sans); letter-spacing:0; text-transform:none; color:var(--pale-3); }
   :root.bots #chip { background:#ffffff; color:var(--pale); box-shadow:inset 0 0 0 1px var(--rule), 0 6px 18px rgba(0,0,0,.14);
-    font:400 12px/1 "Tailzu Geist Medium", var(--sans); letter-spacing:0; text-transform:none; }
+    font:400 calc(12px * var(--ts))/1 "Tailzu Geist Medium", var(--sans); letter-spacing:0; text-transform:none; }
   :root.bots #chip::before { background:#0a0a0a; }
   :root.bots #chat, :root.bots #steps { scrollbar-color:rgba(10,10,10,.2) transparent; }
-  :root.bots #turns .q, :root.bots #card[data-convo] #heard { background:var(--ink-2); box-shadow:none; font:400 14px/1.4 var(--sans); color:var(--pale); }
-  :root.bots #turns .a { font:400 14px/1.45 var(--sans); }
+  :root.bots #turns .q, :root.bots #card[data-convo] #heard { background:var(--ink-2); box-shadow:none; font:400 calc(14px * var(--ts))/1.4 var(--sans); color:var(--pale); }
+  :root.bots #turns .a { font:400 calc(14px * var(--ts))/1.45 var(--sans); }
   :root.bots #mute, :root.bots #speak { width:28px; height:28px; }
   :root.bots #speak:hover { background:var(--ink-2); box-shadow:none; }
   :root.bots #mute:hover, :root.bots #mute[aria-pressed="true"] { background:var(--ink-2); box-shadow:none; }
@@ -407,7 +407,7 @@
   body.demo .mock .side p { margin:0 0 6px; padding:6px 8px; border-radius:6px; color:#4A4239; }
   body.demo .mock .side p.on { background:#ECE6DC; color:#1B1712; font-weight:600; }
   body.demo .mock .page { position:absolute; left:214px; top:96px; right:24px; }
-  body.demo .mock .page h2 { margin:0 0 10px; font-size:22px; }
+  body.demo .mock .page h2 { margin:0 0 10px; font-size:calc(22px * var(--ts)); }
   body.demo .mock .page .ln { height:10px; border-radius:5px; background:#EFEAE2; margin:10px 0; }
   body.demo .mock .composer { position:absolute; left:214px; right:24px; bottom:22px; height:46px; border:1px solid #DDD5C9; border-radius:10px; display:flex; align-items:center; padding:0 12px; color:#9A9083; }
   body.demo .menubar { position:fixed; left:0; top:0; right:0; height:25px; background:rgba(246,243,238,.92); display:flex; align-items:center; gap:2px; padding:0 10px;
@@ -425,7 +425,7 @@
   /* Something by the pill: a slideshow's controls at the bottom of the screen. */
   body.demo .dockbar { position:fixed; left:50%; bottom:132px; transform:translateX(-50%); display:flex; align-items:center; gap:4px; padding:5px;
     border-radius:12px; background:rgba(255,255,255,.94); box-shadow:0 1px 0 rgba(0,0,0,.05), 0 10px 28px rgba(0,0,0,.16);
-    font:500 13px/1 -apple-system,"Segoe UI",system-ui,sans-serif; color:#3A332C; }
+    font:500 calc(13px * var(--ts))/1 -apple-system,"Segoe UI",system-ui,sans-serif; color:#3A332C; }
   body.demo .dockbar span { padding:8px 11px; border-radius:8px; }
   body.demo .dockbar span.n { color:#8A8076; font-variant-numeric:tabular-nums; }
   body.demo .dockbar span.primary { background:#2F6BFF; color:#fff; font-weight:600; }
@@ -433,11 +433,11 @@
      at a time from the bottom up, as chat apps' do, and a document. */
   body.demo .mock.chat .page { top:62px; }
   body.demo .mock .msg { display:flex; gap:12px; margin:0 0 16px; }
-  body.demo .mock .msg i { flex:none; width:36px; height:36px; border-radius:8px; color:#fff; font:600 15px/36px -apple-system,"Segoe UI",system-ui,sans-serif; font-style:normal; text-align:center; }
-  body.demo .mock .msg b { font-size:14.5px; }
-  body.demo .mock .msg time { margin-left:8px; font-size:12px; color:#9A9083; }
-  body.demo .mock .msg p { margin:3px 0 0; font-size:14.5px; }
-  body.demo .mock.chat .composer { height:auto; min-height:46px; box-sizing:border-box; align-items:flex-end; padding:11px 8px 8px 14px; color:#1B1712; font-size:14.5px; line-height:22px; }
+  body.demo .mock .msg i { flex:none; width:36px; height:36px; border-radius:8px; color:#fff; font:600 calc(15px * var(--ts))/36px -apple-system,"Segoe UI",system-ui,sans-serif; font-style:normal; text-align:center; }
+  body.demo .mock .msg b { font-size:calc(14.5px * var(--ts)); }
+  body.demo .mock .msg time { margin-left:8px; font-size:calc(12px * var(--ts)); color:#9A9083; }
+  body.demo .mock .msg p { margin:3px 0 0; font-size:calc(14.5px * var(--ts)); }
+  body.demo .mock.chat .composer { height:auto; min-height:46px; box-sizing:border-box; align-items:flex-end; padding:11px 8px 8px 14px; color:#1B1712; font-size:calc(14.5px * var(--ts)); line-height:22px; }
   body.demo .mock.chat .composer .text { position:relative; flex:1; min-width:0; padding-bottom:2px; }
   body.demo .mock.chat .composer .ph { position:absolute; left:3px; top:0; color:#9A9083; pointer-events:none; }
   body.demo .mock.chat .composer em { flex:none; margin-left:12px; }
@@ -445,7 +445,7 @@
   @keyframes caret { 50% { opacity:0; } }
   body.demo .mock.doc .page { top:56px; bottom:22px; }
   body.demo .mock .sheet { height:100%; box-sizing:border-box; padding:24px 34px; border-radius:8px; background:#fff; box-shadow:inset 0 0 0 1px #ECE7DF; font:15px/25px -apple-system,"Segoe UI",system-ui,sans-serif; color:#2A241E; overflow:hidden; }
-  body.demo .mock .sheet h2 { font-size:22px; margin:0 0 12px; color:#1B1712; }
+  body.demo .mock .sheet h2 { font-size:calc(22px * var(--ts)); margin:0 0 12px; color:#1B1712; }
   body.demo .mock .sheet p { margin:0 0 14px; }
   /* …and over a dark app: a code editor's colours. */
   body.demo.dark { background:#141619; }
@@ -523,6 +523,7 @@
 <script src="tether.js"></script>
 <script src="peek.js"></script>
 <script src="pen.js"></script>
+<script src="board.js"></script>
 <script src="frame.js"></script>
 <script src="speech.js"></script>
 <script src="messages.js"></script>

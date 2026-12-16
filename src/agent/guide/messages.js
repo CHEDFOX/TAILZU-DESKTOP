@@ -92,6 +92,8 @@ function hide() {
   // thread's end and the thread is pulled down into the pill (lifeAt).
   chip.classList.remove("on");
   fadeMarks();
+  // A lesson's board goes with the card (board.js).
+  if (typeof boardCommand === "function") boardCommand({ close: true });
   startLife(false);
   // Let clicks through, and forget the pointer was on the card: the next card that comes up under a pointer that has not
   // moved must ask to take clicks again. Kept "inside", it never asked, and its buttons let every click through to the
@@ -103,6 +105,19 @@ function hide() {
 const handlers = {
   show,
   hide,
+  /**
+   * THE SERVER'S UI COMMANDS, as ask.js passes them on (agent "ui"): the card's text size here, in the card's half; a
+   * board in the marks layer (board.js). An act this page does not know is nothing: a newer server's, for a newer page.
+   */
+  ui: (m) => {
+    const d = m && m.data && typeof m.data === "object" ? m.data : {};
+    if (m.act === "text" && LAYER !== "marks") {
+      const s = Number(d.scale);
+      if (Number.isFinite(s) && s >= 0.75 && s <= 2) document.documentElement.style.setProperty("--ts", String(s));
+      return;
+    }
+    if (m.act === "board" && LAYER !== "card" && typeof boardCommand === "function") boardCommand(d);
+  },
   // Where the pill is, in this window's coordinates, for the card to grow
   // out of and stay tied to; null when no question has it here (a seed of
   // the guide's own instead, or with `seed: false` nothing: the card is

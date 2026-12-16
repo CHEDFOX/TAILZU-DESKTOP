@@ -131,7 +131,7 @@ function makeMark(m) {
   const amp = K.num("desktop.guide.inkWobble", 1.2);
   // Around a thing: its frame (`at` as a frame is taken as one too).
   const frame = asFrame(m.frame) || asFrame(m.at);
-  const out = { id, kind, strokes: [], len: 0, fill: null, sweep: null, disc: null, label: null, spots: null, bounds: null, areas: [], path: null, start: 0, dur: 0, fadeAt: 0 };
+  const out = { id, kind, strokes: [], len: 0, fill: null, sweep: null, disc: null, label: null, spots: null, bounds: null, areas: [], path: null, start: 0, dur: 0, fadeAt: 0, board: m.board === true };
   const raw = [];
   switch (kind) {
     case "box": {
@@ -304,7 +304,8 @@ function makeMark(m) {
   }
   const text = typeof m.text === "string" ? m.text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim().slice(0, 48) : "";
   if (text) {
-    const size = K.num("desktop.guide.labelSize", 19);
+    // A board's writing has its own size (board.js); a note on the screen the server's one.
+    const size = m.board && isNum(m.size) ? clamp(m.size, 12, 72) : K.num("desktop.guide.labelSize", 19);
     ctx.save(); ctx.font = labelFont(size); const tw = ctx.measureText(text).width; ctx.restore();
     out.label = { text, size, w: Math.ceil(tw) + 16, h: Math.round(size * 1.12) + 4, x: 0, y: 0, rot: (rnd() - .6) * 3.2 * Math.PI / 180, writeMs: Math.min(620, 140 + text.length * 30), at: 0 };
   } else if (kind === "label") return null;
@@ -363,6 +364,8 @@ function placeLabel(m) {
     return true;
   };
   const spots = m.spots ? m.spots(L.w, L.h) : [];
+  // A board's writing goes where the lesson put it: its layout is the drawing (board.js).
+  if (m.board && spots.length) { L.placed = true; L.x = spots[0][0]; L.y = spots[0][1]; return; }
   // Marks inside a picture being looked at keep their labels inside it:
   // each spot that would straddle its edge is tried again moved in.
   if (S.ring && S.ring.tentative) {
@@ -393,7 +396,7 @@ function relabel() {
   const b = S.box, c = S.chipBox;
   for (const m of marks) {
     const L = m.label;
-    if (!L || m.fadeAt) continue;
+    if (!L || m.fadeAt || m.board) continue;
     const onCard = b && L.x < b.x + b.w + 6 && L.x + L.w > b.x - 6 && L.y < b.y + b.h + 6 && L.y + L.h > b.y - 62;
     const onChip = c && L.x < c.x + c.w + 6 && L.x + L.w > c.x - 6 && L.y < c.y + c.h + 6 && L.y + L.h > c.y - 6;
     if (!L.placed || onCard || onChip) placeLabel(m);
@@ -417,14 +420,17 @@ function addMark(m) {
   // gone, not where it was: placed first, every spot of a label by the
   // card was under it, and it went a long way off for room that was
   // about to be there.
-  if (S.docked) place(false);
+  // A board's writing is where the lesson put it, whatever the card does (board.js).
+  if (mk.board) { if (mk.label) placeLabel(mk); }
+  else if (S.docked) place(false);
   else if (mk.label) placeLabel(mk);
   // A number that lands on the ring's corner moves the ring's label past
   // it (placeChip), and a label of a mark's that the ring's label now
   // covers moves off it.
   if (mk.disc && S.chipBox) { placeChip(); relabel(); }
   // So many and no more: the oldest go first.
-  const max = Math.max(1, K.num("desktop.guide.inkMax", 24));
+  // A lesson's board holds more than a screen's notes (board.js).
+  const max = Math.max(1, typeof BOARD === "object" && BOARD.on ? K.num("desktop.board.inkMax", 90) : K.num("desktop.guide.inkMax", 24));
   let live = marks.filter((x) => !x.fadeAt);
   while (live.length > max) { live[0].fadeAt = ms; live = live.slice(1); }
   wake();
@@ -536,14 +542,18 @@ function drawPins(ms) {
     ctx.save();
     ctx.globalAlpha = a;
     ctx.translate(L.x + L.w / 2, L.y + L.h / 2); ctx.rotate(L.rot);
-    ctx.beginPath(); ctx.roundRect(-L.w / 2, -L.h / 2, L.w, L.h, 8);
-    ctx.fillStyle = "rgba(15,13,11,.86)"; ctx.fill();
-    ctx.strokeStyle = "rgba(243,226,198,.14)"; ctx.lineWidth = 1; ctx.stroke();
+    // On the screen a label is a tag, dark under its words so they read over anything; on a board (board.js) it is
+    // writing, straight on the slate.
+    if (!m.board) {
+      ctx.beginPath(); ctx.roundRect(-L.w / 2, -L.h / 2, L.w, L.h, 8);
+      ctx.fillStyle = "rgba(15,13,11,.86)"; ctx.fill();
+      ctx.strokeStyle = "rgba(243,226,198,.14)"; ctx.lineWidth = 1; ctx.stroke();
+    }
     // The words, written out left to right.
     const wk = reduced ? 1 : outCubic((ms - L.at - 60) / L.writeMs);
     if (wk > 0) {
       ctx.beginPath(); ctx.rect(-L.w / 2, -L.h / 2 - 6, 6 + (L.w - 8) * wk, L.h + 12); ctx.clip();
-      ctx.fillStyle = "#F3E2C6"; ctx.font = labelFont(L.size); ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillStyle = m.board && BOTS() ? "#0a0a0a" : "#F3E2C6"; ctx.font = labelFont(L.size); ctx.textAlign = "left"; ctx.textBaseline = "middle";
       ctx.fillText(L.text, -L.w / 2 + 8, 1);
     }
     ctx.restore();

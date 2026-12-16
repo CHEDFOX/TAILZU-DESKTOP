@@ -690,6 +690,10 @@ function createAgent(deps) {
       ...(typeof d.open === "function" && bool("desktop.agent.openUrl", true) ? ["OpenUrl"] : []),
       // CardOnDemand: the card stays closed until it is wanted (ask.js), so the planner may open it (CARD) when they ask to see it.
       ...(typeof guide.card === "function" && bool("desktop.agent.cardOnDemand", true) ? ["CardOnDemand"] : []),
+      // UiEvents: what they say about Ask itself (don't speak, bigger, open the card) comes back as ui events (guide.ui).
+      ...(typeof guide.ui === "function" && bool("desktop.agent.uiEvents", true) ? ["UiEvents"] : []),
+      // UiBoard: "explain the Pythagorean theorem" is taught on a board over the screen (guide/board.js), drawn as it is said.
+      ...(typeof guide.ui === "function" && bool("desktop.agent.uiEvents", true) && bool("desktop.board.on", true) ? ["UiBoard"] : []),
       // PictureHands: a step may carry a picture of the window to act on, and get back clicks and drags at places in it.
       ...(canPicture && typeof driver.clickAt === "function" && bool("desktop.agent.hands", true) ? ["PictureHands"] : [])];
     if (caps.length) req.capabilities = caps;
@@ -1040,6 +1044,11 @@ function createAgent(deps) {
         break;
       case "flow":
         takeFlow(run, ev);
+        break;
+      case "ui":
+        // What they told Ask about itself (don't speak, bigger, a board for a lesson): ask.js does voice and text size, and
+        // passes every other act to its pages unread. Display only, like a mark: nothing here touches the screen.
+        if (ev.v === 1 && typeof ev.act === "string" && ev.act) tell(run, "ui", ev.act, ev.data && typeof ev.data === "object" ? ev.data : {});
         break;
       default: break;   // a newer server's event this build does not know
     }
