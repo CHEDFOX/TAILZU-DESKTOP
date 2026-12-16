@@ -690,6 +690,8 @@ function createAgent(deps) {
       ...(typeof d.open === "function" && bool("desktop.agent.openUrl", true) ? ["OpenUrl"] : []),
       // CardOnDemand: the card stays closed until it is wanted (ask.js), so the planner may open it (CARD) when they ask to see it.
       ...(typeof guide.card === "function" && bool("desktop.agent.cardOnDemand", true) ? ["CardOnDemand"] : []),
+      // VoiceTags: its voice makes feelings and sounds ([warmly], [chuckles]: ask.js voiceOf, the server's /v1/agent/voice).
+      ...(bool("desktop.agent.askVoice", true) && bool("desktop.agent.speak", true) ? ["VoiceTags"] : []),
       // UiEvents: what they say about Ask itself (don't speak, bigger, open the card) comes back as ui events (guide.ui).
       ...(typeof guide.ui === "function" && bool("desktop.agent.uiEvents", true) ? ["UiEvents"] : []),
       // UiBoard: "explain the Pythagorean theorem" is taught on a board over the screen (guide/board.js), drawn as it is said.
@@ -1005,7 +1007,10 @@ function createAgent(deps) {
         const text = squash(ev.text);
         if (!text) break;
         run.says += 1;
-        tell(run, "say", clip(text, 240), sayOpts(typeof ev.locale === "string" ? ev.locale : "", ev.append === true));
+        const o = sayOpts(typeof ev.locale === "string" ? ev.locale : "", ev.append === true);
+        // As it is to be heard, with its feelings and sounds ([warmly], [chuckles]): for Ask's own voice only, never the card.
+        if (typeof ev.spoken === "string" && ev.spoken.trim()) o.spoken = clip(squash(ev.spoken), 600);
+        tell(run, "say", clip(text, 240), o);
         break;
       }
       case "point": {
