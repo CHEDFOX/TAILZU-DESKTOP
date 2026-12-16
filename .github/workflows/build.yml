@@ -254,6 +254,29 @@ jobs:
           $code = $LASTEXITCODE
           Get-Content $env:GUIDE_CLICKS_LOG
           exit $code
+      # Is Blip seen? Ask's own windows (Blip over the pill, the card, the dictation's peek) read off the real screen
+      # (scripts/guideDraws.js). The server holds those windows off while they draw nothing on Windows
+      # (TAILZU-BACKEND desktopFlags.ts); this says whether they do. It only reports for now: the pictures are kept.
+      - name: Look for Blip on the screen
+        timeout-minutes: 4
+        continue-on-error: true
+        run: |
+          $fail = 0
+          foreach ($scale in @("1", "1.25", "1.5")) {
+            $env:GUIDE_DRAWS_SCALE = $scale
+            $env:GUIDE_DRAWS_DIR = "$env:RUNNER_TEMP\guide-draws\scale-$scale"
+            npx electron scripts/guideDraws.js
+            if ($LASTEXITCODE -ne 0) { $fail = 1 }
+            Write-Output "== at scale $scale"
+            Get-Content "$env:GUIDE_DRAWS_DIR\guide-draws.log"
+          }
+          exit $fail
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guide-draws-win
+          path: ${{ runner.temp }}\guide-draws
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: Tailzu-win

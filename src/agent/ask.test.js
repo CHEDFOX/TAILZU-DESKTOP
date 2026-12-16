@@ -199,11 +199,13 @@ function harness(opts = {}) {
     openExternal: opts.openExternal,
     screenSettings: opts.screenSettings,
     pillBlip: opts.pillBlip,
+    note: opts.note,
+    event: opts.event,
     blipAway: opts.blipAway,
     // Electron's globalShortcut, when a test plays the mute key.
     globalShortcut: opts.globalShortcut,
   });
-  return { setPoint: (f) => { screenPoint = f; }, ask, sent, recorder, log, windows, requests, speakCalls, taskCalls, ipc, actions, calls, allowed, deps: () => deps,
+  return { knobs, setPoint: (f) => { screenPoint = f; }, ask, sent, recorder, log, windows, requests, speakCalls, taskCalls, ipc, actions, calls, allowed, deps: () => deps,
     heardCalls: () => calls.filter((c) => c[0] === "heard"),
     previews: () => calls.filter((c) => c[0] === "preview").map((c) => c[1]),
     types: () => sent.map((m) => m.type),
@@ -3349,11 +3351,17 @@ test("a conversation: the second answer comes into the same card, below the firs
   const says = h.sent.filter((m) => m.type === "say").map((m) => m.text);
   assert.deepStrictEqual(says, ["Top right.", "Bottom right, by the box."], "both answers, in order, in one card");
   assert.ok(!t.includes("hide"));
-  // Step 0 of a new run: the server keeps the conversation, and nothing of the first run's goes as its history.
+  // Step 0 of a new run: nothing of the first run's steps goes as its history. The server keeps nothing between runs, so
+  // the conversation goes with it instead: the first question and its answer (agent.js thread), and the first carried none.
   const [a, b] = h.requests.map((r) => r.req);
   assert.notStrictEqual(a.runId, b.runId);
   assert.strictEqual(b.step, 0);
   assert.strictEqual(b.history, undefined);
+  assert.strictEqual(a.thread, undefined);
+  assert.strictEqual(b.thread.length, 1);
+  assert.strictEqual(b.thread[0].answered, "Top right.");
+  assert.ok(b.thread[0].asked, "the first question's words go with it");
+  assert.strictEqual(h.calls.filter((c) => c[0] === "begin").map((c) => !!c[1].thread).join(), "false,true");
   // And listening again after that one too.
   await until(() => h.starts() === 3);
 });
@@ -3765,12 +3773,77 @@ async function splitRun(opts = {}) {
   const blip = [];
   const h = harness(Object.assign({ split: true, mute: true, blipAway: (on) => blip.push(on) }, opts));
   await h.ask.tap();
+  const cardWin = h.windows.find((w) => w.query && w.query.layer === "card");
+  // Its page has drawn him (guide/body.js) and says so: the pill lets go of him.
+  h.ipc.emit("guide:blip", { sender: cardWin.webContents }, "out");
   h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
   await until(() => h.sent.some((m) => m.type === "state" && m.state === "done"));
   const overlay = h.windows.find((w) => w.query && w.query.layer === "marks");
-  const cardWin = h.windows.find((w) => w.query && w.query.layer === "card");
   return { h, overlay, cardWin, blip };
 }
+
+test("split, the whole Blip: the app tells his page what there is and does what it asks; the page decides the rest", async () => {
+  const blip = [];
+  const at = { x: WORK.x + 700, y: WORK.y + WORK.height - 20 };
+  const h = harness({ split: true, mute: true, pillBlip: () => at, blipAway: (on) => blip.push(on),
+    knobs: { "desktop.agent.thread": false, "desktop.guide.foldMs": 0, "desktop.guide.homeMaxMs": 60000 } });
+  await h.ask.tap();
+  const cardWin = h.windows.find((w) => w.query && w.query.layer === "card");
+  const got = (type) => (cardWin.got || []).filter((m) => m.type === type);
+  // Told before the question: its window, the work area, where Blip is now, and every spot with what it would cover.
+  await until(() => got("where").length && got("show").length, 1500);
+  const where = got("where")[0];
+  assert.ok(where, "a where message");
+  assert.ok((cardWin.got || []).findIndex((m) => m.type === "where") < (cardWin.got || []).findIndex((m) => m.type === "show"), "before the show");
+  assert.deepStrictEqual(where.pillBlip, { x: at.x, y: at.y, edge: false });
+  assert.ok(where.spots.length >= 3 && where.spots.every((q) => Number.isFinite(q.cx) && Number.isFinite(q.bottom) && Number.isFinite(q.cost)));
+  assert.ok(where.win && where.work && where.colW > 0);
+  // The app moves nothing of its own accord, and the pill keeps him until his page says so.
+  await sleep(80);
+  assert.deepStrictEqual(blip, [], "the pill keeps him");
+  // His page: the window's floor to where Blip is (a jump), answered with "moved".
+  h.ipc.emit("guide:go", { sender: cardWin.webContents }, { cx: at.x, bottom: at.y + 2, ms: 0, tok: 7 });
+  const b = () => cardWin.bounds || cardWin.o;
+  assert.ok(Math.abs(b().x + b().width / 2 - at.x) <= 1 && Math.abs(b().y + b().height - (at.y + 2)) <= 1, "its floor where he stands");
+  assert.strictEqual(got("moved").at(-1).tok, 7);
+  // Drawn there: the pill lets go. Nobody else's window can say so.
+  h.ipc.emit("guide:blip", { sender: {} }, "out");
+  assert.deepStrictEqual(blip, [], "only its own page");
+  h.ipc.emit("guide:blip", { sender: cardWin.webContents }, "out");
+  assert.deepStrictEqual(blip, [true]);
+  // Gone: told where home is now; walked there by its page, then handed back.
+  const before = got("where").length;
+  h.ask.cancel("test");
+  await until(() => got("where").length > before, 2000);
+  assert.deepStrictEqual(blip, [true], "not until his page says he is home");
+  h.ipc.emit("guide:blip", { sender: cardWin.webContents }, "home");
+  assert.deepStrictEqual(blip, [true, false]);
+});
+
+test("split, the whole Blip: his page never says he is home (it crashed, an old page): the app hands him back anyway", async () => {
+  const blip = [];
+  const h = harness({ split: true, mute: true, pillBlip: () => ({ x: WORK.x + 700, y: WORK.y + WORK.height - 20 }), blipAway: (on) => blip.push(on),
+    knobs: { "desktop.agent.thread": false, "desktop.guide.foldMs": 0, "desktop.guide.homeMaxMs": 500 } });
+  await h.ask.tap();
+  const cardWin = h.windows.find((w) => w.query && w.query.layer === "card");
+  h.ipc.emit("guide:blip", { sender: cardWin.webContents }, "out");
+  h.ask.cancel("test");
+  await until(() => blip.length === 2, 3000);
+  assert.deepStrictEqual(blip, [true, false]);
+});
+
+test("notes from Ask's pages to another of ours, and back: plain and small, passed on, read by nobody in between", async () => {
+  const notes = [];
+  const h = harness({ split: true, mute: true, note: (from, to, data) => notes.push({ from, to, data }) });
+  await h.ask.tap();
+  const cardWin = h.windows.find((w) => w.query && w.query.layer === "card");
+  h.ipc.emit("guide:note", { sender: cardWin.webContents }, "pill", { wave: 1 });
+  h.ipc.emit("guide:note", { sender: {} }, "pill", { wave: 2 });
+  h.ipc.emit("guide:note", { sender: cardWin.webContents }, "surface:hint", { big: "x".repeat(5000) });
+  assert.deepStrictEqual(notes, [{ from: "guide", to: "pill", data: { wave: 1 } }]);
+  h.ask.note("surface:hint", { hi: true });
+  await until(() => (cardWin.got || []).some((m) => m.type === "note" && m.from === "surface:hint" && m.data && m.data.hi === true), 1500);
+});
 
 test("split: two windows, each told its half; the screen's marks to one, the card and Blip to the other", async () => {
   const { h, overlay, cardWin, blip } = await splitRun();
@@ -3839,15 +3912,33 @@ test("split: on a Mac, with no shapes, the card's window lets clicks through exc
   assert.deepStrictEqual(cardWin.ignore.at(-1), [true, { forward: true }]);
 });
 
-test("split: the card's window goes after the fold, and the pill has its Blip back", async () => {
-  const { h, cardWin, blip } = await splitRun({ knobs: { "desktop.agent.thread": false, "desktop.guide.foldMs": 0 } });
+test("split, the peeking Blip: the card's window goes after the fold, and the pill has its Blip back", async () => {
+  // (The whole of him is taken home by his own page: "split, the whole Blip" above.)
+  const { h, cardWin, blip } = await splitRun({ knobs: { "desktop.agent.thread": false, "desktop.guide.foldMs": 0, "desktop.guide.body": false } });
   h.ask.cancel("test");
   await until(() => !cardWin.visible, 1500);
   assert.deepStrictEqual(blip, [true, false]);
 });
 
-test("split: Blip and the card stand where they cover least, and stay put for a small gain", async () => {
-  const { h, cardWin } = await splitRun({ knobs: { "desktop.agent.thread": false, "desktop.agent.doneMs": 60000, "desktop.guide.spotPointer": 0 } });
+test("split: turned on while the app runs, the next question has the card's own window (the old one is thrown away)", async () => {
+  const h = harness({ split: true, mute: true, knobs: { "desktop.guide.companion": false, "desktop.agent.thread": false, "desktop.guide.foldMs": 0 } });
+  await h.ask.tap();
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.sent.some((m) => m.type === "state" && m.state === "done"));
+  assert.ok(!h.windows.some((w) => w.query && w.query.layer), "docked: one window, no layers");
+  const docked = h.windows[0];
+  h.ask.cancel("test");
+  await sleep(300);
+  h.knobs["desktop.guide.companion"] = true;
+  await h.ask.tap();
+  await until(() => h.windows.some((w) => w.query && w.query.layer === "card"), 1500);
+  assert.ok(docked.destroyed, "the docked window went");
+  assert.ok(h.windows.find((w) => w.query && w.query.layer === "card").visible, "the card's own window is up");
+});
+
+test("split, the peeking Blip: he and the card stand where they cover least, and stay put for a small gain", async () => {
+  // (The whole of him is told what each spot covers and his page chooses: "split, the whole Blip" above.)
+  const { h, cardWin } = await splitRun({ knobs: { "desktop.agent.thread": false, "desktop.agent.doneMs": 60000, "desktop.guide.spotPointer": 0, "desktop.guide.body": false } });
   // Where it was made, or last put (the fake window keeps what it was made with in `o`).
   const at = () => { const b = cardWin.bounds || cardWin.o; return { cx: b.x + b.width / 2, bottom: b.y + b.height }; };
   // Little on the screen: the bottom right, on the work area's floor.

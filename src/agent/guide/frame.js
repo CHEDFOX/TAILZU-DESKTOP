@@ -95,6 +95,67 @@ const ROAM = { f: 0, from: 0, to: 0, phase: "up", at: 0, next: 0, dur: 0, entry:
 const rnd = (a, b) => a + Math.random() * (b - a);
 const easeInOut = (k) => (k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 function blipH() { return Math.max(24, K.num("desktop.guide.blipHeight", 84)); }
+/**
+ * BLIP GROWS WHEN HE IS WANTED (the card's own window only). Over the pill with the card closed, Blip is all there is to see,
+ * and a listening, a thinking and a speaking Blip of the same size read as the same Blip. So he grows when he is called, and
+ * stays grown while he listens (desktop.guide.growListening), works it out (growThinking) and answers out loud
+ * (growSpeaking); muted, paused, or with the answer said, he settles back. Eased, never a jump; reduced motion: at once.
+ */
+// HE GROWS WHILE HE IS WITH YOU (the card's own window): called up he is a little bigger than at rest, bigger still while he
+// listens, and in between while he answers or works it out, so each part of a conversation looks like itself even with the
+// card closed. On a spring, so being called is a small pop rather than a slide.
+/** The whole of him is up in the card's own window (body.js, loaded after this file: a frame can come first). */
+function bodyUp() { return typeof bodyOn === "function" && bodyOn() && BODY.out; }
+let GROW = 1, GROW_V = 0;
+function growTarget() {
+  if (!CARD_LAYER || !S.shown) return 1;
+  if (typeof blipSpeaking !== "undefined" && blipSpeaking) return K.num("desktop.guide.growSpeaking", 2);
+  if (S.state === "listening") return K.num("desktop.guide.growListening", 2.2);
+  if (S.state === "thinking" || S.state === "doing") return K.num("desktop.guide.growThinking", 1.9);
+  return K.num("desktop.guide.growCalled", 1.9);
+}
+function stepGrow(dt) {
+  const to = Math.max(.6, Math.min(2.2, growTarget()));
+  if (reduced || !dt) { GROW = reduced ? to : GROW; GROW_V = 0; }
+  else {
+    // Damped a little under critical: about a twentieth past the new size, then back.
+    // (In steps of a 60th at most: a slow frame would throw the spring.)
+    for (let n = Math.ceil(dt * 60), h = dt / n, i = 0; i < n; i++) { GROW_V += ((to - GROW) * 150 - GROW_V * 17) * h; GROW += GROW_V * h; }
+    if (Math.abs(GROW - to) < .003 && Math.abs(GROW_V) < .02) { GROW = to; GROW_V = 0; }
+  }
+  const h = companionBlipH();
+  if (h !== blip.__h) { blip.__h = h; blip.size(h); }
+}
+/**
+ * HE DOES THINGS WHILE HE IS WITH YOU (the card's own window): every few seconds one of blip.js ACTS, picked by what is
+ * going on (desktop.guide.acts<State>, acts joined by +), never the same one twice running. Not while he points at
+ * something or a card asks before it acts, not with motion reduced; desktop.guide.acts off stops them.
+ */
+const ACT = { next: 0, last: "" };
+const ACTS_FOR = {
+  listening: "lean+twirl+flutter+doubletake",
+  thinking: "periscope+eyeroll+wobble+shiver+twirl",
+  speaking: "boing+wobble+wave+doubletake",
+  waiting: "duck+periscope+eyeroll+wave+boing+flutter",
+};
+function stepActs(t) {
+  const can = CARD_LAYER && !reduced && S.shown && typeof blip.act === "function" && K.bool("desktop.guide.acts", true)
+    && !(S.ring && !S.ring.tentative) && S.state !== "confirm" && S.state !== "permission" && S.state !== "error";
+  if (!can) { ACT.next = 0; return; }
+  if (!ACT.next) { ACT.next = t + K.num("desktop.guide.actFirstS", 1.4); return; }
+  if (t < ACT.next || (blip.acting && blip.acting())) return;
+  const kind = typeof blipSpeaking !== "undefined" && blipSpeaking ? "speaking"
+    : S.state === "listening" ? "listening" : S.state === "thinking" || S.state === "doing" ? "thinking" : "waiting";
+  const key = "desktop.guide.acts" + kind[0].toUpperCase() + kind.slice(1);
+  // With the card open, nothing that takes his head up into it (it hangs just above his antenna).
+  const tall = card.classList.contains("on") ? String(K.str("desktop.guide.actsTall", "periscope")).split(/[+,\s]+/) : [];
+  const pool = String(K.str(key, ACTS_FOR[kind])).split(/[+,\s]+/).filter((n) => n && n !== ACT.last && !tall.includes(n));
+  if (pool.length) { const n = pool[Math.floor(Math.random() * pool.length)]; if (blip.act(n)) ACT.last = n; }
+  const lo = K.num("desktop.guide.actEveryS", 2.8), hi = Math.max(lo, K.num("desktop.guide.actEveryMaxS", 5.5));
+  ACT.next = t + lo + Math.random() * (hi - lo);
+}
+/** His height now: in the card's own window, grown as he is (GROW); anywhere else, the knob's. */
+function companionBlipH() { return CARD_LAYER ? Math.round(blipH() * GROW) : blipH(); }
 /** Where he would be if he never roamed: on the left of the top edge, or on the right when the ring he points at is. */
 function roamHomeF(rc) {
   const right = S.ring && !S.ring.tentative && (S.ring.frame[0] + S.ring.frame[2] / 2) > rc.left + rc.width * .62;
@@ -227,12 +288,13 @@ function frame() {
   if (rc) drawRim(o, rc);
   if (!peeking && !CARD_LAYER) { drawRing(t); drawPins(ms); }
   if (rc && !CARD_LAYER) roamStep(t, rc);
+  if (CARD_LAYER) { stepGrow(dt); if (!bodyUp()) stepActs(t); }
   blip.pose(poseFor());
   // Where he stands: on the card's top edge (roaming along it), or, in the card's own window, over the pill at its foot,
   // the whole time a question is up, card or no card, holding the card up on his antenna when it is there.
-  const companion = CARD_LAYER && (S.shown || blip.shown());
+  const companion = CARD_LAYER && (S.shown || blip.shown() || bodyUp());
   if (CARD_LAYER && typeof blip.antenna === "function") {
-    blip.antenna({ len: K.num("desktop.guide.antennaLen", 1.35), reach: rc && S.cur ? [attachX(S.cur), S.cur.y + S.cur.h + 4] : null, k: rc ? o.tether : 0 });
+    blip.antenna({ len: K.num("desktop.guide.antennaLen", 1.35), reach: rc && S.cur ? [attachX(S.cur), S.cur.y + S.cur.h - K.num("desktop.guide.antennaPlugIn", 10)] : null, k: rc ? o.tether : 0 });
   }
   if (rc || companion) {
     const sp = companion ? companionSpot() : roamPlace(rc);
@@ -240,11 +302,16 @@ function frame() {
     // and a small nod, "uh-huh", each time they pause after saying something.
     const listening = S.state === "listening" && ROAM.phase === "up";
     const lean = listening && !reduced ? { tilt: -0.12 + 0.05 * Math.sin(t * 2.2) } : {};
-    // How he listens: desktop.guide.listenStyle, any of waves, ripple, spring, eye and mouth joined by + (blip.js tweak).
-    const styles = listening ? String(K.str("desktop.guide.listenStyle", "ripple+spring+eye")).toLowerCase().split(/[+,\s]+/) : [];
+    // How he listens: desktop.guide.listenStyle, any of glow, waves, ripple, spring, eye and mouth joined by + (blip.js tweak).
+    // glow+spring: his antenna lights up and springs with their syllables. The eye's ring and the ripple through his head read
+    // as a hole in him at his size, so they are off unless the server asks for them.
+    const styles = listening ? String(K.str("desktop.guide.listenStyle", "glow+spring")).toLowerCase().split(/[+,\s]+/) : [];
     const how = {};
-    for (const k of ["waves", "ripple", "spring", "eye", "mouth"]) if (styles.includes(k)) how[k] = 1;
-    if (typeof blip.tweak === "function") blip.tweak(Object.assign(lean, companion ? {} : roamTweak(t), how));
+    for (const k of ["glow", "waves", "ripple", "spring", "eye", "mouth"]) if (styles.includes(k)) how[k] = 1;
+    // Standing with you in the card's own window, his neck stretched up (desktop.guide.standNeck; 1 is the neck he was
+    // drawn with): taller, and more of him to see than a head over an edge.
+    const stand = companion && S.shown ? { neck: K.num("desktop.guide.standNeck", .9) } : {};
+    if (typeof blip.tweak === "function") blip.tweak(Object.assign(lean, stand, companion ? {} : roamTweak(t), how));
     // Speaking, his mouth follows his own voice (speech.js speechLevel), unless the server turns it off.
     if (typeof blip.talk === "function") blip.talk(K.bool("desktop.guide.talkMouth", true) ? speechLevel() : -1);
     if (typeof blip.talkStyle === "function") blip.talkStyle(K.str("desktop.guide.talkStyle", "pixels"));
@@ -266,9 +333,13 @@ function frame() {
     // It goes as the card starts to fold, not with the last of it: what
     // was still ducking would ride the shrinking card down like crumbs.
     // In the card's own window he is his own: up and down by his rise, whatever the card does.
-    ctx.save(); ctx.globalAlpha = companion ? 1 : clamp((Math.min(o.k, o.ky) - .85) / .15) * o.alpha;
-    blip.draw(ctx, sp.x, sp.y, t, dpr);
-    ctx.restore();
+    // The whole of him instead, in the card's own window (body.js): the peeking figure is still stepped, never drawn.
+    if (companion && bodyUp()) { blip.step(t); drawBody(t, ms, dt, rc, o); }
+    else {
+      ctx.save(); ctx.globalAlpha = companion ? 1 : clamp((Math.min(o.k, o.ky) - .85) / .15) * o.alpha;
+      blip.draw(ctx, sp.x, sp.y, t, dpr);
+      ctx.restore();
+    }
   } else blip.step(t);
   if (!peeking && !LAYER) drawThread(t, rc);
   // The card's voice dots: there is no card while it peeks, and a peek
@@ -276,7 +347,7 @@ function frame() {
   if (!peeking && !MARKS_LAYER) drawWave(t);
   const demoMoving = demoFrame ? demoFrame(t, dt) : false;
   hitTest();
-  const busy = S.shown || !o.over || marks.length > 0 || blip.shown() || (S.hideAt && t - S.hideAt < .6) || PK.on || demoMoving;
+  const busy = S.shown || !o.over || marks.length > 0 || blip.shown() || bodyUp() || (S.hideAt && t - S.hideAt < .6) || PK.on || demoMoving;
   if (busy) { if (!CAPTURE) raf = requestAnimationFrame(frame); }
   else ctx.clearRect(0, 0, W, H);
 }

@@ -343,6 +343,9 @@
     --w:340px; --r:18px;
   }
   :root.bots #card { box-shadow: inset 0 0 0 1px var(--rule), 0 18px 44px -14px rgba(0,0,0,.22), 0 3px 10px rgba(0,0,0,.06); }
+  /* The card's own window (ask.js companion) is cut to the card, 6px round it (messages.js companionParts): a long shadow
+     was cut there, a hard edge round the card and a grey strip down the antenna. A short one fits inside. */
+  :root[data-layer="card"] #card, :root.bots[data-layer="card"] #card { box-shadow: inset 0 0 0 1px var(--rule), 0 1px 4px rgba(0,0,0,.28); }
   :root.bots #card::before { display:none; }
   :root.bots #inner { padding:16px; }
   :root.bots header { height:28px; gap:10px; }
@@ -523,6 +526,7 @@
 <script src="frame.js"></script>
 <script src="speech.js"></script>
 <script src="messages.js"></script>
+<script src="body.js"></script>
 <script src="demo.js"></script>
 </body>
 </html>

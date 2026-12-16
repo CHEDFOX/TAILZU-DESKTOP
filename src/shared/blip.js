@@ -61,6 +61,39 @@
   //   neck   0 his neck as it is … 1 stretched as far as it goes (NECK of his height): the head far out over the edge
   const POSES = {};
 
+  /**
+   * ACTS: what he does now and then while he is with you (guide/frame.js stepActs picks them by what is going on), a
+   * little odd on purpose. Each is T seconds; at(k, e, t) says, for k (0..1 through it), what to add to his pose this
+   * frame: rise, tilt, neck (stretched up), hop, brows, lid (instead of the pose's), look ([x, y] as parts of his height,
+   * how much), hand ([x, y] from his anchor as parts of his height, how far raised: he points there). kicks: [[k, v]]
+   * flick his antenna's spring by v at k, once.
+   */
+  const env = (k, a, b) => { const x = Math.max(0, Math.min(1, k < a ? k / a : k > 1 - b ? (1 - k) / b : 1)); return x * x * (3 - 2 * x); };
+  const ACTS = {
+    // His neck goes up like a periscope; he looks left, then right, then comes down.
+    periscope: { T: 2.6, kicks: [[.12, 7], [.88, -6]], at: (k) => ({ neck: 2.4 * env(k, .2, .22), look: [.034 * Math.sin(k * TAU * 1.1), -.01, env(k, .15, .2)], brows: .35 * env(k, .2, .2), lid: 0 }) },
+    // Down, then up past where he was, a spring in him.
+    boing: { T: 1.2, kicks: [[.28, 10]], at: (k) => ({ rise: k < .28 ? -.35 * Math.sin(Math.PI * k / .56) : .22 * Math.cos((k - .28) * 22) * Math.exp(-(k - .28) * 6), hop: k > .28 ? .8 * (1 - k) : 0, brows: k > .28 ? .4 : -.2 }) },
+    // His head wobbles side to side, less and less, the antenna whipping with it.
+    wobble: { T: 1.5, kicks: [[.05, 8], [.22, -8], [.4, 7], [.58, -5]], at: (k) => ({ tilt: .62 * Math.sin(k * TAU * 3) * (1 - k), brows: .3 }) },
+    // He looks away, then snaps back to you, eye wide, with a jump.
+    doubletake: { T: 1.6, kicks: [[.42, 9]], at: (k) => (k < .4 ? { look: [.038, .004, env(k / .4, .3, 0)], tilt: .08 * env(k / .4, .3, 0) } : { look: [0, .012, 1], lid: 0, brows: .9 * env((k - .4) / .6, .05, .4), hop: k < .6 ? 1.2 : 0, rise: .1 * env((k - .4) / .6, .05, .5) }) },
+    // He ducks down behind his edge until only his eye shows, then pops back up.
+    duck: { T: 1.9, kicks: [[.62, 8]], at: (k) => ({ rise: k < .6 ? -.62 * env(k / .6, .35, 0) : -.62 * Math.max(0, 1 - (k - .6) / .12) + .12 * env((k - .6) / .4, .25, .5), look: [0, -.02, k < .6 ? 1 : 0], hop: k > .62 && k < .8 ? 1 : 0 }) },
+    // A slow eye roll, all the way round, half a lid.
+    eyeroll: { T: 1.7, kicks: [[.5, 5]], at: (k) => ({ look: [.034 * Math.cos(Math.PI / 2 + k * TAU), -.028 * Math.sin(Math.PI / 2 + k * TAU), env(k, .15, .15)], lid: .3 * env(k, .2, .2), tilt: .09 * Math.sin(Math.PI * k), brows: .25 }) },
+    // His antenna twirls, flicked again and again, and he looks up at it.
+    twirl: { T: 1.8, kicks: [[.05, 9], [.17, -11], [.29, 12], [.41, -12], [.53, 11], [.65, -9], [.77, 6]], at: (k) => ({ look: [-.012, -.03, env(k, .15, .2)], tilt: .06 * Math.sin(k * TAU * 2), brows: .5 }) },
+    // A wave: his hand up beside him, waggling.
+    wave: { T: 1.9, at: (k, e) => ({ hand: [.55 + .16 * Math.sin(e * TAU * 2.6), -.9, env(k, .15, .2)], brows: .5, tilt: -.06 * env(k, .2, .2) }) },
+    // A shiver through him, eye half shut.
+    shiver: { T: 1.1, kicks: [[.1, 4], [.3, -4], [.5, 4], [.7, -3]], at: (k, e) => ({ tilt: .1 * Math.sin(e * 75) * env(k, .1, .3), lid: .45 * env(k, .1, .2), rise: -.05 * env(k, .1, .3) }) },
+    // Listening hard: he leans in, neck out a little, brow up.
+    lean: { T: 2.4, at: (k) => ({ tilt: -.2 * env(k, .25, .3), neck: 1.45 * env(k, .25, .3), brows: .55 * env(k, .25, .3), look: [-.006, .014, env(k, .25, .3)], lid: 0 }) },
+    // Two quick blinks and a raised brow: he heard something.
+    flutter: { T: 1, at: (k) => ({ lid: (k > .1 && k < .2) || (k > .32 && k < .42) ? 1 : 0, brows: .7 * env(k, .1, .3), rise: .06 * env(k, .4, .4) }) },
+  };
+
   const NECK = .42;
 
   function createBlip(opts) {
@@ -76,7 +109,7 @@
     let still = false;        // reduced motion: no bob, no sway, no hop, no nod
     // A moment's change to the pose he is in, from the card's choreography (guide/frame.js ROAM): `rise` no higher than
     // this (just his antenna over the edge as he travels along it, just his eye as he sneaks up), a `hop`, a `tilt` added.
-    const tw = { rise: null, hop: 0, tilt: 0, waves: 0, ripple: 0, spring: 0, eye: 0, mouth: 0 };
+    const tw = { rise: null, hop: 0, tilt: 0, neck: 0, waves: 0, ripple: 0, spring: 0, eye: 0, mouth: 0, glow: 0 };
     // HOW HE LISTENS (tweak's waves, ripple, spring, eye, mouth; any of them, eased in and out like the pose):
     //   waves   arcs coming in to his antenna
     //   ripple  each syllable a ring of amber dots flowing out from his antenna through his head
@@ -84,7 +117,9 @@
     //   eye     his pupil swells with the voice, his eye opens wide as they speak up and looks at them, a slow blink at
     //           each pause, an amber ring round the pupil that breathes with the voice
     //   mouth   his mouth opens and shuts with their syllables, following every word
-    let waveK = 0, rippleK = 0, springK = 0, eyeK = 0, mouthK = 0;
+    //   glow    HIS ANTENNA LIGHTS UP: stalks and ball amber, the ball a little bigger and glowing, brighter as they speak up.
+    //           His antenna is his ear: this is what listening looks like, on him and nowhere else on his body.
+    let waveK = 0, rippleK = 0, springK = 0, eyeK = 0, mouthK = 0, glowK = 0;
     // A syllable's start (the voice jumping up) and a pause (it falling away), read off level() and used at the next step.
     let onsetPending = 0, pausePending = false, loudSince = false, lastOnset = -1e9, slowBlinkAt = -1e9;
     let ripples = [];
@@ -96,6 +131,8 @@
     // "minimal" (his own small mouth, opening in time), or "bold" (cream lip, tongue and teeth).
     let talkStyle = "pixels";
     let springX = 0, springV = 0, springSign = 1;
+    // AN ACT (act(name)): a short gesture over whatever pose he is in, from ACTS below; and what it does this frame.
+    let actNext = "", act = null, actNow = null, actSpringK = 0;
     let nodNext = false, nodAt = -1e9;
     let last = 0;
     let buf = null, cellPx = 0;
@@ -123,7 +160,8 @@
       const dy = lift + bob + nod * .07 * H + (speaking ? talkK * .018 * H : 0);
       const sway = still ? 0 : Math.sin(t * TAU * .45) * .02;
       // Where things are aimed from: the eye, and the near shoulder.
-      const neckLen = clamp(p.neck || 0) * NECK * H;
+      // Up to two and a half times the long neck he was drawn with (the periscope); standing with you, a good part of it.
+      const neckLen = Math.max(0, Math.min(2.5, p.neck || 0)) * NECK * H;
       const hx = cx, hy = .3 * H + dy - neckLen, R = .16 * H;
       const side = target && target[0] < anchor[0] ? -1 : 1;
 
@@ -211,6 +249,8 @@
       // The face's frame (the head's tilt), for the solid pass.
       // Listening with his eye, it looks at them: out of the screen, a little down.
       if (eyeK > .01) { lx += (0 - lx) * eyeK * .85; ly += (.012 * H - ly) * eyeK * .85; }
+      // An act's own look (periscope, eye roll, double take): where it says, as much as it says.
+      if (actNow && actNow.look) { const [ax2, ay2, ak] = actNow.look; lx += (ax2 * H - lx) * ak; ly += (ay2 * H - ly) * ak; }
       const face = { hx, hy, R, angle: p.tilt + sway + nod * .08, ex, ey, er, lx, ly, lid, blink, brows: p.brows, wob };
       g.restore();
 
@@ -228,10 +268,12 @@
       c.translate(hx, hy + R); c.rotate(f.angle); c.translate(-hx, -(hy + R));
       // The antennae, rooted in the skull.
       // The spring (listening): the curled antenna's tip swings with each syllable and settles; the bent one flicks back.
-      const spr = springK * Math.max(-1.4, Math.min(1.4, springX));
+      const spr = Math.max(springK, actSpringK) * Math.max(-1.4, Math.min(1.4, springX));
       const al = Math.max(.6, Math.min(2.4, antLen));
       const wob = f.wob, kx = hx - .068 * H + wob + spr * .12 * H, ky = hy - R * (.82 + .8 * al) + Math.abs(spr) * .025 * H;
       f.ball = [kx, ky];
+      // Where the curl comes from as it reaches the ball: the reach to the card goes on in the same direction (drawReach).
+      f.ctl = [hx - .115 * H + spr * .055 * H, hy - R * (.82 + .52 * al)];
       c.lineCap = "round"; c.lineJoin = "round";
       const stalks = () => {
         c.beginPath(); c.moveTo(hx - .045 * H, hy - R * .82); c.quadraticCurveTo(hx - .115 * H + spr * .055 * H, hy - R * (.82 + .52 * al), kx, ky);
@@ -240,6 +282,13 @@
       };
       c.strokeStyle = "rgba(15,13,11,.94)"; c.lineWidth = Math.max(2.6, .032 * H); stalks();
       c.strokeStyle = pale; c.lineWidth = Math.max(1, .011 * H); stalks();
+      // Listening (glow): the stalks' pale core turns amber, brighter with the voice.
+      if (glowK > .01) {
+        const a0 = c.globalAlpha;
+        c.globalAlpha = a0 * glowK * (.7 + .3 * clamp(level));
+        c.strokeStyle = o.live; c.lineWidth = Math.max(1.3, .016 * H); stalks();
+        c.globalAlpha = a0;
+      }
       // The ball: amber while the microphone is open.
       const br = .03 * H;
       // (At a quarter of whatever the caller draws it at: Blip fades with the
@@ -247,10 +296,7 @@
       // swells and brightens with it, the way the pill's thread is plucked.
       // No glow round the antenna's ball: live, the ball itself turns amber, and that is all.
       // Reaching up to the card, the ball goes with the stalk's end (drawn on the page, after the face): none here.
-      if (!(reach && reachK > .02)) {
-        c.fillStyle = ink; c.beginPath(); c.arc(kx, ky, br + .012 * H, 0, TAU); c.fill();
-        c.fillStyle = live ? o.live : pale; c.beginPath(); c.arc(kx, ky, br, 0, TAU); c.fill();
-      }
+      if (!(reach && reachK > .02)) drawBall(c, kx, ky, br, H, ink, pale);
       // HEARING YOU: three arcs over the antenna's ball, coming in to it, brighter the louder the voice. His antenna is
       // his ear; at the size he peeks at, a hand held to an ear is only a lump, and this reads at any size.
       if (waveK > .01) {
@@ -281,9 +327,16 @@
         // The lid comes down from the top: a skull-dark cap, its edge a line.
         c.save(); c.beginPath(); c.arc(ex, ey, er + .001 * H, 0, TAU); c.clip();
         const ly0 = ey - er + 2 * er * lid;
-        c.fillStyle = "#3A332D"; c.fillRect(ex - er - 1, ey - er - 1, 2 * er + 2, ly0 - (ey - er) + 1);
+        // His own tone, not a dark cap: shut, a near-black disc read as a hole in him.
+        c.fillStyle = "#857A6E"; c.fillRect(ex - er - 1, ey - er - 1, 2 * er + 2, ly0 - (ey - er) + 1);
         c.strokeStyle = ink; c.lineWidth = Math.max(1, .014 * H); c.beginPath(); c.moveTo(ex - er, ly0); c.lineTo(ex + er, ly0); c.stroke();
         c.restore();
+        // Shut: a closed eye's curve across it, so it reads as a blink.
+        if (lid > .8) {
+          c.save(); c.globalAlpha *= Math.min(1, (lid - .8) / .15);
+          c.strokeStyle = ink; c.lineWidth = Math.max(1.2, .018 * H); c.lineCap = "round";
+          c.beginPath(); c.arc(ex, ey - er * .35, er * .78, Math.PI * .2, Math.PI * .8); c.stroke(); c.restore();
+        }
       }
       // The one brow: up when it is curious, down at the middle when it is sorry.
       c.strokeStyle = ink; c.lineWidth = Math.max(1.4, .022 * H); c.lineCap = "round";
@@ -349,6 +402,18 @@
     function step(t) {
       const dt = Math.min(.1, Math.max(0, t - last)); last = t;
       if (nodNext) { nodNext = false; nodAt = t; }
+      if (actNext) { act = still ? null : { name: actNext, t0: t, kicked: 0 }; actNext = ""; }
+      actNow = null;
+      if (act) {
+        const A = ACTS[act.name], e = t - act.t0;
+        if (!A || e >= A.T) act = null;
+        else {
+          actNow = A.at(e / A.T, e, t) || null;
+          // Its kicks: the antenna flicked at given moments, each once.
+          const ks = A.kicks || [];
+          while (act.kicked < ks.length && e >= ks[act.kicked][0] * A.T) { springV += ks[act.kicked][1]; act.kicked++; }
+        }
+      }
       const goal = POSES[poseName];
       const rate = 1 - Math.pow(.0009, dt);   // ~120 ms to most of the way
       for (const k in cur) {
@@ -356,6 +421,7 @@
         if (k === "rise" && tw.rise !== null) g = Math.min(g, tw.rise);
         else if (k === "hop" && tw.hop) g = Math.max(g, tw.hop);
         else if (k === "tilt" && tw.tilt) g += tw.tilt;
+        else if (k === "neck" && tw.neck) g = Math.max(g || 0, tw.neck);
         cur[k] += (g - cur[k]) * rate;
       }
       const ease = 1 - Math.pow(.004, dt);
@@ -364,6 +430,9 @@
       springK += ((still ? 0 : tw.spring) - springK) * ease;
       eyeK += (tw.eye - eyeK) * ease;
       mouthK += (tw.mouth - mouthK) * ease;
+      glowK += (tw.glow - glowK) * ease;
+      // An act flicks his antenna whatever the listening style; the spring is let settle before it lets go of it.
+      actSpringK += ((act || Math.abs(springX) > .05 ? 1 : 0) - actSpringK) * ease;
       if (onsetPending > 0) {
         if (t - lastOnset > .1) {
           lastOnset = t;
@@ -396,8 +465,22 @@
       // A dot is about 1.6 CSS px: a whole number of device pixels, never under two.
       const cell = Math.max(2, Math.round(1.6 * r)) / r;
       const W = H * 1.3, EDGE = .5;
+      // An act on top of the pose: offsets for this frame only, eased back to nothing by its own shape.
+      let p = cur;
+      const savedTarget = target;
+      if (actNow) {
+        const a = actNow;
+        p = Object.assign({}, cur);
+        if (a.rise) p.rise = clamp(cur.rise + a.rise, .05, 1.35);
+        if (a.tilt) p.tilt = cur.tilt + a.tilt;
+        if (a.neck) p.neck = Math.max(cur.neck || 0, a.neck);
+        if (a.hop) p.hop = Math.max(cur.hop || 0, a.hop);
+        if (a.brows) p.brows = cur.brows + a.brows;
+        if (typeof a.lid === "number") p.lid = clamp(a.lid);
+        if (a.hand) { p.hands = Math.max(cur.hands || 0, a.hand[2]); target = [ax + a.hand[0] * H, ay + a.hand[1] * H]; }
+      }
       // Room above the head for the neck, only while it is stretched.
-      const UP = Math.ceil(clamp(cur.neck || 0) * NECK * H / cell) * cell;
+      const UP = Math.ceil(Math.max(0, Math.min(2.5, p.neck || 0)) * NECK * H / cell) * cell;
       const bw = Math.ceil(W / cell), bh = Math.ceil((EDGE * H + UP) / cell) + 1;
       if (!buf || cellPx !== cell || buf.width !== bw || buf.height !== bh) {
         buf = (typeof OffscreenCanvas !== "undefined") ? new OffscreenCanvas(bw, bh) : Object.assign(document.createElement("canvas"), { width: bw, height: bh });
@@ -406,7 +489,8 @@
       const g = buf.getContext("2d", { willReadFrequently: true });
       g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, bw, bh);
       g.setTransform(1 / cell, 0, 0, 1 / cell, 0, UP / cell);
-      const f = figure(g, W, cur, t);
+      const f = figure(g, W, p, t);
+      target = savedTarget;
       const src = g.getImageData(0, 0, bw, bh).data;
 
       // The figure's box (oy) and the dots' (dy0), which starts UP higher.
@@ -507,25 +591,62 @@
       } else ball = null;
       // THE CARD HANGS FROM IT: the stalk goes on from the ball up to where the card is held, as far as it has got, with the
       // ball at its end. Outside the figure's clip, on the page.
-      if (reach && reachK > .02 && ball) drawReach(ctx, ball, [ball[0] + (reach[0] - ball[0]) * reachK, ball[1] + (reach[1] - ball[1]) * reachK], H);
+      if (reach && reachK > .02 && ball) {
+        // The curl's own direction at the ball, on the page: the reach leaves it that way, so the two are one line.
+        let dir = null;
+        if (f.face.ctl) {
+          const fc = f.face, a = fc.angle, px = fc.ctl[0] - fc.hx, py = fc.ctl[1] - (fc.hy + fc.R);
+          const cx2 = ox + fc.hx + px * Math.cos(a) - py * Math.sin(a), cy2 = oy + fc.hy + fc.R + px * Math.sin(a) + py * Math.cos(a);
+          const vx = ball[0] - cx2, vy = ball[1] - cy2, L = Math.hypot(vx, vy);
+          if (L > .001) dir = [vx / L, vy / L];
+        }
+        drawReach(ctx, ball, [ball[0] + (reach[0] - ball[0]) * reachK, ball[1] + (reach[1] - ball[1]) * reachK], H, dir, reachK);
+      }
     }
 
     /** The stalk from the ball to `to`, in the antennae's own ink and pale core, and the ball at its end. */
-    function drawReach(ctx, from, to, H) {
+    function drawReach(ctx, from, to, H, dir, k) {
       const [pr, pg, pb] = o.pale, pale = `rgb(${pr},${pg},${pb})`, ink = "#0F0D0B";
       const dx = to[0] - from[0], dy = to[1] - from[1], L = Math.hypot(dx, dy);
-      // A gentle bow, as the curled antenna has, less as it is pulled straight.
-      const bow = Math.min(.06 * H, L * .08);
-      const mx = (from[0] + to[0]) / 2 - (L ? dy / L : 0) * bow, my = (from[1] + to[1]) / 2 + (L ? dx / L : 0) * bow;
+      // ONE LINE WITH THE ANTENNA: it leaves the ball the way the curl came into it (dir), and comes up into the card
+      // straight, so it is plugged in rather than touching. Without a direction, the old gentle bow.
+      const u = dir || [L ? -dy / L * .3 + dx / L : 0, L ? dy / L : -1];
+      const c1 = [from[0] + u[0] * L * .3, from[1] + u[1] * L * .3], c2 = [to[0], to[1] + L * .38];
+      const inkW = Math.max(2.6, .032 * H);
       ctx.save();
       ctx.lineCap = "round"; ctx.lineJoin = "round";
-      const line = () => { ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.quadraticCurveTo(mx, my, to[0], to[1]); ctx.stroke(); };
-      ctx.strokeStyle = "rgba(15,13,11,.94)"; ctx.lineWidth = Math.max(2.6, .032 * H); line();
-      ctx.strokeStyle = pale; ctx.lineWidth = Math.max(1, .011 * H); line();
-      const br = .03 * H;
-      ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(to[0], to[1], br + .012 * H, 0, TAU); ctx.fill();
-      ctx.fillStyle = live ? o.live : pale; ctx.beginPath(); ctx.arc(to[0], to[1], br, 0, TAU); ctx.fill();
+      // The ink starts half its width on, so its round end does not cover the curl's pale core where they join.
+      const s0 = (o2) => [from[0] + u[0] * o2, from[1] + u[1] * o2];
+      const line = (o2) => { const a = s0(o2); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], to[0], to[1]); ctx.stroke(); };
+      ctx.strokeStyle = "rgba(15,13,11,.94)"; ctx.lineWidth = inkW; line(inkW / 2);
+      ctx.strokeStyle = pale; ctx.lineWidth = Math.max(1, .011 * H); line(0);
+      if (glowK > .01) {
+        ctx.globalAlpha = glowK * (.7 + .3 * clamp(level));
+        ctx.strokeStyle = o.live; ctx.lineWidth = Math.max(1.3, .016 * H); line(0);
+        ctx.globalAlpha = 1;
+      }
+      // The ball leads the stalk up while it is on its way; there, it is in the card (under it on the page).
+      if ((k === undefined ? 0 : k) < .98) drawBall(ctx, to[0], to[1], .03 * H, H, ink, pale);
       ctx.restore();
+    }
+    /**
+     * The antenna's ball: amber while the microphone is open (live), pale otherwise. Listening with a glow, it swells a
+     * little and a soft amber light breathes round it with the voice; at rest there is no glow at all.
+     */
+    function drawBall(c, x, y, br, H, ink, pale) {
+      const g = glowK > .01 ? glowK : 0, lv = clamp(level);
+      const r = br * (1 + g * (.3 + .3 * lv));
+      if (g) {
+        const halo = r * (2.4 + 1.6 * lv);
+        const grad = c.createRadialGradient(x, y, r * .6, x, y, halo);
+        grad.addColorStop(0, `rgba(232,162,60,${(.45 + .4 * lv) * g})`);
+        grad.addColorStop(1, "rgba(232,162,60,0)");
+        c.fillStyle = grad; c.beginPath(); c.arc(x, y, halo, 0, TAU); c.fill();
+      }
+      c.fillStyle = ink; c.beginPath(); c.arc(x, y, r + .012 * H, 0, TAU); c.fill();
+      c.fillStyle = live || g > .5 ? o.live : pale; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+      // Lit from inside while it listens: a bright core.
+      if (g) { c.fillStyle = `rgba(255,236,200,${.55 * g * (.4 + .6 * lv)})`; c.beginPath(); c.arc(x - r * .25, y - r * .25, r * .45, 0, TAU); c.fill(); }
     }
 
     return {
@@ -562,13 +683,20 @@
       },
       /** A nod, once, from the next frame. */
       nod() { if (!still) nodNext = true; },
+      /** An act (ACTS: periscope, boing, wobble, doubletake, duck, eyeroll, twirl, wave, shiver, lean, flutter), once,
+       *  from the next frame, over the pose he is in. False when there is no such act or he is held still. */
+      act(name) { if (still || !ACTS[name]) return false; actNext = name; return true; },
+      /** The act he is in, or "". */
+      acting() { return act ? act.name : ""; },
       /** The pose, changed for a moment: { rise (a ceiling, or null), hop, tilt }. Anything left out is as the pose has it. */
       tweak(o) {
         const v = o || {};
         tw.rise = typeof v.rise === "number" && Number.isFinite(v.rise) ? v.rise : null;
         tw.hop = typeof v.hop === "number" && Number.isFinite(v.hop) ? v.hop : 0;
         tw.tilt = typeof v.tilt === "number" && Number.isFinite(v.tilt) ? v.tilt : 0;
-        for (const k of ["waves", "ripple", "spring", "eye", "mouth"]) tw[k] = typeof v[k] === "number" && Number.isFinite(v[k]) ? clamp(v[k]) : 0;
+        // His neck at least this long (standing with you, guide/frame.js): 1 is the long neck he was drawn with.
+        tw.neck = typeof v.neck === "number" && Number.isFinite(v.neck) ? Math.max(0, Math.min(2.5, v.neck)) : 0;
+        for (const k of ["waves", "ripple", "spring", "eye", "mouth", "glow"]) tw[k] = typeof v[k] === "number" && Number.isFinite(v[k]) ? clamp(v[k]) : 0;
       },
       /** Reduced motion: it holds still, faces and all (see snap). */
       still(on) { still = !!on; },
@@ -725,7 +853,10 @@
    * the antenna. Returns where his hand and the antenna's ball ended up.
    */
   function walkerFigure(g, W, H, st, t) {
-    const cx = W / 2, bob = st.bob, sway = Math.sin(t * TAU * .45) * .025 * st.swayK, drop = st.drop;
+    // SITTING (sit 0..1): down on his crossed legs, like a monk: the body lowered by a leg's length and the legs folded,
+    // each thigh out to the side and its shin back across in front, the shoes flat under the other knee.
+    const sit = clamp(st.sit || 0);
+    const cx = W / 2, bob = st.bob, sway = Math.sin(t * TAU * .45) * .025 * st.swayK, drop = st.drop + sit * .19 * H;
     // THE BODY'S OWN TRICKS (the gestures, BLIP_GESTURES): squashed or stretched from the feet (sqx, sqy), turned
     // about his middle (spin: a flip), the head lifted on a neck that stretches (headLift, of H) or turned right
     // round (headSpin), the curled antenna spun (antSpin) or stretched (antLen), the heavy lid down (lid 0..1),
@@ -744,6 +875,24 @@
     const headLift = (st.headLift || 0) * H;
     [-1, 1].forEach((s, i) => {
       const L = st.legs[i], hx = cx + s * .06 * H, hy = .72 * H + drop, len = .21 * H;
+      if (sit > .02) {
+        // Folded: the thigh out and a little down to the knee, the shin back across the middle to the shoe.
+        const sx2 = hx + Math.sin(L.th) * len * (1 - sit), sy2 = hy + Math.cos(L.th) * len * (1 - sit);
+        const kx = lerp(sx2, hx + s * .21 * H, sit), ky = lerp(sy2, hy + .06 * H, sit);
+        const fx = lerp(hx + Math.sin(L.th) * len, cx - s * .05 * H, sit), fy = lerp(hy + Math.cos(L.th) * len - L.lift, hy + .07 * H, sit);
+        g.strokeStyle = grey(.34); g.lineWidth = .038 * H; g.lineCap = "round"; g.lineJoin = "round";
+        g.beginPath(); g.moveTo(hx, hy); g.lineTo(kx, ky); g.lineTo(fx, fy); g.stroke();
+        g.lineCap = "butt"; g.lineWidth = .04 * H;
+        for (let k = 0; k < 4; k++) {
+          g.strokeStyle = grey(k % 2 ? .88 : .16);
+          const f0 = .3 + k * .15, f1 = f0 + .15;
+          g.beginPath(); g.moveTo(lerp(kx, fx, f0), lerp(ky, fy, f0)); g.lineTo(lerp(kx, fx, f1), lerp(ky, fy, f1)); g.stroke();
+        }
+        g.save(); g.translate(fx - s * .03 * H, fy + .012 * H); g.rotate(s * .25);
+        g.fillStyle = grey(.14); g.beginPath(); g.ellipse(0, 0, .08 * H, .032 * H, 0, 0, TAU); g.fill();
+        g.restore();
+        return;
+      }
       const ax = hx + Math.sin(L.th) * len + s * .012 * H, ay = hy + Math.cos(L.th) * len - L.lift;
       g.strokeStyle = grey(.34); g.lineWidth = .034 * H; g.lineCap = "round";
       g.beginPath(); g.moveTo(hx, hy); g.lineTo(ax, ay); g.stroke();
@@ -1210,8 +1359,8 @@
   const io2 = (k) => (k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
   // The moves themselves are the catalog's (shared/blipCatalog.js): BLIP_GESTURES[name](t, v) is a pose. Filled below.
   const BLIP_GESTURES = {};
-  const NUM = ["tilt", "brows", "headLift", "headSpin", "antSpin", "antLen", "lid", "sqx", "sqy", "spin", "hop", "bob", "glow", "mouthOpen", "antWob", "thumb", "point"];
-  const DEF = { tilt: -.03, brows: .45, headLift: 0, headSpin: 0, antSpin: 0, antLen: 1, lid: .18, sqx: 1, sqy: 1, spin: 0, hop: 0, bob: 0, glow: 0, mouthOpen: 0, antWob: 0, thumb: 0, point: 0 };
+  const NUM = ["tilt", "brows", "headLift", "headSpin", "antSpin", "antLen", "lid", "sqx", "sqy", "spin", "hop", "bob", "glow", "mouthOpen", "antWob", "thumb", "point", "sit"];
+  const DEF = { tilt: -.03, brows: .45, headLift: 0, headSpin: 0, antSpin: 0, antLen: 1, lid: .18, sqx: 1, sqy: 1, spin: 0, hop: 0, bob: 0, glow: 0, mouthOpen: 0, antWob: 0, thumb: 0, point: 0, sit: 0 };
   function gesturePose(name, t, v) { return Object.assign({ ra: [.28, .2], la: [.22, .16], look: [.6, -.1], mouth: "smile", legs: [{ th: 0, lift: 0 }, { th: 0, lift: 0 }] }, DEF, (BLIP_GESTURES[name] || BLIP_GESTURES.rest)(t, v || 0)); }
   function blendPose(a, b, k) {
     if (k >= 1) return b; const o = Object.assign({}, k < .5 ? a : b);
@@ -1286,10 +1435,17 @@
       const since = now - (prev ? prev.switched : -1e9);
       if (prev && since < 220 && !still) p = blendPose(gesturePose(prev.name, prev.frozen, v || 0), p, io2(since / 220));
       if (still) { p.hop = 0; p.spin = 0; }
-      return render(g, { H, cell: Math.max(1, Math.round(H / 46 * o.dpr) / o.dpr), x, y, st: poseState(p, H), t: (now - cur.at) / 1000, glow: p.glow || 0, padX: H * .5, padY: H * .55, lift: (p.hop || 0) * H });
+      // Its dots: a 46th of his height (the pill's look, the same at any size), or o.cellPx CSS px as the card's own
+      // window has them, so that big he is drawn finer, not coarser.
+      const cell = o.cellPx ? Math.max(2, Math.round(o.cellPx * o.dpr)) / o.dpr : Math.max(1, Math.round(H / 46 * o.dpr) / o.dpr);
+      return render(g, { H, cell, x, y, st: poseState(p, H), t: (now - cur.at) / 1000, glow: p.glow || 0, padX: H * .5,
+        // Room over him for his head however far his neck has taken it (the periscope: well over his own height).
+        padY: H * (.55 + Math.max(0, (p.headLift || 0) - .3)), lift: (p.hop || 0) * H });
     }
-    return { play, draw, get name() { return cur.name; }, quirk: () => QUIRKS[Math.floor(Math.random() * QUIRKS.length)] };
+    return { play, draw, get name() { return cur.name; }, quirk: () => QUIRKS[Math.floor(Math.random() * QUIRKS.length)],
+      /** His dots' size from now on, CSS px (0: a 46th of his height, the pill's look). */
+      cell(px) { o.cellPx = Number.isFinite(px) && px > 0 ? px : 0; } };
   }
 
-  return { createBlip, POSES, peekSpot, createWalker, burst, WALKER_POSES, BLIP_GESTURES, gesturePose, blendPose, createPerformer, GESTURE_LENGTH, QUIRKS, HOVER, useCatalog, catalogVersion: () => catalogV };
+  return { createBlip, ACTS, POSES, peekSpot, createWalker, burst, WALKER_POSES, BLIP_GESTURES, gesturePose, blendPose, createPerformer, GESTURE_LENGTH, QUIRKS, HOVER, useCatalog, catalogVersion: () => catalogV };
 });

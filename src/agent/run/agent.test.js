@@ -3919,3 +3919,46 @@ test("hands: a click on words read off the window lands in their middle", async 
   assert.deepStrictEqual(r.driver.acts().find((c) => c[0] === "clickAt"), ["clickAt", { x: 730, y: 220, button: "left", count: 1 }]);
   assert.match(r.post.requests[1].req.history[0].did, /^CLICK o\d+ \| Email$/);
 });
+
+// ---- the conversation so far (ask.js's thread) ------------------------------------------------------------------------
+
+test("a conversation's next question carries the questions and answers before it", async () => {
+  const r = rig({
+    scripts: [
+      [heardShow("how is this movie"), { t: "say", text: "Dune: Part Two is rated 8.5." }, { t: "done" }],
+      [heardShow("what is it about"), { t: "done", text: "A desert war over spice." }],
+      [heardShow("who is in it"), { t: "done", text: "Timothée Chalamet and Zendaya." }],
+      [heardShow("set a timer"), { t: "done", text: "Done." }],
+    ],
+  });
+  r.agent.begin({ app: "Chrome" });
+  await r.agent.heard(null, { text: "how is this movie", final: true });
+  r.agent.begin({ app: "Chrome", thread: true });
+  await r.agent.heard(null, { text: "what is it about", final: true });
+  r.agent.begin({ app: "Chrome", thread: true });
+  await r.agent.heard(null, { text: "who is in it", final: true });
+  // Not the next turn of a conversation: a new one.
+  r.agent.begin({ app: "Chrome" });
+  await r.agent.heard(null, { text: "set a timer", final: true });
+  const [first, second, third, fresh] = r.post.requests.map((q) => q.req);
+  assert.strictEqual(first.thread, undefined);
+  assert.deepStrictEqual(second.thread, [{ asked: "how is this movie", app: "Slack", answered: "Dune: Part Two is rated 8.5." }]);
+  assert.deepStrictEqual(third.thread, [
+    { asked: "how is this movie", app: "Slack", answered: "Dune: Part Two is rated 8.5." },
+    { asked: "what is it about", app: "Slack", answered: "A desert war over spice." },
+  ]);
+  assert.strictEqual(fresh.thread, undefined);
+});
+
+test("the conversation keeps its newest turns only", async () => {
+  const scripts = Array.from({ length: 15 }, (_, i) => [heardShow(`q${i}`), { t: "done", text: `a${i}` }]);
+  const r = rig({ scripts });
+  for (let i = 0; i < 15; i++) {
+    r.agent.begin({ app: "Chrome", thread: i > 0 });
+    await r.agent.heard(null, { text: `q${i}`, final: true });
+  }
+  const last = r.post.requests.at(-1).req.thread;
+  assert.strictEqual(last.length, 12);
+  assert.deepStrictEqual(last[0], { asked: "q2", app: "Slack", answered: "a2" });
+  assert.deepStrictEqual(last.at(-1), { asked: "q13", app: "Slack", answered: "a13" });
+});

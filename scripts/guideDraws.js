@@ -1,0 +1,236 @@
+// IS BLIP SEEN? Ask's own windows, looked at on the real screen (CI's windows job: `npx electron scripts/guideDraws.js`).
+//
+// guideClicks.js proves the card takes its clicks; it never looks at what is drawn. On a Windows desktop the card's own
+// window (desktop.guide.companion) and the dictation's peek once drew nothing at all: the pill let Blip go and he was
+// simply gone (TAILZU-BACKEND desktopFlags.ts holds them off for it). So this puts a plain green window behind
+// everything, brings up each of those windows with the real ask.js and the real guide page, and reads the SCREEN
+// itself (not the page's own picture, which is drawn whether or not Windows shows it) where Blip and the card should
+// be: a part that is still all green was not seen. The page's own picture is read too, to say which side lost it.
+//
+// Every case prints one line; the run fails if any case does. Each case's pictures are kept in GUIDE_DRAWS_DIR.
+
+const { app, BrowserWindow, ipcMain, screen, nativeImage } = require("electron");
+const { execFileSync } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+process.chdir(path.join(__dirname, ".."));
+const knobs = require("../knobs.js");
+const { webPrefs, hardenWindow, setBoundsExactly } = require("../src/main/windows.js");
+const { createAsk } = require("../src/agent/ask.js");
+
+// A display scaled as most laptops are (GUIDE_DRAWS_SCALE=1.5): Chromium is told the display's scale, as Windows would.
+if (process.env.GUIDE_DRAWS_SCALE) app.commandLine.appendSwitch("force-device-scale-factor", String(process.env.GUIDE_DRAWS_SCALE));
+const OUT = process.env.GUIDE_DRAWS_DIR || path.join(os.tmpdir(), "guide-draws");
+fs.mkdirSync(OUT, { recursive: true });
+const LOG = path.join(OUT, "guide-draws.log");
+fs.writeFileSync(LOG, "");
+const say = (line) => { console.log(line); try { fs.appendFileSync(LOG, line + "\n"); } catch { /* the console has it */ } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Each case's own flags over these (a case may turn one thing off to see whether it is the one that hides him).
+const BASE = {
+  "desktop.agent.voiceConfirm": false, "desktop.agent.speak": true, "desktop.agent.serverVoice": false,
+  "desktop.agent.confirmMs": 120000, "desktop.guide.spotPointer": 0,
+  "desktop.guide.companion": true, "desktop.agent.cardOnDemand": true, "desktop.dictation.peek": true,
+};
+const setFlags = (extra) => knobs.setKnobs({ labels: {}, flags: Object.assign({}, BASE, extra || {}) });
+
+// ---- the eye: the screen's own pixels, in physical pixels ---------------------------------------------------------
+const GRAB = String.raw`
+param([int]$x, [int]$y, [int]$w, [int]$h, [string]$out)
+Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class TzEye { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }
+'@
+[void][TzEye]::SetProcessDPIAware()
+$b = New-Object System.Drawing.Bitmap $w, $h
+$g = [System.Drawing.Graphics]::FromImage($b)
+$g.CopyFromScreen($x, $y, 0, 0, (New-Object System.Drawing.Size $w, $h))
+$b.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
+$g.Dispose(); $b.Dispose()
+`;
+const grabScript = path.join(OUT, "grab.ps1");
+fs.writeFileSync(grabScript, GRAB);
+/** The screen's pixels in a DIP rect, as a nativeImage (null where this machine cannot read its screen). */
+function grabScreen(r, name) {
+  const file = path.join(OUT, name + ".png");
+  const a = screen.dipToScreenPoint ? screen.dipToScreenPoint({ x: r.x, y: r.y }) : { x: r.x, y: r.y };
+  const b = screen.dipToScreenPoint ? screen.dipToScreenPoint({ x: r.x + r.width, y: r.y + r.height }) : { x: r.x + r.width, y: r.y + r.height };
+  const p = { x: Math.round(a.x), y: Math.round(a.y), w: Math.max(1, Math.round(b.x - a.x)), h: Math.max(1, Math.round(b.y - a.y)) };
+  try {
+    if (process.platform === "win32") {
+      execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", grabScript,
+        String(p.x), String(p.y), String(p.w), String(p.h), file], { stdio: ["ignore", "ignore", "pipe"] });
+    } else {
+      // Linux (a dry run under Xvfb): ImageMagick reads the root window.
+      execFileSync("import", ["-window", "root", "-crop", `${p.w}x${p.h}+${p.x}+${p.y}`, "+repage", file]);
+    }
+    const img = nativeImage.createFromPath(file);
+    return img.isEmpty() ? null : img;
+  } catch (e) { say(`      (the screen could not be read: ${String((e && e.stderr) || (e && e.message) || e).trim().slice(0, 300)})`); return null; }
+}
+/**
+ * Of the pixels the page drew (its own picture, alpha over 24), how many the screen shows as not the backdrop's green;
+ * and of those it left clear, how many the screen covers anyway. Both pictures are of the window's rect; the screen's is
+ * scaled to the page's when the two differ by a rounding.
+ */
+function compare(pageImg, scrImg) {
+  if (!pageImg || pageImg.isEmpty()) return { drawn: 0, shown: 0, stray: 0 };
+  const ps = pageImg.getSize();
+  if (!scrImg) return { drawn: count(pageImg.toBitmap(), true), shown: -1, stray: 0 };
+  const ss = scrImg.getSize();
+  const s = ss.width === ps.width && ss.height === ps.height ? scrImg : scrImg.resize({ width: ps.width, height: ps.height, quality: "good" });
+  const a = pageImg.toBitmap(), b = s.toBitmap();
+  let drawn = 0, shown = 0, stray = 0;
+  for (let i = 0; i < a.length && i < b.length; i += 4) {
+    const green = b[i + 1] > 200 && b[i + 2] < 60 && b[i] < 60;
+    if (a[i + 3] > 24) { drawn++; if (!green) shown++; } else if (a[i + 3] === 0 && !green) stray++;
+  }
+  return { drawn, shown, stray };
+}
+function count(bm, page) {
+  let n = 0;
+  for (let i = 0; i < bm.length; i += 4) if (page ? bm[i + 3] > 24 : !(bm[i + 1] > 200 && bm[i + 2] < 60 && bm[i] < 60)) n++;
+  return n;
+}
+
+async function main() {
+  await app.whenReady();
+  const d = screen.getPrimaryDisplay();
+  const work = d.workArea;
+  say(`display: work area ${work.width}x${work.height} at ${work.x},${work.y}, scale ${d.scaleFactor}, ${process.platform} ${os.release()}`);
+  setFlags();
+
+  // The app being asked about: green, so anything of Blip's over it shows.
+  const behind = new BrowserWindow({ x: work.x, y: work.y, width: work.width, height: work.height, show: false, frame: false, webPreferences: { contextIsolation: true, sandbox: true } });
+  await behind.loadURL("data:text/html," + encodeURIComponent("<body style='margin:0;background:#00ff00;height:100vh'>"));
+  behind.show();
+
+  // The pill's window, as main.js has it: transparent, at the foot of the work area, letting clicks through.
+  const pillH = 132;
+  const pill = new BrowserWindow({ x: work.x, y: work.y + work.height - pillH - 4, width: work.width, height: pillH, show: false, frame: false, transparent: true,
+    alwaysOnTop: true, skipTaskbar: true, focusable: false, resizable: false, hasShadow: false, webPreferences: { contextIsolation: true, sandbox: true } });
+  await pill.loadURL("data:text/html," + encodeURIComponent("<body style='margin:0;background:transparent'>"));
+  pill.setIgnoreMouseEvents(true, { forward: true });
+  pill.showInactive();
+  try { pill.setAlwaysOnTop(true, "screen-saver", 1); } catch { /* default level */ }
+  const pillBlipAt = { x: work.x + work.width / 2, y: work.y + work.height - 40 };
+
+  let deps = null;
+  let active = false;
+  let away = 0;
+  const ask = createAsk({
+    BrowserWindow, screen, ipcMain, knobs: { num: knobs.num, bool: knobs.bool, str: knobs.str, txt: knobs.txt, list: knobs.list },
+    createAgent: (x) => { deps = x; return { active: () => active, begin() {}, heard() {}, preview() {}, cancel: () => { active = false; } }; },
+    webPrefs, hardenWindow, setBoundsExactly,
+    loadPage: (w, page, o) => w.loadFile(path.join(__dirname, "..", "src", "agent", "guide", "guide.html"), o && o.query ? { query: o.query } : undefined),
+    raisePill: (w) => {
+      try { w.setAlwaysOnTop(true, "screen-saver", 0); if (w.isVisible()) w.moveTop(); } catch { /* default level */ }
+      try { pill.setAlwaysOnTop(true, "screen-saver", 1); pill.moveTop(); } catch { /* default level */ }
+    },
+    cardTakesClicks: (on) => { if (on) pill.setIgnoreMouseEvents(true, { forward: true }); },
+    blipAway: (a) => { if (a) away++; },
+    pillBlip: () => pillBlipAt,
+    driver: { available: () => false },
+    sendToRecorder() {}, createRecorderWindow() {}, recorderReady: () => false, nextSession: () => 1, recorderStart: () => null,
+    frontInfo: async () => ({ label: "Notepad" }), dictating: () => false, requireAccount: () => true,
+    baseUrl: () => "https://api.invalid", token: async () => "", authorizedFetch: async () => new Response("{}"),
+    voiceOff: () => false, setVoiceOff() {},
+  });
+  if (!deps) throw new Error("ask.js made no agent");
+  // The guide page asks for the knobs as main.js hands them.
+  ipcMain.handle("app:knobs", () => ({ labels: {}, flags: Object.assign({}, BASE) }));
+
+  const guideWins = () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && /guide\.html/.test(w.webContents.getURL()));
+  const cardWin = () => guideWins().find((w) => /layer=card/.test(w.webContents.getURL())) || guideWins().find((w) => !/layer=marks/.test(w.webContents.getURL()));
+  const anchor = { x: work.x + work.width / 2, y: work.y + work.height - 160 };
+
+  const results = [];
+  let n = 0;
+  /** Looks at a window: its own picture and the screen under it. Seen means the screen shows a good part of the page. */
+  async function look(name, w, opts) {
+    n++;
+    const tag = `${String(n).padStart(2, "0")}-${name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`;
+    if (!w) { results.push(false); say(`FAIL  ${name} (no window to look at)`); return; }
+    const b = w.getBounds();
+    let pageImg = null;
+    try { pageImg = await w.webContents.capturePage(); fs.writeFileSync(path.join(OUT, tag + "-page.png"), pageImg.toPNG()); } catch { /* none */ }
+    // The page's picture is in the window's own pixels; the screen's is read over the window's rect, scaled the same.
+    const scr = grabScreen(b, tag + "-screen");
+    const { drawn, shown, stray } = compare(pageImg, scr);
+    const visible = w.isVisible();
+    let shape = "";
+    try { shape = (w.__shape || []).map((r) => `${r.x},${r.y} ${r.width}x${r.height}`).join(" | "); } catch { /* none */ }
+    const detail = `window ${b.width}x${b.height} at ${b.x},${b.y}, visible ${visible}; the page drew ${drawn} px, the screen shows ${shown} of them` +
+      ` (${stray} px drawn where the page left it clear); shape [${shape || "none set"}]`;
+    if (shown < 0) { say(`warn  ${name} (${detail}; the screen could not be read here)`); return; }
+    const ok = drawn >= ((opts && opts.min) || 400) && shown >= drawn * 0.6;
+    results.push(ok);
+    say(`${ok ? "ok  " : "FAIL"}  ${name} (${detail})`);
+  }
+  // Every shape set on a guide window, kept on it, for the lines above.
+  const origShape = BrowserWindow.prototype.setShape;
+  if (origShape) BrowserWindow.prototype.setShape = function (rects) { this.__shape = rects; return origShape.call(this, rects); };
+
+  async function putAway() { try { deps.guide.hide(); } catch { /* gone */ } active = false; await sleep(1200); }
+
+  async function cases(label, extra) {
+    say(`-- ${label}`);
+    // New windows for each set: a window's shape (or its lack) is chosen when it is made.
+    for (const w of guideWins()) { try { w.destroy(); } catch { /* gone */ } }
+    await sleep(300);
+    setFlags(extra);
+    ask.knobs({ labels: {}, flags: Object.assign({}, BASE, extra || {}) });
+    // A: Alt twice, listening: Blip alone over the pill, the card closed (card on demand).
+    active = true;
+    deps.guide.show("listening", { app: "Notepad", anchor });
+    await sleep(1500);
+    await look(`${label}: Blip listening, card closed`, cardWin(), { min: 300 });
+    await putAway();
+    // B: the card open, asking before it acts (a card that is not spoken comes up at once).
+    setFlags(Object.assign({}, extra, { "desktop.agent.speak": false }));
+    active = true;
+    deps.guide.show("thinking", { app: "Notepad", anchor });
+    void deps.guide.confirm("Send to #design: “The mockups are ready!”");
+    await sleep(1500);
+    await look(`${label}: the card asking before it acts`, cardWin(), { min: 2000 });
+    await putAway();
+    setFlags(extra);
+    // C: a second question on the same windows (the window was kept up, never hidden, between them).
+    active = true;
+    deps.guide.show("listening", { app: "Notepad", anchor });
+    await sleep(1500);
+    await look(`${label}: Blip listening again, second question`, cardWin(), { min: 300 });
+    await putAway();
+  }
+
+  await cases("as shipped");
+  // The same with the card's window not shaped (clicks then go by the pointer instead): is the shape what hides him?
+  await cases("no window shape", { "desktop.guide.companionShape": false });
+
+  // D: the dictation's peek, over a text box in the middle of the screen.
+  say("-- the dictation's peek");
+  for (const w of guideWins()) { try { w.destroy(); } catch { /* gone */ } }
+  await sleep(300);
+  setFlags();
+  const sf = d.scaleFactor || 1;
+  // The driver's frames: [x, y, w, h], in physical pixels on Windows.
+  const fx = (work.x + work.width / 2 - 200) * sf, fy = (work.y + work.height / 2) * sf;
+  const field = [fx, fy, 400 * sf, 40 * sf];
+  const caret = [fx + 120 * sf, fy + 8 * sf, 2 * sf, 24 * sf];
+  const peeked = ask.peek ? ask.peek(caret, field, "listening") : false;
+  await sleep(1500);
+  const overlay = guideWins().find((w) => !/layer=card/.test(w.webContents.getURL()));
+  if (peeked) await look("the dictation's peek", overlay, { min: 300 });
+  else say("warn  the dictation's peek (ask.peek is not offered or said no)");
+
+  say(`the pill gave Blip away ${away} time(s)`);
+  const failed = results.filter((ok) => !ok).length;
+  say(failed ? `${failed} of ${results.length} cases failed` : `all ${results.length} cases passed`);
+  app.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => { say(String((e && e.stack) || e)); app.exit(1); });

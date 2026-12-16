@@ -35,6 +35,12 @@
  *      one at once; renderers crashing twice in a row from the bundle set it aside for the rest of the run. Both are
  *      logged with the reason. desktop.ui.enabled (a knob, on by default) turns the whole thing off from the server.
  *
+ * WHAT THE PAGES DECIDE, AND WHAT THE APP ONLY DOES. Ask's card window gives its page plain commands (preload
+ * tailzuGuide.companionGo, companionBlip, toPill) and plain facts ("where": its window, the work area, where Blip is,
+ * every spot with what it would cover); everything Blip does with them, from coming off the pill to walking home, is
+ * the page's (agent/guide/body.js), and so the server's. A change there is a bundle, not a release. Only a new kind of
+ * command is a release, and a bundle that needs one says so (its bridge list) and is not taken by an app without it.
+ *
  * A bundle that verifies mid-run is used by the next window made (the pill at the next launch, Ask's card and the
  * resting Blip the next time theirs is built); a window already open keeps the bundle it was loaded from, which
  * stays served from memory for it.
@@ -59,6 +65,10 @@ const PAGES = Object.freeze({
   guide: "src/agent/guide/guide.html",
   rest: "src/dictation/rest/rest.html",
 });
+
+/** A SURFACE's page (surfaces.js): a new thing on the screen, carried by the bundle only, at src/surfaces/<name>/. */
+const SURFACE_NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
+const surfacePath = (name) => (SURFACE_NAME_RE.test(String(name)) ? "src/surfaces/" + name + "/index.html" : null);
 
 /** "20261123101500-3f9a2c1d0e4b": the commit's time (UTC) and its hash, so a later commit is a later version. It is
  *  also the scheme's host and the folder's name, so nothing else is allowed in it. */
@@ -326,6 +336,12 @@ function createUiBundle(o) {
    * exactly as before otherwise. Returns "bundle" or "built-in".
    */
   function load(win, page, opts) {
+    // A surface: from the bundle or not at all (there is no built-in one to fall back to).
+    if (typeof page === "string" && page.startsWith("surface:")) {
+      const sp = surfacePath(page.slice(8)), sb = active();
+      if (!sp || !sb || !sb.files.has(sp)) return "none";
+      return loadFrom(win, page, sp, sb, "");
+    }
     const file = PAGES[page];
     if (!file) throw new Error("no such page: " + page);
     const o = opts && typeof opts === "object" ? opts : {};
@@ -338,6 +354,12 @@ function createUiBundle(o) {
     // an older bundle's guide knows nothing of the layers, and would draw the whole card in both windows.
     const lacks = !!b && typeof o.needs === "string" && !(b.bridge || []).includes(o.needs);
     if (!b || lacks) { if (qs) win.loadFile(file, { query }); else win.loadFile(file); return "built-in"; }
+    return loadFrom(win, page, file, b, qs, query);
+  }
+  /** `file` of bundle `b` into `win`, watched: a page that does not load goes back to the built-in one (a surface,
+   *  which has none, is left empty and its window closed by surfaces.js), and crashes set the bundle aside. */
+  function loadFrom(win, page, file, b, qs, query) {
+    const builtIn = PAGES[page] ? () => { if (qs) win.loadFile(file, { query }); else win.loadFile(file); } : () => { try { win.destroy(); } catch { /* gone */ } };
     served.set(b.v, b);
     const url = SCHEME + "://" + b.v + "/" + file + (qs ? "?" + qs : "");
     const wc = win.webContents;
@@ -346,8 +368,10 @@ function createUiBundle(o) {
     wc.on("did-fail-load", (_e, code, desc, validatedURL, isMainFrame) => {
       // -3 is a load replaced by another (ours, or a reload): not a failure of the page.
       if (isMainFrame === false || code === -3 || !String(validatedURL || "").startsWith(SCHEME + ":")) return;
+      // A surface that does not load is that surface's trouble alone: its window goes, the bundle stays.
+      if (!PAGES[page]) { log("the " + page + "'s page from bundle " + b.v + " did not load (" + code + ")"); builtIn(); return; }
       setAside("the " + page + "'s page from bundle " + b.v + " did not load (" + code + " " + (desc || "") + ")");
-      try { if (!win.isDestroyed()) { if (qs) win.loadFile(file, { query }); else win.loadFile(file); } } catch { /* the window is gone */ }
+      try { if (!win.isDestroyed()) builtIn(); } catch { /* the window is gone */ }
     });
     // A page that has run a while from the bundle ends the run of crashes.
     wc.on("did-finish-load", () => {
@@ -361,7 +385,7 @@ function createUiBundle(o) {
     const gone = (_e, d) => {
       clearTimeout(healthy);
       const reason = (d && d.reason) || "gone";
-      if (reason === "clean-exit" || !fromBundle()) return;
+      if (reason === "clean-exit" || !fromBundle() || !PAGES[page]) return;
       crashes++;
       log("the " + page + "'s page from bundle " + b.v + " went away (" + reason + "), " + crashes + " in a row");
       if (crashes >= Math.max(1, knobs.num("desktop.ui.crashLimit", 2))) setAside("pages from bundle " + b.v + " crashed " + crashes + " times in a row, the last the " + page + "'s (" + reason + ")");
@@ -456,10 +480,12 @@ function createUiBundle(o) {
     return { kept: kept ? kept.v : null, using: a ? a.v : null, setAside: setAsideWhy, crashes, serving, unusable: kept ? unusable(kept) : "" };
   }
 
-  return { check, load, serve, respond, status, pageUrl: (page) => { const a = active(); return a && PAGES[page] ? SCHEME + "://" + a.v + "/" + PAGES[page] : null; } };
+  /** The bundle in use carries the surface `name`'s page. */
+  function hasSurface(name) { const a = active(), p = surfacePath(name); return !!(a && p && a.files.has(p)); }
+  return { check, load, hasSurface, serve, respond, status, pageUrl: (page) => { const a = active(); return a && PAGES[page] ? SCHEME + "://" + a.v + "/" + PAGES[page] : null; } };
 }
 
 module.exports = {
   createUiBundle, verifyBundle, references, bridgeNames, compareVersions, checkComplete,
-  PAGES, SCHEME, SCHEME_PRIVILEGES, CSP, FORMAT, V_RE, VERSION_RE, TYPES, MAX_BYTES,
+  PAGES, surfacePath, SCHEME, SCHEME_PRIVILEGES, CSP, FORMAT, V_RE, VERSION_RE, TYPES, MAX_BYTES,
 };

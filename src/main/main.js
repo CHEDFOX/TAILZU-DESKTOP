@@ -57,6 +57,7 @@ const { createKeepKey } = require("./keepKey.js");
 const { createBlipSync } = require("./blipSync.js");
 // The overlay windows' pages (the pill, Ask's card, Blip at rest), from the server's UI bundle when it has one (uiBundle.js).
 const { createUiBundle, SCHEME: UI_SCHEME, SCHEME_PRIVILEGES: UI_SCHEME_PRIVILEGES } = require("./uiBundle.js");
+const { createSurfaces, MAX_REPLY: SURFACE_MAX_REPLY } = require("./surfaces.js");
 // The server's notifications on this computer: Nudj's reminders and day notes, on a live socket of its own (notices.js).
 const { createNotices, actKey } = require("./notices.js");
 const { connectWs } = require("../runner/ws.js");
@@ -277,9 +278,52 @@ function uiBundle() {
   return uiBundler || (uiBundler = createUiBundle({
     userData: app.getPath("userData"), appVersion: app.getVersion(), baseUrl: () => cfg.baseUrl,
     fetch: (url, init) => fetch(url, init), log: (line) => console.warn("[X0 Bot] " + line),
-    // Taken by the next window made; one already open keeps the pages it has.
-    onChange: (v) => console.log("[X0 Bot] ui: bundle " + v + " is kept; the next window made loads it"),
+    // Taken by the next window made; one already open keeps the pages it has. The surfaces are made again from it.
+    onChange: (v) => { console.log("[X0 Bot] ui: bundle " + v + " is kept; the next window made loads it"); if (surfaces) surfaces.reload(); },
   }));
+}
+
+// NEW THINGS ON THE SCREEN, FROM THE SERVER (surfaces.js): the bundle's src/surfaces/<name>/ pages, run when
+// desktop.surfaces names them, each in a window of its own that its page drives. Made once the bundle's scheme is served.
+let surfaces = null;
+function setupSurfaces() {
+  if (surfaces) return;
+  surfaces = createSurfaces({
+    BrowserWindow, ipcMain, screen, knobs: { num, bool, str, list, obj }, uiBundle, webPrefs, hardenWindow, setBoundsExactly,
+    log: (line) => console.warn("[X0 Bot] " + line),
+    note: (from, to, data) => routeNote(from, to, data),
+    // The app's own actions, as a surface may ask for them: what Alt twice, the dictation key, the tray's "Open" and a
+    // link would do.
+    act: (name, arg) => {
+      if (name === "ask") { if (ask) void ask.tap(); }
+      else if (name === "dictate") toggleDictation();
+      else if (name === "openApp") openAppWindow();
+      else if (name === "openUrl" && /^https:\/\/[^\s]+$/i.test(String(arg || ""))) shell.openExternal(String(arg)).catch(() => {});
+      return true;
+    },
+    // Our API, as the signed-in user, under /v1/surface/ (surfaces.js checks the path): the answer as plain data.
+    request: async (p, body) => {
+      const res = await authorizedFetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body == null ? {} : body) });
+      const text = await res.text();
+      if (text.length > SURFACE_MAX_REPLY) return { ok: false, status: res.status, error: "the answer is too big" };
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+      return { ok: res.ok, status: res.status, data };
+    },
+  });
+  surfaces.sync();
+}
+/** The app at work, told to every surface ({ type: "event", name, data }). */
+function appEvent(name, data) { try { if (surfaces) surfaces.event(name, data); } catch { /* a surface's trouble only */ } }
+/**
+ * A NOTE FROM ONE OF OUR PAGES TO ANOTHER: "pill", "guide" (Ask's), "surface:<name>". Plain data, small (each sender's
+ * side checks); nothing here reads it. The pages agree between them what their notes mean, so a new thing they do
+ * together needs nothing of the app.
+ */
+function routeNote(from, to, data) {
+  if (to === "pill") pillSend({ note: { from, data } });
+  else if (to === "guide") { if (ask && typeof ask.note === "function") ask.note(from, data); }
+  else if (typeof to === "string" && to.startsWith("surface:")) { if (surfaces) surfaces.deliver(to.slice(8), from, data); }
 }
 
 // ---- Server-drawn chrome -----------------------------------------------------
@@ -383,8 +427,9 @@ function broadcastKnobs() {
   for (const w of [appWin, recorderWin, overlayWin, pillWin, notesWin, runnerWin]) {
     if (w && !w.isDestroyed() && !w.webContents.isLoading()) w.webContents.send("knobs", k);
   }
-  // And Ask's card (its window is ask.js's own).
+  // And Ask's card (its window is ask.js's own), and the surfaces (which also start or stop as the server names them).
   try { if (ask) ask.knobs(k); } catch { /* no card window yet */ }
+  try { if (surfaces) surfaces.knobsChanged(k); } catch { /* a surface's trouble only */ }
 }
 
 /** POST /v1/app/bootstrap as this desktop, with the account's token when
@@ -1590,6 +1635,11 @@ function guardPill(on) {
 // Where Blip stands along the pill's window, from its middle (pill:spot): he walks the bottom of the screen.
 let pillSpotX = 0;
 function pillBlipAt() {
+  // Resting at the screen's edge (his own window there): that is where he is, and Ask's Blip drops down from it.
+  if (restShown && restWin && !restWin.isDestroyed() && restWin.isVisible()) {
+    const r = restWin.getBounds();
+    return { x: r.x + r.width / 2, y: r.y + r.height, edge: true };
+  }
   if (!pillWin || pillWin.isDestroyed() || !pillWin.isVisible()) return null;
   const b = pillWin.getBounds();
   return { x: b.x + b.width / 2 + pillSpotX, y: b.y + b.height - num("desktop.pill.bottomPad", 14) - 2 };
@@ -1602,6 +1652,7 @@ let restWin = null, restWatch = null, restShown = false, restDuck = false;
 // Not at once: he goes to the edge only after desktop.rest.afterMs with no command (the pill at rest all that time),
 // walking off the bottom of the screen first (desktop.rest.walkMs). Until then he strolls the bottom (pill/roam.js).
 let restSince = Date.now(), restLater = null, restWalk = null;
+let askHoldsBlip = false;   // Ask's card window has Blip (ask.js blipAway held): no resting at the edge meanwhile
 const restOn = () => bool("bots.app", false) && bool("desktop.pill.blip", true) && bool("desktop.rest.edge", true);
 function restSend(m) {
   if (restWin && !restWin.isDestroyed() && !restWin.webContents.isLoading()) restWin.webContents.send("rest", m);
@@ -1630,7 +1681,7 @@ function createRestWindow(bounds) {
 function updateRest() {
   clearTimeout(restLater); restLater = null;
   const afterMs = Math.max(0, num("desktop.rest.afterMs", 45000));
-  const s = { on: restOn(), pillOn: pillOn(), pillState, idleMs: Date.now() - restSince, afterMs };
+  const s = { on: restOn(), pillOn: pillOn(), pillState: askHoldsBlip ? "ask" : pillState, idleMs: Date.now() - restSince, afterMs };
   const rests = restSpot.restsNow(s);
   // At rest, not idle long enough yet: looked at again when it will be.
   if (!rests && restSpot.restsNow(Object.assign({}, s, { idleMs: Infinity }))) restLater = setTimeout(updateRest, afterMs - s.idleMs + 50);
@@ -1699,6 +1750,8 @@ function pill(state, data) {
     guardPill(pillOn() && (state === "listening" || state === "writing" || state === "ask" || state === "talk"));
   }
   if (!moment) updateRest();
+  // The pill's state for the surfaces: listening, writing, rest, ask, talk… (what the dictation and the rest are doing).
+  if (!moment) appEvent("pill", { state, was });
   // Switched off, by the tray or by the server: hidden, not left on screen
   // showing whatever it showed last.
   if (!pillOn()) { hidePill(); return; }
@@ -1724,7 +1777,7 @@ function pill(state, data) {
  * puts it, so the card and the pill are on the one display: also when the
  * last question's card still has it, up or folding on another display.
  */
-function pillAsk(phase, first) {
+function pillAsk(phase, first, o) {
   if (!pillOn()) return null;
   // The pill is saying where the words went ("Asked Tailzu · Type it
   // instead"): the card grows from a seed of its own until that is put away.
@@ -1734,7 +1787,7 @@ function pillAsk(phase, first) {
   if (move === "rest") { pill("rest"); return null; }
   const w = createPillWindow();
   if (move === "take") setBoundsExactly(w, pillBounds());
-  pill("ask", { phase });
+  pill("ask", { phase, bare: !!(o && o.bare) });
   try { return capsuleRect(w.getBounds(), { num, bool }, pillSpotX); } catch { return null; }
 }
 
@@ -1868,6 +1921,13 @@ ipcMain.on("pill:action", (e, a) => {
 });
 // Talk mode's voice: the pill has said a sentence (pill/voice.js).
 ipcMain.on("pill:spoken", (e, id) => { if (fromPill(e)) talkSpoken(id); });
+// A note from the pill's page to another of ours (routeNote): small plain data, read by nobody here.
+ipcMain.on("pill:note", (e, to, data) => {
+  if (!fromPill(e) || typeof to !== "string") return;
+  let d;
+  try { const j = JSON.stringify(data === undefined ? null : data); d = j.length <= 4096 ? JSON.parse(j) : undefined; } catch { d = undefined; }
+  if (d !== undefined) routeNote("pill", to, d);
+});
 // The token for one request from the recorder. It was handed one token at
 // the start of a dictation and used it for every stretch, so a dictation
 // that outlived it (an hour's token, a press in its last minutes) was
@@ -3799,6 +3859,8 @@ function setupAsk() {
     // The question's card grows out of the pill, and the pill follows its
     // phases (pillAsk).
     pillAsk,
+    // The card opened under a question that has the pill (ask.js openCard): the pill comes back under Blip.
+    pillBare: (bare) => { if (pillState === "ask") { pillData = Object.assign({}, pillData, { bare: !!bare }); pillSend({ askBare: !!bare }); } },
     // A conversation's mute key (desktop.agent.muteHotkey), held only while one is up.
     globalShortcut,
     driver,
@@ -3865,7 +3927,19 @@ function setupAsk() {
     // The pill's Blip is the one that peeks over the text box: where he starts from, and the pill told he is away.
     pillBlip: pillBlipAt,
     page: (o) => pageRead.readPage(pageRead.pageDeps({ driver, dictating: () => recording }), o),
-    blipAway: (away) => pillSend({ blipAway: !!away }),
+    // A note from Ask's pages to another of ours (ask.js guide:note): routed, read by nobody here.
+    note: (from, to, data) => routeNote(from, to, data),
+    // Ask at work (shown, its state, hidden), for the surfaces.
+    event: (name, data) => appEvent(name, data),
+    blipAway: (away, o) => {
+      // Ask's own window has him for as long as its question lasts: he does not go and rest at the edge meanwhile.
+      const was = askHoldsBlip;
+      askHoldsBlip = !!(away && o && o.held);
+      // Handed back: a question was a use, and the clock to the edge starts again from its end.
+      if (was && !askHoldsBlip) restSince = Date.now();
+      pillSend({ blipAway: !!away, blipHeld: askHoldsBlip });
+      updateRest();
+    },
     // The person's own files (localfiles.js): planned here, shown on a card,
     // done here. A kind of change they approved once is not asked again.
     device: {
@@ -4567,6 +4641,7 @@ app.whenReady().then(() => {
   // The UI bundle's scheme, before the pill, the card or the resting Blip is made: a window made before it would
   // only ever have the built-in page.
   uiBundle().serve(protocol);
+  setupSurfaces();
   createRecorderWindow();
   // The Windows helper that names the app in front starts now, so the first
   // press does not wait for PowerShell to load.
@@ -4581,6 +4656,7 @@ app.whenReady().then(() => {
   screen.on("display-added", replaceFloating);
   screen.on("display-removed", replaceFloating);
   screen.on("display-metrics-changed", replaceFloating);
+  for (const ev of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(ev, () => { if (surfaces) surfaces.displaysChanged(); });
   powerMonitor.on("resume", replaceFloating);
   powerMonitor.on("unlock-screen", replaceFloating);
 
