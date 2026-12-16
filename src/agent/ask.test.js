@@ -199,7 +199,8 @@ function harness(opts = {}) {
     openExternal: opts.openExternal,
     screenSettings: opts.screenSettings,
     pillBlip: opts.pillBlip,
-    pillNote: opts.pillNote,
+    note: opts.note,
+    event: opts.event,
     blipAway: opts.blipAway,
     // Electron's globalShortcut, when a test plays the mute key.
     globalShortcut: opts.globalShortcut,
@@ -3831,17 +3832,17 @@ test("split, the whole Blip: his page never says he is home (it crashed, an old 
   assert.deepStrictEqual(blip, [true, false]);
 });
 
-test("notes between the card's page and the pill's: plain and small, passed on, read by nobody in between", async () => {
+test("notes from Ask's pages to another of ours, and back: plain and small, passed on, read by nobody in between", async () => {
   const notes = [];
-  const h = harness({ split: true, mute: true, pillNote: (n) => notes.push(n) });
+  const h = harness({ split: true, mute: true, note: (from, to, data) => notes.push({ from, to, data }) });
   await h.ask.tap();
   const cardWin = h.windows.find((w) => w.query && w.query.layer === "card");
-  h.ipc.emit("guide:toPill", { sender: cardWin.webContents }, { wave: 1 });
-  h.ipc.emit("guide:toPill", { sender: {} }, { wave: 2 });
-  h.ipc.emit("guide:toPill", { sender: cardWin.webContents }, { big: "x".repeat(5000) });
-  assert.deepStrictEqual(notes, [{ wave: 1 }]);
-  h.ask.pillNote({ hi: true });
-  await until(() => (cardWin.got || []).some((m) => m.type === "pill" && m.note && m.note.hi === true), 1500);
+  h.ipc.emit("guide:note", { sender: cardWin.webContents }, "pill", { wave: 1 });
+  h.ipc.emit("guide:note", { sender: {} }, "pill", { wave: 2 });
+  h.ipc.emit("guide:note", { sender: cardWin.webContents }, "surface:hint", { big: "x".repeat(5000) });
+  assert.deepStrictEqual(notes, [{ from: "guide", to: "pill", data: { wave: 1 } }]);
+  h.ask.note("surface:hint", { hi: true });
+  await until(() => (cardWin.got || []).some((m) => m.type === "note" && m.from === "surface:hint" && m.data && m.data.hi === true), 1500);
 });
 
 test("split: two windows, each told its half; the screen's marks to one, the card and Blip to the other", async () => {

@@ -22,7 +22,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { execFileSync } = require("child_process");
-const { PAGES, FORMAT, V_RE, VERSION_RE, TYPES, references, bridgeNames, verifyBundle } = require("../src/main/uiBundle.js");
+const { PAGES, surfacePath, FORMAT, V_RE, VERSION_RE, TYPES, references, bridgeNames, verifyBundle } = require("../src/main/uiBundle.js");
 
 const ROOT = path.join(__dirname, "..");
 const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
@@ -41,6 +41,9 @@ function commitVersion(root) {
 function collect(root) {
   const files = new Map();
   const queue = Object.values(PAGES);
+  // And every surface (src/surfaces/<name>/index.html): a new thing on the screen, from the server (main/surfaces.js).
+  const sdir = path.join(root, "src", "surfaces");
+  if (fs.existsSync(sdir)) for (const n of fs.readdirSync(sdir).sort()) { const p = surfacePath(n); if (p && fs.existsSync(path.join(root, ...p.split("/")))) queue.push(p); }
   while (queue.length) {
     const p = queue.shift();
     if (files.has(p)) continue;

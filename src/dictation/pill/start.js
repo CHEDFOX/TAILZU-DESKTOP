@@ -24,8 +24,8 @@ function onPill(m) {
   if (typeof m.blipAway === "boolean") { blipAwayAt = m.blipAway ? clock() : 0; blipHeld = !!(m.blipAway && m.blipHeld); wake(); if (!m.state) return; }
   // Ask's card opened (or closed) under the same phase: only whether Blip stands alone changes.
   if (typeof m.askBare === "boolean") { if (S.name === "ask") S.data.bare = m.askBare; wake(); if (!m.state) return; }
-  // A note from Ask's card page (guide/body.js, via main): for whatever the two pages agree; the page's own hook reads it.
-  if (m.guideNote !== undefined) { if (typeof window.onGuideNote === "function") { try { window.onGuideNote(m.guideNote); } catch (e) { console.error(e); } } wake(); if (!m.state) return; }
+  // A note from another of our pages (Ask's, a surface's; via main): for whatever they agree; the page's own hook reads it.
+  if (m.note && typeof m.note === "object") { if (typeof window.onNote === "function") { try { window.onNote(String(m.note.from || ""), m.note.data); } catch (e) { console.error(e); } } wake(); if (!m.state) return; }
   // Talk mode's voice (voice.js).
   if (m.hush) hushVoice();
   if (m.say && typeof m.say === "object") sayVoice(m.say);

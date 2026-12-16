@@ -282,3 +282,25 @@ test("references: scripts, links and fonts beside the page; another host or outs
   assert.strictEqual(references('<script src="../../../../x.js"></script>', "src/a/b/p.html")[0].path, null);
   assert.throws(() => verifyBundle(Buffer.from("{}"), null), /not a bundle/);
 });
+
+test("a surface (src/surfaces/<name>/index.html) is carried by the bundle with everything it loads; nothing else is", () => {
+  const os = require("os");
+  const { build } = require("../../scripts/ui-bundle.js");
+  const { PAGES: P, surfacePath, verifyBundle: verify } = require("./uiBundle.js");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "surfaces-"));
+  const put = (p, text) => { fs.mkdirSync(path.join(root, path.dirname(p)), { recursive: true }); fs.writeFileSync(path.join(root, p), text); };
+  for (const p of Object.values(P)) put(p, "<!doctype html><title>x</title>");
+  put("src/main/preload.js", fs.readFileSync(path.join(__dirname, "preload.js"), "utf8"));
+  put("package.json", JSON.stringify({ version: "0.4.9" }));
+  put("src/surfaces/hint/index.html", '<!doctype html><script src="hint.js"></script>');
+  put("src/surfaces/hint/hint.js", "window.x = 1;");
+  put("src/surfaces/Not-A-Name/index.html", "<!doctype html>");
+  const b = build({ root, v: "20261215120000-abcdef1", minApp: "0.4.9" });
+  const got = verify(b.bytes, { v: b.v, sha256: b.sha256, minApp: b.minApp });
+  assert.ok(got.files.has("src/surfaces/hint/index.html") && got.files.has("src/surfaces/hint/hint.js"));
+  assert.ok(![...got.files.keys()].some((p) => p.includes("Not-A-Name")));
+  assert.strictEqual(surfacePath("hint"), "src/surfaces/hint/index.html");
+  assert.strictEqual(surfacePath("../x"), null);
+  assert.ok(got.bridge.includes("tailzuSurface.request"), "and the bridge it was built against has the surfaces' functions");
+  fs.rmSync(root, { recursive: true, force: true });
+});

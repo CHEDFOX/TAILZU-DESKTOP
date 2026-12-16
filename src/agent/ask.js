@@ -874,6 +874,7 @@ function createAsk(ctx) {
       // His page is told what there is before it hears the question: where it is, and where Blip is now.
       sendWhere(where);
       shown = true;
+      if (typeof ctx.event === "function") { try { ctx.event("ask", { shown: true, state, app: (data && data.app) || "", more }); } catch { /* theirs only */ } }
       // The key that answers the card: the one key, tapped once, or Ask's own pair.
       send(Object.assign({ type: "show", state, app: (data && data.app) || "", anchor: localPoint(anchor), key: oneKeyName() || str("desktop.agent.tapKey", "Alt"), once: !!oneKeyName() }, more ? { thread: true } : {}, bare ? { bare: true } : {}));
       // A conversation's card is a chat from its first question, with the
@@ -884,6 +885,7 @@ function createAsk(ctx) {
     // listening / thinking / acting (with what it is doing) / done (with
     // what it has to say about it).
     state(s, data) {
+      if (typeof ctx.event === "function") { try { ctx.event("ask", { shown: true, state: String(s || "") }); } catch { /* theirs only */ } }
       // Whatever the agent says next, it has stopped waiting on the card: it
       // was answered, or its confirmMs or the run's deadline ran out.
       if (confirmWait) confirmWait(false);
@@ -1047,6 +1049,7 @@ function createAsk(ctx) {
     clearTimeout(hideTimer);
     const was = shown;
     shown = false;
+    if (was && typeof ctx.event === "function") { try { ctx.event("ask", { shown: false }); } catch { /* theirs only */ } }
     bare = false;
     offered = null;
     if (confirmWait) confirmWait(false);
@@ -2107,12 +2110,12 @@ function createAsk(ctx) {
     if (what === "out" && companionOut) goAway();
     else if (what === "home") handBack();
   });
-  // A note from one of our pages to the other (the card's to the pill's, guide:toPill; the pill's back, pillNote below):
-  // plain data, small, for whatever the two pages agree between them. Main reads none of it.
-  ipcMain.on("guide:toPill", (e, note) => {
-    if (!fromGuide(e) || typeof ctx.pillNote !== "function") return;
-    const n = smallNote(note);
-    if (n !== undefined) { try { ctx.pillNote(n); } catch { /* the pill is not there */ } }
+  // A note from Ask's pages to another of ours ("pill", "surface:<name>"): plain data, small, for whatever the pages
+  // agree between them. Nothing here reads it (main.js routes it; notes to Ask's pages come back in through note()).
+  ipcMain.on("guide:note", (e, to, data) => {
+    if (!fromGuide(e) || typeof ctx.note !== "function" || typeof to !== "string") return;
+    const n = smallNote(data);
+    if (n !== undefined) { try { ctx.note("guide", to, n); } catch { /* nobody there */ } }
   });
   ipcMain.on("guide:box", (e, b) => {
     if (!fromOverlay(e) || split) return;
@@ -2215,8 +2218,8 @@ function createAsk(ctx) {
     cardClosed: () => shown && bare,
     /** A press on the pill while a question has it: the card, if it is closed; otherwise the question put away. */
     pillPress() { if (shown && bare) openCard(); else cancel("pill"); },
-    /** A note from the pill's page to the card's (main.js pill:toGuide): passed on as it came, plain data. */
-    pillNote(note) { const n = smallNote(note); if (n !== undefined) send({ type: "pill", note: n }); },
+    /** A note to Ask's pages from another of ours (main.js routes it): passed on as it came, plain data. */
+    note(from, data) { const n = smallNote(data); if (n !== undefined) send({ type: "note", from: String(from || ""), data: n }); },
     // Blip over the text box while a dictation records (createPeekWatch).
     // Never a card: none of these makes the question active or shown.
     peek,

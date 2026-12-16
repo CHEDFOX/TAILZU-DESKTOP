@@ -54,8 +54,8 @@ contextBridge.exposeInMainWorld("tailzu", {
   pillAction: (a) => ipcRenderer.send("pill:action", String(a || "")),
   // pill → main: talk mode's sentence `id` has been said (pill/voice.js).
   pillSpoken: (id) => ipcRenderer.send("pill:spoken", Number(id) || 0),
-  // pill → Ask's card page: a note (plain data) for whatever the two pages agree between them (main.js pill:toGuide).
-  pillToGuide: (note) => ipcRenderer.send("pill:toGuide", note),
+  // pill → another of our pages ("guide", "surface:<name>"): a note, plain data, for whatever they agree between them.
+  pillNote: (to, data) => ipcRenderer.send("pill:note", String(to || ""), data),
   // pill → main: where Blip stands along the pill's window (px from its middle), as he walks it (pill/bots.js).
   pillSpot: (s) => ipcRenderer.send("pill:spot", { blip: Number(s && s.blip) || 0 }),
   // main → overlay
@@ -198,11 +198,35 @@ contextBridge.exposeInMainWorld("tailzuGuide", {
   openCard: () => ipcRenderer.send("guide:openCard"),
   // THE WHOLE BLIP'S OWN MOVES (ask.js guide:go, guide:blip): the card window's floor to a point on the screen
   // ({ cx, bottom } in DIP, over ms; answered with a "moved" message), and the pill letting go of Blip ("out") or having
-  // him back ("home"). And a note to the pill's page (plain data). Each carries only what it says.
+  // him back ("home"). And a note to another of our pages ("pill", "surface:<name>"; plain data). Each carries only
+  // what it says.
   companionGo: (to) => ipcRenderer.send("guide:go", {
     cx: Number(to && to.cx), bottom: Number(to && to.bottom), ms: Number(to && to.ms) || 0, tok: Number(to && to.tok) || 0 }),
   companionBlip: (what) => ipcRenderer.send("guide:blip", what === "out" || what === "home" ? what : ""),
-  toPill: (note) => ipcRenderer.send("guide:toPill", note),
+  note: (to, data) => ipcRenderer.send("guide:note", String(to || ""), data),
+  knobs: () => ipcRenderer.invoke("app:knobs"),
+  onKnobs: (cb) => ipcRenderer.on("knobs", (_e, k) => cb(k)),
+});
+
+// A SURFACE (main/surfaces.js): a new thing on the screen, a page of the server's UI bundle. What it may do is all here;
+// main checks each message for the surface window that sent it.
+contextBridge.exposeInMainWorld("tailzuSurface", {
+  // Its name, the displays and its settings ("hello"), the app at work ("event"), notes ("note"), displays changing.
+  onMessage: (cb) => ipcRenderer.on("surface", (_e, m) => cb(m)),
+  show: (on) => ipcRenderer.send("surface:show", !!on),
+  // Its window, in DIP: at once, or over ms (up to 8 s).
+  bounds: (r, ms) => ipcRenderer.send("surface:bounds", {
+    x: Number(r && r.x), y: Number(r && r.y), width: Number(r && r.width), height: Number(r && r.height) }, Number(ms) || 0),
+  // What it has drawn, as rectangles in its own coordinates (at most 16): the clicks there are its own.
+  shape: (rects) => ipcRenderer.send("surface:shape", (Array.isArray(rects) ? rects : []).slice(0, 16)
+    .map((q) => ({ x: Math.round(Number(q && q.x) || 0), y: Math.round(Number(q && q.y) || 0), w: Math.round(Number(q && q.w) || 0), h: Math.round(Number(q && q.h) || 0) }))),
+  // Where shapes are not offered (a Mac): the pointer is on something of its own, or not.
+  mouse: (inside) => ipcRenderer.send("surface:mouse", !!inside),
+  note: (to, data) => ipcRenderer.send("surface:note", String(to || ""), data),
+  // One of the app's own actions: "ask", "dictate", "openApp", "openUrl" (https only).
+  act: (name, arg) => ipcRenderer.send("surface:act", String(name || ""), arg == null ? null : String(arg)),
+  // POST to our API under /v1/surface/ as the signed-in user: { ok, status, data } (the token never comes here).
+  request: (p, body) => ipcRenderer.invoke("surface:request", String(p || ""), body),
   knobs: () => ipcRenderer.invoke("app:knobs"),
   onKnobs: (cb) => ipcRenderer.on("knobs", (_e, k) => cb(k)),
 });
