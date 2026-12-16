@@ -25,8 +25,11 @@
 // the Store's own small window over ours to confirm, download and install, and the same helper brings the app back.
 // When the Store cannot be asked from here, main.js opens the Store on X0 Bot's page instead, at its Update button.
 //
-// The calls are made by Windows PowerShell (always there on Windows 10 and 11), which runs inside the package and so
-// speaks for it to the Store. What it answers is JSON on one line; anything else, or nothing, is a failure, and every
+// The calls are made by TzStore.exe (native/TzStore.cs), shipped INSIDE the package. The Store answers only a process with
+// the package's identity, and Windows gives it to a child process only when its program is in the package: Windows' own
+// PowerShell, which made these calls before (the script below, still used where the helper is missing), has none, and
+// every check was refused ("The process has no package identity", 0x80073D54). No Store copy updated itself until the
+// helper. What it answers is JSON on one line, as the PowerShell's was; anything else, or nothing, is a failure, and every
 // failure leaves the app as it is: nothing is installed, and the next attempt is the next check. What happens is
 // written to store-update.log in the app's data folder, so a Store copy that does not update can say why.
 //

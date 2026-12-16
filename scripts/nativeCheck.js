@@ -12,6 +12,9 @@
 //   node scripts/nativeCheck.js winstore  the Store copy's self-update script (and the update
 //                                         card's Store request) parses, loads
 //                                         the Store's WinRT types and answers in JSON
+//   node scripts/nativeCheck.js winstorehelper  the same steps' helper from inside the package
+//                                         (native/TzStore.cs, after npm run tzstore) runs, loads
+//                                         the Store's types and answers in JSON
 //   node scripts/nativeCheck.js winopen   what Ask opens on Windows comes to the front
 //   node scripts/nativeCheck.js winagent  Ask's Windows UIA helper answers a ping
 //                                         (its look, OCR, pool and caret all
@@ -183,6 +186,24 @@ if (which === "mac") {
   if (answer.bridge !== true) { console.error("the bridge to WinRT's async calls was not found"); process.exit(1); }
   if (answer.ok !== false || !answer.error) { console.error("outside a package the check should fail with a reason"); process.exit(1); }
   console.log("the store-update script runs, loads the Store's types and says why it stopped");
+} else if (which === "winstorehelper") {
+  // The same steps from inside the package (native/TzStore.cs, built by npm run tzstore): the one the app runs when it
+  // carries it, because Windows' own PowerShell has no package identity and the Store refused it every time. A CI runner
+  // is no package either, so what is checked is what comes before the Store: it runs, finds the bridge to WinRT's async
+  // calls and the Store's types, and answers one JSON line saying why it stopped (no package identity, here), as the
+  // app's reader (storeUpdate.js readAnswer) takes it. A step it does not know is a reason too, never a crash.
+  const su = require("../src/main/storeUpdate.js");
+  const exe = path.join(__dirname, "..", "build", "TzStore.exe");
+  const run = (...a) => su.readAnswer(execFileSync(exe, a, { encoding: "utf8", timeout: 120000 }));
+  const answer = run("check", "0", "30000", "0", "Tailzu", "X0 Bot", "0");
+  console.log("TzStore check answered:", JSON.stringify(answer));
+  if (!answer || answer.action !== "check") { console.error("no JSON answer from TzStore.exe"); process.exit(1); }
+  if (answer.bridge !== true) { console.error("TzStore.exe did not find the bridge to WinRT's async calls"); process.exit(1); }
+  if (answer.ok !== false || !answer.error) { console.error("outside a package the check should fail with a reason"); process.exit(1); }
+  if (!/identity/i.test(answer.error) && answer.hresult !== "0x80073D54") console.log("(stopped for another reason than identity: " + answer.error + ")");
+  const odd = run("nonsense");
+  if (!odd || odd.ok !== false || !/no such step/.test(odd.error || "")) { console.error("an unknown step should be a reason, not a crash"); process.exit(1); }
+  console.log("TzStore.exe runs, loads the Store's types and says why it stopped");
 } else if (which === "winagent") {
   // Ask's Windows accessibility/action helper (native/uia-agent.ps1,
   // uiaDriver.js), run for real on the Windows runner: it must answer a ping,

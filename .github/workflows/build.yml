@@ -236,6 +236,12 @@ jobs:
         run: node scripts/nativeCheck.js winopen
       - name: Check the Store copy's self-update script
         run: node scripts/nativeCheck.js winstore
+      # The same steps from inside the package (native/TzStore.cs): built here, carried by both Windows builds as
+      # resources\TzStore.exe, and run by the Store copy (the Store answers only a process with the package's identity).
+      - name: Build and check the Store copy's update helper
+        run: |
+          npm run tzstore
+          node scripts/nativeCheck.js winstorehelper
       - name: Build installer
         run: |
           npm ci

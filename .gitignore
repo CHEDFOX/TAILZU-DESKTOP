@@ -20,3 +20,5 @@ build/tzocr-*
 # Ask's accessibility helper, built by `npm run tzax` (CI builds it).
 build/tzax
 build/tzax-*
+# The Store copy's update helper, built by `npm run tzstore` on Windows (CI builds it).
+build/TzStore.exe

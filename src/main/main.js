@@ -648,9 +648,19 @@ function runStoreStep(action, o = {}) {
     hwnd: ownWindowHandle(), appPid: process.pid, appId: "Tailzu", exeName: path.basename(process.execPath, ".exe"),
     relaunch: !!o.relaunch, timeoutMs: timeoutMs - 30_000,
   });
+  // FROM INSIDE THE PACKAGE (native/TzStore.cs): Windows gives the package's identity only to a child whose program is in the
+  // package, and the Store answers nothing else. Windows' own PowerShell (System32) had none: every check was refused
+  // ("The process has no package identity"), and no Store copy ever updated itself. The PowerShell only where the helper
+  // is missing (a build from before it).
+  const helper = process.resourcesPath ? path.join(process.resourcesPath, "TzStore.exe") : "";
+  const useHelper = !!helper && fs.existsSync(helper);
+  const program = useHelper ? helper : "powershell.exe";
+  const argv = useHelper
+    ? [action, String(ownWindowHandle() || 0), String(timeoutMs - 30_000), String(process.pid), "Tailzu", path.basename(process.execPath, ".exe"), o.relaunch ? "1" : "0"]
+    : ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
+  if (!useHelper && !runStoreStep.saidNoHelper) { runStoreStep.saidNoHelper = true; storeLog("no TzStore.exe beside the app: asking through PowerShell, which the Store may refuse"); }
   return new Promise((resolve) => {
-    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-      "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+    execFile(program, argv,
     { timeout: timeoutMs, windowsHide: true, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
       const answer = readStoreAnswer(stdout);
       if (!answer) storeLog(`${action}: no answer${err ? ` (${(err && err.message) || err})` : ""}${stderr ? `: ${String(stderr).slice(0, 300)}` : ""}`);

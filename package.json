@@ -7,6 +7,7 @@
   "scripts": {
     "start": "electron .",
     "icon": "node scripts/gen-icon.js",
+    "tzstore": "node scripts/build-tzstore.js",
     "field": "node scripts/gen-field.js",
     "postinstall": "electron-builder install-app-deps",
     "dist": "electron-builder",
@@ -95,6 +96,10 @@
         {
           "from": "native/uia-agent.ps1",
           "to": "uia-agent.ps1"
+        },
+        {
+          "from": "build/TzStore.exe",
+          "to": "TzStore.exe"
         }
       ]
     },

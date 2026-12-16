@@ -73,7 +73,7 @@ function resolveModule(fromDir, spec) {
 // Things named in the source that are made later: the helpers CI builds into
 // build/, the per-user state a dev run writes at the root, and the paths tests
 // use on purpose to name a helper that is not there.
-const MADE_LATER = /^(build\/(audiotap|tzocr|tzax|tzkey|no-such-helper)|config\.json|session\.json|shell\.json|src\/agent\/driver\/fixtures\/no-such-binary)$/;
+const MADE_LATER = /^(build\/(audiotap|tzocr|tzax|tzkey|TzStore\.exe|no-such-helper)|config\.json|session\.json|shell\.json|src\/agent\/driver\/fixtures\/no-such-binary)$/;
 
 const REQUIRE = /require\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g;
 const LOAD_FILE = /\.loadFile\(\s*["']([^"']+)["']\s*\)/g;
