@@ -4039,17 +4039,39 @@ function notesTo(start) {
   if (start && !notes) void startNotes();
   else if (!start && notes && notes.state === "recording") stopNotes();
 }
+/**
+ * The last asks a bot answered from this computer ({ said, by, answer, at }, three at most, none older than six hours): sent with
+ * the next one, so "and tomorrow?" goes back to the bot that just answered and is read as the follow-up it is.
+ */
+const botTalk = [];
+const BOT_TALK_MS = 6 * 3600 * 1000;
+function botRecent() {
+  const now = Date.now();
+  while (botTalk.length && now - botTalk[0].at > BOT_TALK_MS) botTalk.shift();
+  return botTalk.map((t) => ({ said: t.said, by: t.by, answer: t.answer }));
+}
+function keepBotTalk(said, by, answer) {
+  botTalk.push({ said: String(said).slice(0, 400), by, answer: String(answer || "").slice(0, 300), at: Date.now() });
+  while (botTalk.length > 3) botTalk.shift();
+}
 /** Which bot answers (the backend's pick, "Ask any bot"'s), told the one named. */
 function whichBot(message, slug) {
+  const recent = botRecent();
   return withinMs(apiJson("/v1/shell/route", {
-    method: "POST", body: JSON.stringify(Object.assign({ message: String(message).slice(0, 2000) }, slug ? { bot: slug } : {})),
+    method: "POST", body: JSON.stringify(Object.assign({ message: String(message).slice(0, 2000) }, slug ? { bot: slug } : {}, recent.length ? { recent } : {})),
   }), num("desktop.route.whichMs", 4000));
 }
 /** A task for a bot → { name, text, needs } or null. */
 function sendBot(message, slug) {
+  const recent = botRecent();
   return apiJson("/v1/shell/ask", {
-    method: "POST", body: JSON.stringify({ message: String(message).slice(0, 2000), bot: slug, device: "desktop", mode: "voice" }),
-  }).then((j) => (j && j.shell ? { name: (j.shell.bot && j.shell.bot.name) || "", text: String(j.shell.text || ""), needs: Number(j.shell.needs) || 0 } : null));
+    method: "POST", body: JSON.stringify(Object.assign({ message: String(message).slice(0, 2000), bot: slug, device: "desktop", mode: "voice" }, recent.length ? { recent } : {})),
+  }).then((j) => {
+    if (!j || !j.shell) return null;
+    const r = { name: (j.shell.bot && j.shell.bot.name) || "", text: String(j.shell.text || ""), needs: Number(j.shell.needs) || 0 };
+    keepBotTalk(message, (j.shell.bot && j.shell.bot.slug) || slug, r.text);
+    return r;
+  });
 }
 /** The bot's answer, said; a click opens it among the rest (Activity), or the page it names ("add this": the Plan page, or its card). */
 function botAnswered(r) {
