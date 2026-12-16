@@ -154,9 +154,64 @@ async function render() {
   try {
     await render();
   } catch (e) {
-    // A failed bootstrap must not leave a blank window with no way out.
-    $("gate").hidden = false;
-    $("shell").hidden = true;
-    fail(userText(e, K.txt("desktop.gate.offline", "Couldn't reach X0 Bot. Check your connection and try again.")));
+    unreached(e);
   }
 })();
+
+/**
+ * SIGNED IN, AND THE FIRST SCREEN COULD NOT BE HAD (the network not up yet after logging in to Windows or waking, a request
+ * timing out, the server failing for a moment). The window used to show the SIGN-IN SCREEN here, with "Couldn't reach X0 Bot"
+ * in small type under it: to the person, signed out. They signed in again, and auth.log said only "signed in from the window",
+ * with no sign-out before it, because there had been none. That was the sign-out the renewal fixes never touched.
+ *
+ * Now the sign-in screen is shown only when the main process says the account is gone (no session). Otherwise: a panel saying
+ * the server could not be reached, a Try again button, and tries on its own (2 s, doubling, at most every 30 s; at once when
+ * the system says the network is back, or the window comes to the front).
+ */
+const REACH = { timer: null, tries: 0, busy: false };
+function unreached(err) {
+  if (!(SESSION && SESSION.access_token)) {
+    // Really signed out: the sign-in, and why the screen behind it could not be had.
+    hideUnreached();
+    $("gate").hidden = false;
+    $("shell").hidden = true;
+    fail(userText(err, K.txt("desktop.gate.offline", "Couldn't reach X0 Bot. Check your connection and try again.")));
+    return;
+  }
+  $("gate").hidden = true;
+  $("shell").hidden = true;
+  // The failure's own detail to the console; the person is told the one thing that matters: still signed in, trying again.
+  userText(err, "");
+  showUnreached(K.txt("desktop.reach.text", "Couldn't reach X0 Bot. You're still signed in, and it's trying again."));
+  clearTimeout(REACH.timer);
+  const wait = Math.min(K.num("desktop.reach.maxMs", 30000), K.num("desktop.reach.firstMs", 2000) * Math.pow(2, REACH.tries++));
+  REACH.timer = setTimeout(reachAgain, wait);
+}
+async function reachAgain() {
+  if (REACH.busy) return;
+  clearTimeout(REACH.timer); REACH.timer = null;
+  REACH.busy = true;
+  try { await render(); REACH.tries = 0; hideUnreached(); } catch (e) { unreached(e); } finally { REACH.busy = false; }
+}
+function showUnreached(text) {
+  let el = $("unreached");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "unreached";
+    el.setAttribute("role", "status");
+    const p = document.createElement("p");
+    p.id = "unreachedText";
+    const b = document.createElement("button");
+    b.type = "button";
+    b.id = "unreachedTry";
+    b.textContent = K.txt("desktop.reach.try", "Try again");
+    b.addEventListener("click", () => { REACH.tries = 0; void reachAgain(); });
+    el.append(p, b);
+    document.body.appendChild(el);
+  }
+  $("unreachedText").textContent = text;
+  el.hidden = false;
+}
+function hideUnreached() { const el = $("unreached"); if (el) el.hidden = true; }
+window.addEventListener("online", () => { if (REACH.timer) { REACH.tries = 0; void reachAgain(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && REACH.timer) void reachAgain(); });

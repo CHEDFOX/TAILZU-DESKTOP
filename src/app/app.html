@@ -767,6 +767,11 @@
     /* The confetti blip.js throws from him at the end. */
     .cf { position:fixed; width:7px; height:11px; border-radius:2px; pointer-events:none; z-index:23; animation:ob-cf 1.2s cubic-bezier(.15,.7,.3,1) forwards; }
     @keyframes ob-cf { to { transform:translate(var(--dx), var(--dy)) rotate(var(--r)); opacity:0; } }
+    /* Signed in, and the server could not be reached (boot.js unreached): this, never the sign-in screen. */
+    #unreached { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:32px; text-align:center; }
+    #unreached[hidden] { display:none; }
+    #unreached p { margin:0; max-width:360px; font:500 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; opacity:.8; }
+    #unreached button { font:600 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif; padding:10px 18px; border-radius:999px; border:1px solid currentColor; background:transparent; color:inherit; cursor:pointer; }
     @media (prefers-reduced-motion:reduce) {
       #blipStage, #blipProg, #blipProg i, #blipSay, .ob-go, .ob-box, .ob-mic { transition:none; }
       .ob-box.cur::after { animation:none; }

@@ -2794,7 +2794,11 @@ ipcMain.handle("app:setConfig", (e, key, value) => {
 });
 ipcMain.handle("app:setSession", (e, v) => {
   if (!fromApp(e)) return null;
-  authLog(v && typeof v === "object" ? "signed in from the window" : "signed out from the window (they chose to)");
+  // Signed in from the window while this process still held a sign-in: the window had shown the sign-in screen to someone who
+  // was never signed out (the case boot.js unreached() closes). Said so, so the next time it happens the log names it.
+  authLog(v && typeof v === "object"
+    ? (signedIn() ? "signed in from the window, though still signed in here (the window had shown the sign-in screen)" : "signed in from the window")
+    : "signed out from the window (they chose to)");
   // They chose to: this computer's key goes too, here and on the server, so nothing signs them back in.
   if (!(v && typeof v === "object") && primaryInstance) void keeper.forget();
   // The window signed in or out. The tray shares the session, so it adopts it
