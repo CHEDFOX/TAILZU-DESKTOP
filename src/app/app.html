@@ -210,6 +210,11 @@
     -webkit-font-smoothing:antialiased; overflow:hidden;
   }
   button { font:inherit; color:inherit; }
+  /* A window, not a page: no label, button or heading is swept and highlighted by a drag. What is meant to be selected
+     still is: what is typed into, and a text a screen marks selectable (sdui/nodes.js). The server's screens say the same
+     on their own roots (TAILZU-BACKEND experience/unselectable.ts), which reaches the builds before this one. */
+  html, body { user-select:none; -webkit-user-select:none; }
+  input, textarea, [contenteditable="true"], [contenteditable=""] { user-select:text; -webkit-user-select:text; }
 
   /* ── shell ─────────────────────────────────────────────────────────────── */
   /* The gate and the shell are both flex boxes by id, and an id outranks
