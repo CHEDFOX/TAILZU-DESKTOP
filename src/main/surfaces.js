@@ -60,8 +60,8 @@ function createSurfaces(o) {
   /** The surfaces the server names, that the bundle in use carries. */
   function wanted() {
     if (!o.knobs.bool("desktop.surfaces.enabled", true)) return [];
-    // The relay (the server's messenger, and Ask's voice) and the board (a lesson), unless the server names others.
-    const list = o.knobs.list("desktop.surfaces", ["relay", "board"]);
+    // The relay (the server's messenger, and Ask's voice), the board (a lesson) and the tasks card (asked on the phone), unless the server names others.
+    const list = o.knobs.list("desktop.surfaces", ["relay", "board", "tasks"]);
     const names = (Array.isArray(list) ? list : []).filter((n) => typeof n === "string" && NAME_RE.test(n));
     const b = o.uiBundle();
     return [...new Set(names)].filter((n) => b && typeof b.hasSurface === "function" && b.hasSurface(n)).slice(0, MAX_SURFACES);
@@ -84,7 +84,11 @@ function createSurfaces(o) {
       bounds: { x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height },
     }));
   }
-  const hello = (name) => ({ type: "hello", name, displays: displays(), config: plain(o.knobs.obj("desktop.surface." + name, {}), 16384) || {} });
+  // What this app is and can do (`app`: its version, and what a surface may rely on it for, as words: "askText" an "ask" act
+  // with words runs them, "machine" the lock/unlock events, "act" the act results), so a page of the bundle can be written for
+  // apps with and without a feature.
+  const hello = (name) => ({ type: "hello", name, displays: displays(), config: plain(o.knobs.obj("desktop.surface." + name, {}), 16384) || {},
+    app: { version: String(o.appVersion || ""), can: Array.isArray(o.can) ? o.can.slice(0, 32) : [] } });
 
   function open(name) {
     const area = o.screen.getPrimaryDisplay().workArea;

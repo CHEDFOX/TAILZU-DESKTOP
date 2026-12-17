@@ -290,11 +290,24 @@ function setupSurfaces() {
   if (surfaces) return;
   surfaces = createSurfaces({
     BrowserWindow, ipcMain, screen, knobs: { num, bool, str, list, obj }, uiBundle, webPrefs, hardenWindow, setBoundsExactly,
+    appVersion: app.getVersion(), can: ["askText", "machine", "act"],
     log: (line) => console.warn("[X0 Bot] " + line),
     note: (from, to, data) => routeNote(from, to, data),
     // The app's own actions, as a surface may ask for them: what Alt twice, the dictation key, the tray's "Open" and a
     // link would do.
-    act: (name, arg) => {
+    act: (name, arg, from) => {
+      // "ask" with words: Ask does them, as if typed to it (a task asked on the phone: TAILZU-BACKEND src/computer, the tasks
+      // surface). Its own refusals hold (a locked screen, a private window, signed out), and every surface hears whether it
+      // started ({ type: "event", name: "act" }). Without words, Ask listens, as Alt twice.
+      if (name === "ask" && arg && String(arg).trim()) {
+        const tell = (ok, why) => appEvent("act", { name, ok, from: String(from || ""), ...(why ? { why } : {}) });
+        if (!ask || !askOn()) { tell(false, "ask_off"); return false; }
+        if (recording) { tell(false, "dictating"); return false; }
+        if (machineLocked()) { tell(false, "locked"); return false; }
+        Promise.resolve(ask.askHeard(String(arg).trim().slice(0, 1000), { trusted: true }))
+          .then((ok) => tell(ok === true, ok === true ? "" : "refused"), () => tell(false, "refused"));
+        return true;
+      }
       if (name === "ask") { if (ask) void ask.tap(); }
       else if (name === "dictate") toggleDictation();
       else if (name === "openApp") openAppWindow();
@@ -2626,6 +2639,9 @@ function setupNotices() {
   });
   for (const ev of ["lock-screen", "suspend"]) { try { powerMonitor.on(ev, () => notices.away()); } catch { /* an event this platform lacks */ } }
   try { powerMonitor.on("unlock-screen", () => notices.back()); } catch { /* an event this platform lacks */ }
+  // The machine locked or back, to every surface: a card that would start something waits for the person to be there.
+  try { powerMonitor.on("lock-screen", () => appEvent("machine", { locked: true })); } catch { /* an event this platform lacks */ }
+  try { powerMonitor.on("unlock-screen", () => appEvent("machine", { locked: false })); } catch { /* an event this platform lacks */ }
   try { powerMonitor.on("resume", () => notices.back({ woke: true })); } catch { /* an event this platform lacks */ }
   notices.sync();
   // A sign-in nothing announced, or a switch the server flipped in a bootstrap still on its way: looked at again now and then.

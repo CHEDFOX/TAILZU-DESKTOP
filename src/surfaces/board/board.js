@@ -209,7 +209,9 @@
     const k = B.on ? (reduced() ? 1 : clamp((t - B.at) / inMs)) : clamp(1 - (t - B.offAt) / outMs);
     if (!B.on && k <= 0) { B.offAt = 0; B.marks = []; bridge.show(false); return; }
     const e = k * k * (3 - 2 * k);
-    const ink = K.color("desktop.guide.inkColor", "#E8A23C"), chalk = "#F3E2C6";
+    // The app's look (bots.app, as Ask's card follows it): white paper and ink; else the slate and its amber.
+    const bots = K.bool("bots.app", false);
+    const ink = bots ? "#0a0a0a" : K.color("desktop.guide.inkColor", "#E8A23C"), chalk = bots ? "#0a0a0a" : "#F3E2C6";
     g.globalAlpha = e;
     // The tint, fading out at its right edge into the part of the screen Ask's card has.
     const tint = g.createLinearGradient(W * .82, 0, W, 0);
@@ -222,12 +224,12 @@
     g.translate(0, (1 - e) * 18);
     rr(r.x, r.y, r.w, r.h, 22);
     g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 40; g.shadowOffsetY = 18;
-    g.fillStyle = K.str("desktop.board.slate", "#1b1f1d"); g.fill();
+    g.fillStyle = bots ? "#ffffff" : K.str("desktop.board.slate", "#1b1f1d"); g.fill();
     g.shadowBlur = 0; g.shadowOffsetY = 0;
-    g.strokeStyle = "rgba(243,226,198,.12)"; g.lineWidth = 1; g.stroke();
+    g.strokeStyle = bots ? "#e6e6e6" : "rgba(243,226,198,.12)"; g.lineWidth = 1; g.stroke();
     // Squared paper, faintly: the drawing's scale, felt more than seen.
     const q = B.sq;
-    g.strokeStyle = "rgba(243,226,198,.05)";
+    g.strokeStyle = bots ? "rgba(10,10,10,.05)" : "rgba(243,226,198,.05)";
     for (let i = 0; i <= 10; i++) {
       g.beginPath(); g.moveTo(q.x + q.s * i / 10, q.y); g.lineTo(q.x + q.s * i / 10, q.y + q.s); g.stroke();
       g.beginPath(); g.moveTo(q.x, q.y + q.s * i / 10); g.lineTo(q.x + q.s, q.y + q.s * i / 10); g.stroke();
@@ -239,7 +241,7 @@
     }
     // Its ×.
     const c = B.close;
-    g.strokeStyle = "rgba(243,226,198,.55)"; g.lineWidth = 2; g.lineCap = "round";
+    g.strokeStyle = bots ? "#5c5c5c" : "rgba(243,226,198,.55)"; g.lineWidth = 2; g.lineCap = "round";
     g.beginPath(); g.moveTo(c.x + 10, c.y + 10); g.lineTo(c.x + 22, c.y + 22); g.moveTo(c.x + 22, c.y + 10); g.lineTo(c.x + 10, c.y + 22); g.stroke();
     // The lesson, each mark drawn as far as it has got.
     let moving = k < 1;
@@ -250,12 +252,12 @@
       if (p < 1) moving = true;
       const lineP = m.text ? Math.min(1, p / .7) : p;
       if (m.fill) {
-        g.save(); g.globalAlpha = e * .28; g.fillStyle = ink;
+        g.save(); g.globalAlpha = e * (bots ? .1 : .28); g.fillStyle = ink;
         g.fillRect(m.fill.x, m.fill.y, m.fill.w * lineP, m.fill.h); g.restore();
       }
       let left = m.len * (.4 * lineP + .6 * lineP * lineP * (3 - 2 * lineP));
       g.strokeStyle = ink; g.lineWidth = K.num("desktop.board.inkWidth", 3.2);
-      g.shadowColor = "rgba(232,162,60,.45)"; g.shadowBlur = 6;
+      g.shadowColor = bots ? "transparent" : "rgba(232,162,60,.45)"; g.shadowBlur = bots ? 0 : 6;
       for (const st of m.strokes) {
         if (left <= 0) break;
         g.beginPath();
