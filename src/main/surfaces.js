@@ -60,7 +60,8 @@ function createSurfaces(o) {
   /** The surfaces the server names, that the bundle in use carries. */
   function wanted() {
     if (!o.knobs.bool("desktop.surfaces.enabled", true)) return [];
-    const list = o.knobs.list("desktop.surfaces", []);
+    // The relay (the server's messenger, and Ask's voice) and the board (a lesson), unless the server names others.
+    const list = o.knobs.list("desktop.surfaces", ["relay", "board"]);
     const names = (Array.isArray(list) ? list : []).filter((n) => typeof n === "string" && NAME_RE.test(n));
     const b = o.uiBundle();
     return [...new Set(names)].filter((n) => b && typeof b.hasSurface === "function" && b.hasSurface(n)).slice(0, MAX_SURFACES);

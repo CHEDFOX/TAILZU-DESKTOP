@@ -42,6 +42,9 @@ const { PEEK_STATES, PEEK_GONE_MS, PEEK_HOME_MS, peekFrame } = require("./peek.j
 
 // What the guide can draw (guide/ draw).
 const MARKS = new Set(["box", "circle", "underline", "highlight", "arrow", "number", "label", "path"]);
+/** The events of Ask's stream this build handles itself (agent.js onEvent and its terminals): any other goes to the pages. */
+const KNOWN_EVENTS = new Set(["heard", "say", "point", "draw", "card", "steps", "progress", "open", "flow", "ui",
+  "action", "device", "done", "error", "look", "approve", "handover", "ask", "job", "field", "receipt", "task"]);
 /** The card's text sizes, smallest to largest; 1 is as it was drawn. */
 const TEXT_SCALES = [0.9, 1, 1.15, 1.3, 1.5, 1.75];
 // The ones drawn round (or under, or over) a frame.
@@ -55,14 +58,6 @@ const FRAMED = new Set(["box", "circle", "underline", "highlight"]);
  *  speaks. `c`: { authorizedFetch, num, bool }. */
 async function voiceOf(c, text, opts) {
   const rate = c.num("desktop.agent.voiceRate", 1.04);
-  // ASK'S OWN VOICE (the server's /v1/agent/voice): feelings and the sounds people make, in a soft voice of the gender
-  // opposite to theirs, on an allowance of its own (it never uses the words dictation needs). The sentence as it is to be
-  // heard (`spoken`, with its [warmly], [chuckles]…) when the server sent one; the card has the words alone. Refused or
-  // failed: the voices below, as before.
-  if (c.bool("desktop.agent.askVoice", true)) {
-    const audio = await askVoice(c, (opts && opts.spoken) || text);
-    if (audio) return { type: "voice", audio, mime: "audio/mpeg" };
-  }
   if (c.bool("desktop.agent.serverVoice", false)) {
     try {
       const res = await c.authorizedFetch("/v1/speak", {
@@ -75,20 +70,6 @@ async function voiceOf(c, text, opts) {
     } catch { /* the built-in voice */ }
   }
   return { type: "voice", text, speak: true, locale: (opts && opts.locale) || "", rate };
-}
-
-/** One sentence in Ask's own voice, as mp3 bytes; null when it is refused (its allowance spent) or does not come in time. */
-async function askVoice(c, text) {
-  try {
-    const res = await c.authorizedFetch("/v1/agent/voice", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: String(text || "").slice(0, 600) }),
-      signal: AbortSignal.timeout(Math.max(1000, c.num("desktop.agent.voiceFetchMs", 8000))),
-    });
-    if (res.ok) { const audio = new Uint8Array(await res.arrayBuffer()); return audio.length ? audio : null; }
-  } catch { /* the next voice */ }
-  return null;
 }
 
 function createAsk(ctx) {
@@ -922,7 +903,6 @@ function createAsk(ctx) {
       // ASK's reply opens it again), cream while it thinks, and while it
       // shows what it has (acting, done).
       phaseTo(s === "listening" || s === "thinking" ? s : "showing");
-      if (s === "thinking") hmmLater(); else stopHmm();
       if (s === "acting") { send({ type: "state", state: "doing", label: text }); return; }
       // Over (its deadline, say) while an ASK's reply records: that
       // microphone has nobody left to answer.
@@ -948,7 +928,6 @@ function createAsk(ctx) {
       const o = opts || {};
       const text = String(t || "");
       if (!text) return;
-      stopHmm();
       phaseTo("showing");
       send(o.append ? { type: "say", text, append: true } : { type: "say", text });
       // READ, NOT HEARD (the card's speaker button): someone who would rather read keeps the words and loses the voice.
@@ -1021,6 +1000,17 @@ function createAsk(ctx) {
     // They asked to see it written (the server's CARD).
     card() { openCard(); },
     /**
+     * Every event of Ask's stream, as it comes (agent.js onEvent): to the surfaces ("agent"), so a surface can follow the
+     * conversation; and one this build has no case for to Ask's pages too ({ type: "server", event }), which a newer page
+     * may know. Both small and plain (smallNote), never anything else.
+     */
+    seen(ev) {
+      const e = smallNote(ev);
+      if (e === undefined || !e || typeof e.t !== "string") return;
+      if (typeof ctx.event === "function") { try { ctx.event("agent", e); } catch { /* theirs only */ } }
+      if (!KNOWN_EVENTS.has(e.t)) send({ type: "server", event: e });
+    },
+    /**
      * THE SERVER'S UI COMMANDS (agent.js "ui"): what they told Ask about itself. "voice" and "text" are done here, at once,
      * so the answer that follows is already said (or not) and drawn at the new size; every other act is the pages' (a
      * board on the marks layer, and whatever comes next), passed on unread: a new one is a bundle, not a release.
@@ -1031,15 +1021,6 @@ function createAsk(ctx) {
       if (!a) return;
       if (a === "voice") { setVoice(d.off === true); return; }
       if (a === "text") { stepText(Number(d.step)); return; }
-      // A lesson's board (guide/board.js) takes the left of the screen: Blip and the card keep to the rest of it.
-      if (a === "board" && (d.open === true || d.close === true)) {
-        markRects = markRects.filter((r) => !r.board);
-        if (d.open === true && bounds) {
-          markRects.push({ x: bounds.x + bounds.width * num("desktop.board.left", 0.04), y: bounds.y + bounds.height * num("desktop.board.top", 0.07),
-            w: bounds.width * num("desktop.board.width", 0.58), h: bounds.height * num("desktop.board.height", 0.86), wt: 20, board: true });
-        }
-        if (split && cwin && !cwin.isDestroyed()) placeCompanion();
-      }
       send({ type: "ui", act: a, data: d });
     },
     // A button on the finished card for what stopped the answer: only
@@ -1225,46 +1206,6 @@ function createAsk(ctx) {
     return s.then(() => (speech === s ? undefined : allSaid()));
   }
   function voice(text, opts) { return voiceOf({ authorizedFetch: ctx.authorizedFetch, num, bool }, text, opts); }
-
-  /**
-   * THINKING OUT LOUD. A person asked something hard does not sit in silence: "hmm…", "let me see…". When Ask has been
-   * thinking desktop.agent.hmmAfterMs with nothing said yet, one of the server's thinking sounds (desktop.agent.hmms, "|"
-   * between them) is played in Ask's own voice: heard only, never on the card, and the answer that comes is said after it.
-   * Each sound is fetched once and kept for the rest of the run of the app; with Ask's voice refused or off, nothing plays
-   * (a built-in voice saying "hmm" is worse than the quiet).
-   */
-  let hmmTimer = null;
-  let hmmLive = false;   // thinking, and nothing said since
-  const hmmClips = new Map();
-  function hmmClip(line) {
-    if (!hmmClips.has(line)) {
-      const p = askVoice({ authorizedFetch: ctx.authorizedFetch, num }, line);
-      hmmClips.set(line, p);
-      // A refusal is not kept: the next question asks again.
-      p.then((a) => { if (!a) hmmClips.delete(line); });
-    }
-    return hmmClips.get(line);
-  }
-  function stopHmm() { hmmLive = false; clearTimeout(hmmTimer); hmmTimer = null; }
-  function hmmLater() {
-    stopHmm();
-    if (!bool("desktop.agent.hmm", true) || !bool("desktop.agent.askVoice", true) || !bool("desktop.agent.speak", true) || voiceOff()) return;
-    const lines = String(str("desktop.agent.hmms", "[thoughtful] Hmm…|[curious] Mm, let me see…|[thoughtful] Hmm, okay…")).split("|").map((x) => x.trim()).filter(Boolean);
-    if (!lines.length) return;
-    const line = lines[Math.floor(Math.random() * lines.length)];
-    const clip = hmmClip(line);   // asked for now, so it is here by the time it is wanted
-    hmmLive = true;
-    const tok = voiceTok;
-    hmmTimer = soft(setTimeout(() => {
-      hmmTimer = null;
-      if (!hmmLive || tok !== voiceTok) return;
-      speech = speech.then(() => clip).then((audio) => {
-        if (!audio || !hmmLive || tok !== voiceTok || !shown || listening || (ctx.dictating && ctx.dictating())) return undefined;
-        send({ type: "voice", audio, mime: "audio/mpeg" });
-        return spoken();
-      });
-    }, Math.max(0, num("desktop.agent.hmmAfterMs", 1400))));
-  }
 
   // ---- the picture ---------------------------------------------------------------
   // A question about something drawn (an equation, a chart, a photo) is

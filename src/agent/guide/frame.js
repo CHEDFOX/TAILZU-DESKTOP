@@ -282,8 +282,6 @@ function frame() {
   const peeking = drawPeek(ms, t, dt);
   // The marks layer draws what is on the screen (the pen, the rings) and the peek; the card layer the card, Blip and his
   // antenna. No layer: all of it, as one window always did.
-  // A lesson's board (board.js) under the marks drawn on it.
-  const boardMoving = !peeking && !CARD_LAYER && typeof drawBoard === "function" ? drawBoard(ms) : false;
   if (!peeking && !CARD_LAYER) drawMarks(ms);
   const rc = !peeking && !MARKS_LAYER && card.classList.contains("on") ? visible(o) : null;
   if (!peeking && !LAYER) drawTether(t, o);
@@ -349,7 +347,7 @@ function frame() {
   if (!peeking && !MARKS_LAYER) drawWave(t);
   const demoMoving = demoFrame ? demoFrame(t, dt) : false;
   hitTest();
-  const busy = S.shown || !o.over || marks.length > 0 || blip.shown() || bodyUp() || (S.hideAt && t - S.hideAt < .6) || PK.on || demoMoving || boardMoving;
+  const busy = S.shown || !o.over || marks.length > 0 || blip.shown() || bodyUp() || (S.hideAt && t - S.hideAt < .6) || PK.on || demoMoving;
   if (busy) { if (!CAPTURE) raf = requestAnimationFrame(frame); }
   else ctx.clearRect(0, 0, W, H);
 }

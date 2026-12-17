@@ -42,7 +42,7 @@
       "src/**",
       "!src/**/*.test.js",
       "!src/**/fixtures/**",
-      "!src/**/testkit.js",
+      "!src/**/testkit.js", "!src/surfaces/**",
       "knobs.js",
       "botTiles.js",
       "botLooks.js",

@@ -13,6 +13,7 @@ on:
       - "src/dictation/pill/**"
       - "src/dictation/rest/**"
       - "src/agent/guide/**"
+      - "src/surfaces/**"
       - "src/shared/**"
       - "knobs.js"
       - "botTiles.js"

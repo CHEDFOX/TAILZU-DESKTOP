@@ -33,8 +33,25 @@ function setSpeaking(on) { blipSpeaking = !!on; blip.speaking(on); }
 // interrupted a moment later, and that would let the sentence after the
 // newer one in at once and cut it off.
 let saying = 0;
+/**
+ * ASK'S OWN VOICE, THROUGH THE RELAY (a surface: surfaces/relay). A sentence for the computer's voice is handed to the relay
+ * instead, which says it in Ask's voice, feelings and laughs and all, and says how it is going (relayVoice). Nothing heard
+ * from it in desktop.guide.relayAnswerMs (no relay on this computer), or it cannot (the day's voice spent), and the
+ * computer's voice says it, as before. `relayed`: { id, n, timer, done, builtIn } for the sentence it has.
+ */
+let relayed = null, relaySeq = 0;
+function relayVoice(v) {
+  const r = relayed;
+  if (!r || String(v.id) !== r.id) return;
+  clearTimeout(r.timer);
+  if (v.state === "queued") { r.timer = setTimeout(() => { if (relayed === r) { relayed = null; r.builtIn(); } }, Math.max(1000, K.num("desktop.guide.relayPlayMs", 12000))); return; }
+  if (v.state === "playing") { if (r.n === saying) setSpeaking(true); return; }
+  relayed = null;
+  if (v.state === "failed") r.builtIn(); else r.done();
+}
 function stopSpeaking() {
   saying++;
+  if (relayed) { clearTimeout(relayed.timer); relayed = null; try { bridge.note("surface:relay", { hush: true }); } catch { /* no relay */ } }
   try { window.speechSynthesis && speechSynthesis.cancel(); } catch { /* none */ }
   if (tts) { try { tts.src && tts.src.stop(); } catch { /* ended */ } try { tts.ctx.close(); } catch { /* closed */ } tts = null; }
   analyser = null; boundaries = false;
@@ -67,6 +84,14 @@ function speak(m) {
       mine.src = src; src.start();
       setSpeaking(true);
     }).catch(() => { if (tts === mine) { try { ctxA.close(); } catch { /* closed */ } tts = null; } builtIn(); });
+    return;
+  }
+  // Ask's own voice, by the relay, when the server has it on.
+  if (m.speak && m.text && K.bool("desktop.guide.relayVoice", true) && typeof bridge.note === "function") {
+    const id = "v" + (++relaySeq);
+    const r = relayed = { id, n, timer: 0, done, builtIn };
+    try { bridge.note("surface:relay", { voice: { id, text: String(m.text) } }); } catch { relayed = null; builtIn(); return; }
+    r.timer = setTimeout(() => { if (relayed === r) { relayed = null; builtIn(); } }, Math.max(200, K.num("desktop.guide.relayAnswerMs", 900)));
     return;
   }
   builtIn();

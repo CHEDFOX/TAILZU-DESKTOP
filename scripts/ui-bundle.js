@@ -61,6 +61,21 @@ function collect(root) {
   return files;
 }
 
+/**
+ * THE BRIDGE A BUNDLE NEEDS: the functions its own pages use, not every one the app's preload has. An app refuses a bundle
+ * that names a function it lacks (uiBundle.js), so a bundle that named the whole preload was refused by every app built
+ * before the latest bridge change, even one for a native feature no page touches (the wake listener's tailzuWake). Now a
+ * bundle needs a newer app only when one of its pages calls something new. A function counts as used when its namespace
+ * is named in the bundle and its name appears as a word in it: generous, so a page never calls one the app lacks.
+ */
+function usedBridge(all, files) {
+  const text = [...files].filter(([p]) => /\.(js|html)$/.test(p)).map(([, d]) => d.toString("utf8")).join("\n");
+  return all.filter((n) => {
+    const [ns, fn] = n.split(".");
+    return text.includes(ns) && new RegExp("\\b" + fn.replace(/\$/g, "\\$") + "\\b").test(text);
+  });
+}
+
 /** The bundle (its exact bytes) and its manifest. */
 function build(o = {}) {
   const root = o.root || ROOT;
@@ -68,9 +83,11 @@ function build(o = {}) {
   if (!V_RE.test(v)) throw new Error(`"${v}" is not a bundle version (YYYYMMDDHHMMSS-<hex>)`);
   const minApp = o.minApp || JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
   if (!VERSION_RE.test(minApp)) throw new Error(`"${minApp}" is not an app version`);
-  const bridge = bridgeNames(fs.readFileSync(path.join(root, "src", "main", "preload.js"), "utf8"));
-  if (!bridge.length) throw new Error("no bridge was found in src/main/preload.js");
-  const files = [...collect(root)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  const all = bridgeNames(fs.readFileSync(path.join(root, "src", "main", "preload.js"), "utf8"));
+  if (!all.length) throw new Error("no bridge was found in src/main/preload.js");
+  const collected = collect(root);
+  const bridge = usedBridge(all, collected);
+  const files = [...collected].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([p, data]) => ({ path: p, sha256: sha256(data), size: data.length, data: data.toString("base64") }));
   const bytes = Buffer.from(JSON.stringify({ format: FORMAT, v, minApp, bridge, files }));
   const whole = sha256(bytes);
@@ -98,4 +115,4 @@ if (require.main === module) {
   try { main(process.argv.slice(2)); } catch (e) { console.error("ui-bundle: " + ((e && e.message) || e)); process.exit(1); }
 }
 
-module.exports = { build, collect, commitVersion };
+module.exports = { build, collect, commitVersion, usedBridge };

@@ -101,6 +101,8 @@ function mainProcess(o = {}) {
     screen: {
       getCursorScreenPoint: () => ({ x: 500, y: 400 }), getDisplayNearestPoint: () => ({ workArea: WORK, bounds: WORK }),
       getDisplayMatching: () => ({ workArea: WORK, bounds: WORK }), on() {}, screenToDipRect: (_w, r) => r,
+      getPrimaryDisplay: () => ({ id: 1, workArea: WORK, bounds: WORK, scaleFactor: 1 }),
+      getAllDisplays: () => [{ id: 1, workArea: WORK, bounds: WORK, scaleFactor: 1 }],
     },
     clipboard: { writeText: (t) => dictation.push(["clipboard", t]) },
     Notification: class extends EventEmitter {

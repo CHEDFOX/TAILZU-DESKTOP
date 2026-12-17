@@ -293,7 +293,7 @@ test("a surface (src/surfaces/<name>/index.html) is carried by the bundle with e
   put("src/main/preload.js", fs.readFileSync(path.join(__dirname, "preload.js"), "utf8"));
   put("package.json", JSON.stringify({ version: "0.4.9" }));
   put("src/surfaces/hint/index.html", '<!doctype html><script src="hint.js"></script>');
-  put("src/surfaces/hint/hint.js", "window.x = 1;");
+  put("src/surfaces/hint/hint.js", "window.tailzuSurface.request('/v1/surface/hint/today', {});");
   put("src/surfaces/Not-A-Name/index.html", "<!doctype html>");
   const b = build({ root, v: "20261215120000-abcdef1", minApp: "0.4.9" });
   const got = verify(b.bytes, { v: b.v, sha256: b.sha256, minApp: b.minApp });
@@ -301,6 +301,18 @@ test("a surface (src/surfaces/<name>/index.html) is carried by the bundle with e
   assert.ok(![...got.files.keys()].some((p) => p.includes("Not-A-Name")));
   assert.strictEqual(surfacePath("hint"), "src/surfaces/hint/index.html");
   assert.strictEqual(surfacePath("../x"), null);
-  assert.ok(got.bridge.includes("tailzuSurface.request"), "and the bridge it was built against has the surfaces' functions");
+  assert.ok(got.bridge.includes("tailzuSurface.request"), "and the bridge it names has the surface functions its pages use");
+  assert.ok(!got.bridge.includes("tailzuNotes.onPcm"), "and nothing its pages do not use");
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("a bundle needs only the bridge its own pages use: a new native feature's bridge never makes it refuse older apps", () => {
+  const { usedBridge } = require("../../scripts/ui-bundle.js");
+  const all = ["tailzuGuide.onGuide", "tailzuGuide.toggleVoice", "tailzuGuide.newThing", "tailzuWake.onRun", "tailzuSurface.note"];
+  const files = new Map([
+    ["src/agent/guide/messages.js", Buffer.from("const bridge = window.tailzuGuide; bridge.onGuide(f); bridge.toggleVoice();")],
+    ["src/surfaces/relay/relay.js", Buffer.from("const bridge = window.tailzuSurface; bridge.note('guide', {});")],
+    ["src/agent/guide/x.css", Buffer.from("newThing onRun")],
+  ]);
+  assert.deepStrictEqual(usedBridge(all, files), ["tailzuGuide.onGuide", "tailzuGuide.toggleVoice", "tailzuSurface.note"]);
 });

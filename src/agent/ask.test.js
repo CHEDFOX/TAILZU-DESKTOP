@@ -93,8 +93,7 @@ function harness(opts = {}) {
   // trustCommands off: these tests are of the yes card, which a command now skips for ordinary steps (agent.test.js "said as a command").
   // desktop.agent.thread is on by default (Ask is a conversation): the tests whose premise is one question and one card
   // that goes doneMs after say "desktop.agent.thread": false in their own knobs.
-  // Ask's own voice (askVoice) is off here: these tests are of the voices under it; its own tests turn it on.
-  const knobs = Object.assign({ "desktop.agent.askVoice": false, "desktop.agent.serverVoice": false, "desktop.agent.settleMs": 0, "desktop.agent.doneMs": 50, "desktop.agent.finalTextMs": 0, "desktop.agent.askOpensMic": true, "desktop.agent.trustCommands": false }, opts.knobs);
+  const knobs = Object.assign({ "desktop.agent.serverVoice": false, "desktop.agent.settleMs": 0, "desktop.agent.doneMs": 50, "desktop.agent.finalTextMs": 0, "desktop.agent.askOpensMic": true, "desktop.agent.trustCommands": false }, opts.knobs);
   for (const k of opts.unset || []) delete knobs[k];
   const pick = (k, f) => (k in knobs ? knobs[k] : f);
   const actions = [];
@@ -3578,38 +3577,23 @@ test("the speaker button turns the voice off mid-answer: what is being said stop
   assert.ok(h.sent.filter((m) => m.type === "voiceOff").at(-1).off === false, "pressed again, answers are said aloud again");
 });
 
-// ---- Ask's own voice (ask.js voiceOf, the server's /v1/agent/voice) ---------------------------------------------
+// ---- every event, to whoever is listening (agent.js onEvent, ask.js guide.seen) ---------------------------------
 
-test("Ask's own voice: the sentence as it is heard, with its feelings and sounds; the card has the words alone", async () => {
-  const h = harness({ echo: true, knobs: { "desktop.agent.askVoice": true, "desktop.agent.hmm": false }, steps: [[
-    { t: "heard", text: "did it work", mode: "show" },
-    { t: "say", text: "It worked. Told you.", spoken: "[happy] It worked. [chuckles] Told you." },
+test("the surfaces see the whole conversation, and an event this build does not know goes to Ask's pages unread", async () => {
+  const events = [];
+  const h = harness({ event: (name, data) => events.push([name, data]), steps: [[
+    { t: "heard", text: "what's new", mode: "show" },
+    { t: "sparkle", v: 1, at: [10, 20] },
+    { t: "say", text: "A new thing." },
     { t: "done" },
   ]] });
   await h.ask.tap();
   h.clip();
-  await until(() => h.types().includes("voice"));
-  assert.deepStrictEqual(h.speakCalls, ["/v1/agent/voice"], "Ask's voice, never the read-aloud one");
-  const said = h.sent.find((m) => m.type === "say");
-  assert.strictEqual(said.text, "It worked. Told you.", "no brackets on the card");
-  const v = h.sent.find((m) => m.type === "voice");
-  assert.strictEqual(new TextDecoder().decode(v.audio), "[happy] It worked. [chuckles] Told you.", "the voice is asked for the feelings too");
-  assert.ok(h.requests[0].req.capabilities.includes("VoiceTags"));
-});
-
-test("thinking out loud: a while with nothing said, a 'hmm' is heard (never shown), and the answer is said after it", async () => {
-  const h = harness({ echo: true, knobs: { "desktop.agent.askVoice": true, "desktop.agent.hmmAfterMs": 20, "desktop.agent.hmms": "[thoughtful] Hmm…" }, steps: [[
-    { t: "heard", text: "why is the sky blue", mode: "show" },
-    { t: "say", text: "Light scatters." },
-    { t: "done" },
-  ]], stepMs: 120 });
-  await h.ask.tap();
-  h.clip();
-  await until(() => h.sent.filter((m) => m.type === "voice").length >= 1);
-  await sleep(300);
-  const voices = h.sent.filter((m) => m.type === "voice").map((m) => new TextDecoder().decode(m.audio));
-  assert.strictEqual(voices[0], "[thoughtful] Hmm…");
-  assert.ok(!h.sent.some((m) => m.type === "say" && /Hmm/.test(m.text)), "never on the card");
+  await until(() => h.said(/A new thing/));
+  const agent = events.filter(([n]) => n === "agent").map(([, d]) => d.t);
+  assert.deepStrictEqual(agent.slice(0, 3), ["heard", "sparkle", "say"]);
+  const passed = h.sent.filter((m) => m.type === "server");
+  assert.deepStrictEqual(passed, [{ type: "server", event: { t: "sparkle", v: 1, at: [10, 20] } }], "only the one it does not know");
 });
 
 // ---- what they tell Ask about itself (agent.js "ui", ask.js guide.ui) -------------------------------------------
@@ -3629,7 +3613,8 @@ test("\"don't speak, make it bigger\": the voice goes off before the answer, the
   await until(() => h.said(/right triangle/));
   await sleep(60);
   const caps = h.requests[0].req.capabilities || [];
-  assert.ok(caps.includes("UiEvents") && caps.includes("UiBoard"), "it says it can take them: " + caps.join(","));
+  assert.ok(caps.includes("UiEvents"), "it says it can take them: " + caps.join(","));
+  assert.ok(!caps.includes("UiBoard") && !caps.includes("VoiceTags"), "the board and Ask's voice are the surfaces', not the app's");
   assert.strictEqual(h.voiceState.off, true, "the voice is off, as the speaker button would leave it");
   assert.deepStrictEqual(h.speakCalls, [], "and the answer that came after it is not said");
   assert.ok(h.sent.some((m) => m.type === "voiceOff" && m.off === true));

@@ -92,8 +92,6 @@ function hide() {
   // thread's end and the thread is pulled down into the pill (lifeAt).
   chip.classList.remove("on");
   fadeMarks();
-  // A lesson's board goes with the card (board.js).
-  if (typeof boardCommand === "function") boardCommand({ close: true });
   startLife(false);
   // Let clicks through, and forget the pointer was on the card: the next card that comes up under a pointer that has not
   // moved must ask to take clicks again. Kept "inside", it never asked, and its buttons let every click through to the
@@ -109,14 +107,42 @@ const handlers = {
    * THE SERVER'S UI COMMANDS, as ask.js passes them on (agent "ui"): the card's text size here, in the card's half; a
    * board in the marks layer (board.js). An act this page does not know is nothing: a newer server's, for a newer page.
    */
+  // The app's own text size (ask.js guide.ui, an app that does it itself): the card's words, and the card as wide.
   ui: (m) => {
     const d = m && m.data && typeof m.data === "object" ? m.data : {};
-    if (m.act === "text" && LAYER !== "marks") {
-      const s = Number(d.scale);
-      if (Number.isFinite(s) && s >= 0.75 && s <= 2) document.documentElement.style.setProperty("--ts", String(s));
+    if (m.act === "text" && LAYER !== "marks") textScale(Number(d.scale), true);
+  },
+  /**
+   * A NOTE FROM ANOTHER OF OUR PAGES (the relay, a surface: TAILZU-BACKEND agent/relay.ts). The server's way to this page
+   * on any app with surfaces, with no release:
+   *   { ui: { act, data } }      what they told Ask about itself: voice { off }, card, text { step }
+   *   { voice: { id, state } }   how a sentence the relay is saying in Ask's voice is going (speech.js)
+   */
+  note: (m) => {
+    if (MARKS_LAYER || !m || !m.data || typeof m.data !== "object") return;
+    const d = m.data;
+    if (d.voice && typeof d.voice === "object") { relayVoice(d.voice); return; }
+    const u = d.ui && typeof d.ui === "object" ? d.ui : null;
+    if (!u) return;
+    const data = u.data && typeof u.data === "object" ? u.data : {};
+    if (u.act === "voice") {
+      // The card's own speaker button, pressed for them: the app keeps the choice, as it does a press.
+      const off = data.off === true;
+      if (S.voiceOff !== off) { S.voiceOff = off; bridge.toggleVoice(); if (off) stopSpeaking(); }
+      if (off && !card.classList.contains("on")) bridge.openCard();
       return;
     }
-    if (m.act === "board" && LAYER !== "card" && typeof boardCommand === "function") boardCommand(d);
+    if (u.act === "card") { bridge.openCard(); return; }
+    if (u.act === "text") {
+      // A step up or down the ladder, kept on this page's own store: this app cannot widen the card's window, so only the
+      // words grow, and the card keeps its width.
+      const ladder = [0.9, 1, 1.15, 1.3, 1.5, 1.75];
+      const step = Number(data.step);
+      const i = ladder.indexOf(S.textScale || 1);
+      const next = step === 0 || !Number.isFinite(step) ? 1 : ladder[Math.max(0, Math.min(ladder.length - 1, (i < 0 ? 1 : i) + (step > 0 ? 1 : -1)))];
+      textScale(next, false);
+      try { localStorage.setItem("ask.textScale", String(next)); } catch { /* this run only */ }
+    }
   },
   // Where the pill is, in this window's coordinates, for the card to grow
   // out of and stay tied to; null when no question has it here (a seed of
@@ -149,6 +175,7 @@ const handlers = {
   // THE VOICE (ask.js toggleVoice): answers said aloud, or only shown for reading. Sent with every show, and on every change.
   voiceOff: (m) => {
     const b = $("speak"), off = m.off === true;
+    S.voiceOff = off;
     b.setAttribute("aria-pressed", off ? "true" : "false");
     const what = off ? K.txt("desktop.guide.voiceOn", "Read answers aloud") : K.txt("desktop.guide.voiceOff", "Read only, no voice");
     b.title = what; b.setAttribute("aria-label", what);
@@ -196,6 +223,8 @@ const handlers = {
   // without a click (no answer in time): the card answers, its buttons go.
   say: (m) => {
     words($("say"), m.text, m.append === true);
+    // Ask's voice is fetched as soon as the sentence is here, so it is ready by the time it is its turn (speech.js).
+    if (!MARKS_LAYER && !S.voiceOff && m.text && K.bool("desktop.guide.relayVoice", true)) { try { bridge.note("surface:relay", { prefetch: String(m.text) }); } catch { /* no relay */ } }
     if (S.state === "listening" || S.state === "thinking" || S.state === "permission") setState("showing");
     fit();
   },
@@ -549,3 +578,17 @@ look();
 // face has loaded would be measured in another.
 const faces = document.fonts ? Promise.all([labelFont(19), '600 12px "Instrument Sans"'].map((f) => document.fonts.load(f).catch(() => null))) : Promise.resolve();
 resize();
+
+/**
+ * THE CARD'S TEXT SIZE: every size on the card from one number (guide.html --ts). `wide`: the card grows with it (an app
+ * that widens its window to match); otherwise only the words do (--tw stays 1).
+ */
+function textScale(s, wide) {
+  if (!Number.isFinite(s) || s < 0.75 || s > 2) return;
+  S.textScale = s;
+  document.documentElement.style.setProperty("--ts", String(s));
+  document.documentElement.style.setProperty("--tw", String(wide ? s : 1));
+  if (typeof fit === "function") { try { fit(); } catch { /* laid out on the next frame */ } }
+}
+// The size they last asked for, on an app that keeps it on this page.
+try { const v = Number(localStorage.getItem("ask.textScale")); if (v && v !== 1) textScale(v, false); } catch { /* no store */ }

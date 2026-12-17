@@ -690,12 +690,8 @@ function createAgent(deps) {
       ...(typeof d.open === "function" && bool("desktop.agent.openUrl", true) ? ["OpenUrl"] : []),
       // CardOnDemand: the card stays closed until it is wanted (ask.js), so the planner may open it (CARD) when they ask to see it.
       ...(typeof guide.card === "function" && bool("desktop.agent.cardOnDemand", true) ? ["CardOnDemand"] : []),
-      // VoiceTags: its voice makes feelings and sounds ([warmly], [chuckles]: ask.js voiceOf, the server's /v1/agent/voice).
-      ...(bool("desktop.agent.askVoice", true) && bool("desktop.agent.speak", true) ? ["VoiceTags"] : []),
       // UiEvents: what they say about Ask itself (don't speak, bigger, open the card) comes back as ui events (guide.ui).
       ...(typeof guide.ui === "function" && bool("desktop.agent.uiEvents", true) ? ["UiEvents"] : []),
-      // UiBoard: "explain the Pythagorean theorem" is taught on a board over the screen (guide/board.js), drawn as it is said.
-      ...(typeof guide.ui === "function" && bool("desktop.agent.uiEvents", true) && bool("desktop.board.on", true) ? ["UiBoard"] : []),
       // PictureHands: a step may carry a picture of the window to act on, and get back clicks and drags at places in it.
       ...(canPicture && typeof driver.clickAt === "function" && bool("desktop.agent.hands", true) ? ["PictureHands"] : [])];
     if (caps.length) req.capabilities = caps;
@@ -977,6 +973,10 @@ function createAgent(deps) {
 
   /** The events before the terminal one: shown as they arrive. */
   function onEvent(run, ev) {
+    // EVERY EVENT, TO WHOEVER IS LISTENING (ask.js guide.seen): the surfaces see Ask's whole conversation as it happens, and
+    // an event this build does not know goes on to Ask's pages, unread. So a new kind of thing from the server is the
+    // server and the UI bundle; never this file again.
+    tell(run, "seen", ev);
     switch (ev.t) {
       case "heard": {
         const text = squash(ev.text);
@@ -1007,10 +1007,7 @@ function createAgent(deps) {
         const text = squash(ev.text);
         if (!text) break;
         run.says += 1;
-        const o = sayOpts(typeof ev.locale === "string" ? ev.locale : "", ev.append === true);
-        // As it is to be heard, with its feelings and sounds ([warmly], [chuckles]): for Ask's own voice only, never the card.
-        if (typeof ev.spoken === "string" && ev.spoken.trim()) o.spoken = clip(squash(ev.spoken), 600);
-        tell(run, "say", clip(text, 240), o);
+        tell(run, "say", clip(text, 240), sayOpts(typeof ev.locale === "string" ? ev.locale : "", ev.append === true));
         break;
       }
       case "point": {
