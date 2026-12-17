@@ -125,6 +125,23 @@ test("a server without it: the panel is left out", async () => {
   assert.strictEqual(draw(p), "");
 });
 
+test("Xobe in the code: drawn when the server sends it, with its colour; the plain one when it is not a drawing", async () => {
+  const face = { size: 60, path: "M1 1a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z", layers: [{ d: "M10 10h5v2h-5z", fill: "#5e1720" }, { d: "M1 1h1v1z", fill: "red\"/><script>" }] };
+  const p = page({ answer: (url) => (isCreate(url) ? made({ qr: { size: 29, path: "M4 4h2v1h-2z" }, qrFace: face }) : new Promise(() => {})) });
+  draw(p);
+  await until(() => p.run("LINK.state") === "waiting");
+  assert.match(p.panel.html, /viewBox="0 0 60 60"/);
+  assert.match(p.panel.html, /fill="#5e1720"/);
+  assert.match(p.panel.html, /width="168"/, "drawn larger than the plain code");
+  assert.ok(!p.panel.html.includes("<script"), "a layer that is not only a colour is left out");
+  const bad = page({ answer: (url) => (isCreate(url) ? made({ qr: { size: 29, path: "M4 4h2v1h-2z" }, qrFace: { size: 60, path: 'M1 1"/><script>x</script>' } }) : new Promise(() => {})) });
+  draw(bad);
+  await until(() => bad.run("LINK.state") === "waiting");
+  assert.match(bad.panel.html, /viewBox="0 0 29 29"/, "the plain code instead");
+  assert.ok(!bad.panel.html.includes("<script"));
+  p.run("linkReset()"); bad.run("linkReset()");
+});
+
 test("only a QR that is what it says is drawn; the code still works", async () => {
   const p = page({ answer: (url) => (isCreate(url) ? made({ qr: { size: 29, path: 'M1 1h1v1h-1z"/><script>x</script>' } }) : new Promise(() => {})) });
   draw(p);

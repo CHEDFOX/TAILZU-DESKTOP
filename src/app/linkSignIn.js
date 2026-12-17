@@ -38,6 +38,9 @@ const LINK = {
 /** New codes shown on their own before a press is needed: half an hour. */
 const LINK_MAX_RENEWALS = 6;
 const LINK_PATH_RE = /^(M\d{1,3} \d{1,3}h\d{1,3}v1h-\d{1,3}z)+$/;
+/** The code drawn with Xobe in it (TAILZU-BACKEND shell/qrFace.ts, sent beside the plain one as qrFace): any path, but only
+ *  path letters, numbers and spaces in it, so nothing in it can be more than a drawing. */
+const LINK_FACE_RE = /^[MmLlHhVvCcSsQqTtAaZz0-9 .,eE-]{1,400000}$/;
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 /** A word from the server's props, or its first-frame default. */
@@ -56,15 +59,41 @@ function linkSignInNode(p, s) {
   return '<div class="d-qr-or" aria-hidden="true"><span></span>' + esc(linkWord("or", "or")) + "<span></span></div>" + linkSection();
 }
 
+/**
+ * THE CODE AS DRAWN: the one-colour code on white, and over it, when the server draws Xobe in it (TAILZU-BACKEND
+ * shell/qrFace.ts), his colours: up to eight layers, each a path and a colour or a gradient, every colour a hex and every
+ * number a number. A code with Xobe in it is drawn larger and smooth; the plain one as it always was.
+ */
+function linkQrSvg(q, label) {
+  const n = q.size, hex = (c) => typeof c === "string" && /^#[0-9a-f]{3,8}$/i.test(c), unit = (v, d) => (typeof v === "number" && v >= 0 && v <= 1 ? v : d);
+  const layers = (Array.isArray(q.layers) ? q.layers : []).slice(0, 8)
+    .filter((l) => l && typeof l.d === "string" && l.d.length <= 40000 && /^[MmLlHhVvCcSsQqTtAaZz0-9 .,eE-]+$/.test(l.d) && hex(l.fill));
+  let defs = "";
+  const drawn = layers.map((l, i) => {
+    let fill = l.fill;
+    const g = l.gradient;
+    const stops = g && Array.isArray(g.stops) ? g.stops.slice(0, 6).filter((s) => s && hex(s.color)) : [];
+    if (g && stops.length >= 2 && (g.kind === "linear" || g.kind === "radial")) {
+      const st = stops.map((s) => '<stop offset="' + unit(s.at, 0) + '" stop-color="' + s.color + '"' + (typeof s.opacity === "number" ? ' stop-opacity="' + unit(s.opacity, 1) + '"' : "") + "/>").join("");
+      defs += g.kind === "linear"
+        ? '<linearGradient id="lq' + i + '" x1="' + unit(g.x1, 0) + '" y1="' + unit(g.y1, 0) + '" x2="' + unit(g.x2, 0) + '" y2="' + unit(g.y2, 1) + '">' + st + "</linearGradient>"
+        : '<radialGradient id="lq' + i + '" cx="' + unit(g.cx, 0.5) + '" cy="' + unit(g.cy, 0.5) + '" r="' + unit(g.r, 0.5) + '">' + st + "</radialGradient>";
+      fill = "url(#lq" + i + ")";
+    }
+    return '<path fill="' + fill + '"' + (typeof l.opacity === "number" ? ' fill-opacity="' + unit(l.opacity, 1) + '"' : "") + ' d="' + l.d + '"/>';
+  }).join("");
+  const px = layers.length ? 168 : 132;
+  return '<svg viewBox="0 0 ' + n + " " + n + '" width="' + px + '" height="' + px + '" role="img" shape-rendering="' + (layers.length ? "geometricPrecision" : "crispEdges") +
+    '" aria-label="' + label + '">' + (defs ? "<defs>" + defs + "</defs>" : "") + '<rect width="' + n + '" height="' + n + '" fill="#ffffff"/><path fill="#0a0a0a" d="' + q.path + '"/>' + drawn + "</svg>";
+}
+
 function linkSection() {
   const st = LINK.state, r = LINK.req;
   const steps = Array.isArray(LINK.props.steps) ? LINK.props.steps : ["Open the camera on your phone", "Point it at this code", "Tap Approve in X0 Bot"];
   let qr;
   if (r && r.qr) {
     const n = r.qr.size;
-    qr = '<svg viewBox="0 0 ' + n + " " + n + '" width="132" height="132" role="img" shape-rendering="crispEdges" aria-label="' +
-      esc(linkWord("qrLabel", "Sign-in code for your phone")) + '"><rect width="' + n + '" height="' + n + '" fill="#ffffff"/><path fill="#0a0a0a" d="' +
-      r.qr.path + '"/></svg>';
+    qr = linkQrSvg(r.qr, esc(linkWord("qrLabel", "Sign-in code for your phone")));
   } else {
     qr = '<span class="d-qr-blank" aria-hidden="true"></span>';
   }
@@ -147,7 +176,12 @@ async function linkStart() {
     const size = Number(r && r.qr && r.qr.size);
     if (!r || !LINK_TOKEN_RE.test(r.token) || !LINK_TOKEN_RE.test(r.secret) || typeof r.code !== "string" || !/^[0-9A-Z-]{4,12}$/.test(r.code)) throw new Error("link: not a request");
     // Drawn only as what it says it is: a size, and runs of modules.
-    const qr = Number.isInteger(size) && size >= 21 && size <= 200 && typeof r.qr.path === "string" && LINK_PATH_RE.test(r.qr.path) ? { size, path: r.qr.path } : null;
+    const plainQr = Number.isInteger(size) && size >= 21 && size <= 200 && typeof r.qr.path === "string" && LINK_PATH_RE.test(r.qr.path) ? { size, path: r.qr.path } : null;
+    // Xobe in the code, when the server draws it so and it is only a drawing; else the plain code.
+    const f = r.qrFace, fsize = Number(f && f.size);
+    const faceQr = f && Number.isInteger(fsize) && fsize >= 21 && fsize <= 300 && typeof f.path === "string" && LINK_FACE_RE.test(f.path)
+      ? { size: fsize, path: f.path, layers: Array.isArray(f.layers) ? f.layers : [] } : null;
+    const qr = faceQr || plainQr;
     LINK.req = {
       token: r.token, secret: r.secret, code: r.code, qr,
       // Counted on this computer's clock: the server's may differ.
