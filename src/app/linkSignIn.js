@@ -41,6 +41,8 @@ const LINK_PATH_RE = /^(M\d{1,3} \d{1,3}h\d{1,3}v1h-\d{1,3}z)+$/;
 /** The code drawn with Xobe in it (TAILZU-BACKEND shell/qrFace.ts, sent beside the plain one as qrFace): any path, but only
  *  path letters, numbers and spaces in it, so nothing in it can be more than a drawing. */
 const LINK_FACE_RE = /^[MmLlHhVvCcSsQqTtAaZz0-9 .,eE-]{1,400000}$/;
+/** A picture in the code: an SVG or PNG, as base64 in a data URL, and nothing else. */
+const LINK_ART_RE = /^data:image\/(svg\+xml|png);base64,[A-Za-z0-9+/]+={0,2}$/;
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 /** A word from the server's props, or its first-frame default. */
@@ -60,9 +62,11 @@ function linkSignInNode(p, s) {
 }
 
 /**
- * THE CODE AS DRAWN: the one-colour code on white, and over it, when the server draws Xobe in it (TAILZU-BACKEND
+ * THE CODE AS DRAWN: the one-colour code on white, and over it, when the server draws Xobe's glass in it (TAILZU-BACKEND
  * shell/qrFace.ts), his colours: up to eight layers, each a path and a colour or a gradient, every colour a hex and every
- * number a number. A code with Xobe in it is drawn larger and smooth; the plain one as it always was.
+ * number a number; and over those up to two pictures (the glass), each an SVG or PNG as a data URL in a box inside the code.
+ * A picture drawn as an image runs nothing and loads nothing. A code with Xobe in it is drawn larger and smooth; the plain
+ * one as it always was.
  */
 function linkQrSvg(q, label) {
   const n = q.size, hex = (c) => typeof c === "string" && /^#[0-9a-f]{3,8}$/i.test(c), unit = (v, d) => (typeof v === "number" && v >= 0 && v <= 1 ? v : d);
@@ -82,9 +86,16 @@ function linkQrSvg(q, label) {
     }
     return '<path fill="' + fill + '"' + (typeof l.opacity === "number" ? ' fill-opacity="' + unit(l.opacity, 1) + '"' : "") + ' d="' + l.d + '"/>';
   }).join("");
-  const px = layers.length ? 168 : 132;
-  return '<svg viewBox="0 0 ' + n + " " + n + '" width="' + px + '" height="' + px + '" role="img" shape-rendering="' + (layers.length ? "geometricPrecision" : "crispEdges") +
-    '" aria-label="' + label + '">' + (defs ? "<defs>" + defs + "</defs>" : "") + '<rect width="' + n + '" height="' + n + '" fill="#ffffff"/><path fill="#0a0a0a" d="' + q.path + '"/>' + drawn + "</svg>";
+  const inside = (v, most) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= most;
+  const art = (Array.isArray(q.art) ? q.art : []).slice(0, 2)
+    .filter((a) => a && typeof a.href === "string" && a.href.length <= 60000 && LINK_ART_RE.test(a.href) &&
+      inside(a.x, n) && inside(a.y, n) && inside(a.w, n) && inside(a.h, n) && a.x + a.w <= n && a.y + a.h <= n)
+    .map((a) => '<image href="' + a.href + '" x="' + a.x + '" y="' + a.y + '" width="' + a.w + '" height="' + a.h + '" preserveAspectRatio="none"/>').join("");
+  const styled = layers.length || art;
+  const px = styled ? 184 : 132;
+  return '<svg viewBox="0 0 ' + n + " " + n + '" width="' + px + '" height="' + px + '" role="img"' + (styled ? ' class="d-qr-xobe"' : "") +
+    ' shape-rendering="' + (styled ? "geometricPrecision" : "crispEdges") +
+    '" aria-label="' + label + '">' + (defs ? "<defs>" + defs + "</defs>" : "") + '<rect width="' + n + '" height="' + n + '" fill="#ffffff"/><path fill="#0a0a0a" d="' + q.path + '"/>' + drawn + art + "</svg>";
 }
 
 function linkSection() {
@@ -180,7 +191,7 @@ async function linkStart() {
     // Xobe in the code, when the server draws it so and it is only a drawing; else the plain code.
     const f = r.qrFace, fsize = Number(f && f.size);
     const faceQr = f && Number.isInteger(fsize) && fsize >= 21 && fsize <= 300 && typeof f.path === "string" && LINK_FACE_RE.test(f.path)
-      ? { size: fsize, path: f.path, layers: Array.isArray(f.layers) ? f.layers : [] } : null;
+      ? { size: fsize, path: f.path, layers: Array.isArray(f.layers) ? f.layers : [], art: Array.isArray(f.art) ? f.art : [] } : null;
     const qr = faceQr || plainQr;
     LINK.req = {
       token: r.token, secret: r.secret, code: r.code, qr,
@@ -314,6 +325,9 @@ function linkStyles() {
     ".d-qr-s{font-size:13px;line-height:18px;color:#3d3d3d}",
     ".d-qr-box{align-self:flex-start;padding:8px;border:1px solid #e6e6e6;border-radius:14px;display:flex;background:#ffffff}",
     ".d-qr-box svg,.d-qr-blank{display:block;width:132px;height:132px}",
+    // Xobe's glass in it: larger, so the smaller modules read as well (the panel's own width is the limit).
+    ".d-qr-box svg.d-qr-xobe{width:184px;height:auto;max-width:100%}",
+    ".d-qr-box:has(svg.d-qr-xobe){max-width:100%;box-sizing:border-box}",
     ".d-qr-blank{border-radius:6px;background:#f5f5f5}",
     ".d-qr[data-state=approved] .d-qr-box svg,.d-qr[data-state=denied] .d-qr-box svg,.d-qr[data-state=failed] .d-qr-box svg{opacity:.2}",
     ".d-qr-steps{margin:0;padding-left:18px;font-size:13px;line-height:20px;color:#3d3d3d}",

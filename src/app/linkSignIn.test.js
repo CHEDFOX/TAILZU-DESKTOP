@@ -125,15 +125,23 @@ test("a server without it: the panel is left out", async () => {
   assert.strictEqual(draw(p), "");
 });
 
-test("Xobe in the code: drawn when the server sends it, with its colour; the plain one when it is not a drawing", async () => {
-  const face = { size: 60, path: "M1 1a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z", layers: [{ d: "M10 10h5v2h-5z", fill: "#5e1720" }, { d: "M1 1h1v1z", fill: "red\"/><script>" }] };
+test("Xobe's glass in the code: drawn when the server sends it, with its colour and its picture; the plain one when it is not a drawing", async () => {
+  const glass = "data:image/svg+xml;base64,PHN2Zy8+";
+  const face = { size: 60, path: "M1 1a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z", layers: [{ d: "M10 10h5v2h-5z", fill: "#5e1720" }, { d: "M1 1h1v1z", fill: "red\"/><script>" }],
+    art: [{ href: glass, x: 20, y: 26, w: 20, h: 7.6 }, { href: "javascript:alert(1)", x: 1, y: 1, w: 2, h: 2 }, { href: glass, x: 50, y: 50, w: 20, h: 20 },
+      { href: 'data:image/svg+xml;base64,AA"/><script>', x: 1, y: 1, w: 2, h: 2 }] };
   const p = page({ answer: (url) => (isCreate(url) ? made({ qr: { size: 29, path: "M4 4h2v1h-2z" }, qrFace: face }) : new Promise(() => {})) });
   draw(p);
   await until(() => p.run("LINK.state") === "waiting");
   assert.match(p.panel.html, /viewBox="0 0 60 60"/);
   assert.match(p.panel.html, /fill="#5e1720"/);
-  assert.match(p.panel.html, /width="168"/, "drawn larger than the plain code");
+  assert.match(p.panel.html, /width="184"/, "drawn larger than the plain code");
+  assert.match(p.panel.html, /class="d-qr-xobe"/);
   assert.ok(!p.panel.html.includes("<script"), "a layer that is not only a colour is left out");
+  // The glass: a data URL picture in a box inside the code; anything else, or a box past the code's edge, is left out.
+  assert.equal((p.panel.html.match(/<image /g) || []).length, 1);
+  assert.match(p.panel.html, /<image href="data:image\/svg\+xml;base64,PHN2Zy8\+" x="20" y="26" width="20" height="7.6"/);
+  assert.ok(!p.panel.html.includes("javascript:"));
   const bad = page({ answer: (url) => (isCreate(url) ? made({ qr: { size: 29, path: "M4 4h2v1h-2z" }, qrFace: { size: 60, path: 'M1 1"/><script>x</script>' } }) : new Promise(() => {})) });
   draw(bad);
   await until(() => bad.run("LINK.state") === "waiting");
