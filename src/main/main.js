@@ -129,12 +129,6 @@ if (process.windowsStore) {
 const primaryInstance = app.requestSingleInstanceLock();
 if (!primaryInstance) app.quit();
 
-// WINDOWS MUST NOT DECIDE A WINDOW OF OURS IS OUT OF SIGHT. Chromium asks Windows which of its windows are covered and
-// stops drawing those (CalculateNativeWinOcclusion). Ask's own window is transparent and, between questions, a single pixel
-// of shape: Windows took it for covered, its page drew no frames, Blip never came out of the pill to grow, and the pill's
-// small Blip went on wandering and resting at the edge as if nothing was asked (on real desktops; CI's never did it).
-// Every window of ours is an overlay we put up on purpose, so none of them is ever judged covered.
-if (process.platform === "win32") app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 
 // ---- Config -----------------------------------------------------------------
 // Dev: desktop/config.json (next to this file). Packaged: the asar is read-only,
@@ -247,6 +241,26 @@ function writeJson(p, v) {
 
 let BOOT = readJson(bootPath);
 setKnobs(BOOT);
+
+// CHROMIUM'S OWN STARTUP OPTIONS, FROM THE SERVER. They can only be given before the app is ready, so they are read from the
+// server's last answer kept on disk (bootstrap.json, just read) and take effect from the next launch after the server
+// changes them: what used to need a release, a knob and a restart now does.
+//   desktop.startup.disableFeatures / enableFeatures   Chromium feature names, comma-separated
+//   desktop.startup.noGpu                              draw without the graphics card (a driver that shows nothing)
+//   desktop.win.noOcclusion (on)                       WINDOWS MUST NOT DECIDE A WINDOW OF OURS IS OUT OF SIGHT. Chromium asks
+//     Windows which of its windows are covered and stops drawing those (CalculateNativeWinOcclusion). Ask's own window is
+//     transparent and, between questions, a single pixel of shape: Windows took it for covered, its page drew no frames,
+//     Blip never came out of the pill to grow, and the pill's small Blip went on wandering and resting at the edge as if
+//     nothing was asked (on real desktops; CI's never did it). Every window of ours is an overlay we put up on purpose.
+(function startupOptions() {
+  const names = (v) => String(v || "").split(/[,\s]+/).filter((f) => /^[A-Za-z][A-Za-z0-9]{2,63}$/.test(f)).slice(0, 20);
+  const off = new Set(names(str("desktop.startup.disableFeatures", "")));
+  if (process.platform === "win32" && bool("desktop.win.noOcclusion", true)) off.add("CalculateNativeWinOcclusion");
+  const on = names(str("desktop.startup.enableFeatures", "")).filter((f) => !off.has(f));
+  if (off.size) app.commandLine.appendSwitch("disable-features", [...off].join(","));
+  if (on.length) app.commandLine.appendSwitch("enable-features", on.join(","));
+  if (bool("desktop.startup.noGpu", false)) { try { app.disableHardwareAcceleration(); } catch { /* already started */ } }
+})();
 const localState = readJson(localStatePath) || {};
 function saveLocalState() { writeJson(localStatePath, localState); }
 // What older copies kept and nothing reads any more, dropped on the first launch so nothing stale stays on disk: the folders Ask
@@ -1723,7 +1737,7 @@ function createRestWindow(bounds) {
 function updateRest() {
   clearTimeout(restLater); restLater = null;
   const afterMs = Math.max(0, num("desktop.rest.afterMs", 45000));
-  const s = { on: restOn(), pillOn: pillOn(), pillState: askHoldsBlip || askUp ? "ask" : pillState, idleMs: Date.now() - restSince, afterMs };
+  const s = { on: restOn(), pillOn: pillOn(), pillState: askHoldsBlip || (askUp && bool("desktop.rest.notWhileAsk", true)) ? "ask" : pillState, idleMs: Date.now() - restSince, afterMs };
   const rests = restSpot.restsNow(s);
   // At rest, not idle long enough yet: looked at again when it will be.
   if (!rests && restSpot.restsNow(Object.assign({}, s, { idleMs: Infinity }))) restLater = setTimeout(updateRest, afterMs - s.idleMs + 50);
