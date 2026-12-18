@@ -902,12 +902,14 @@ function createAsk(ctx) {
       // The card's own window, on the pill (a conversation's next question keeps it where it is).
       if (split && !more) { markRects = []; ensureCompanion(where); }
       showCompanion();
+      // Said first: a question up calls Blip in from resting at the screen's edge (main.js), so where he is now is with the
+      // pill on the screen they are using, and he comes out of it from there.
+      if (typeof ctx.event === "function") { try { ctx.event("ask", { shown: true, state, app: (data && data.app) || "", more }); } catch { /* theirs only */ } }
       // His page is told what there is before it hears the question: where it is, and where Blip is now.
       sendWhere(where);
       shown = true;
       diag("show " + state + (more ? " (next in a conversation)" : "") + (split ? (bodyMode() ? " whole-blip" : " split") : " one-window"));
       if (bodyMode() && !more) checkOut();
-      if (typeof ctx.event === "function") { try { ctx.event("ask", { shown: true, state, app: (data && data.app) || "", more }); } catch { /* theirs only */ } }
       // The key that answers the card: the one key, tapped once, or Ask's own pair.
       send(Object.assign({ type: "show", state, app: (data && data.app) || "", anchor: localPoint(anchor), key: oneKeyName() || str("desktop.agent.tapKey", "Alt"), once: !!oneKeyName() }, more ? { thread: true } : {}, bare ? { bare: true } : {}));
       // A conversation's card is a chat from its first question, with the
