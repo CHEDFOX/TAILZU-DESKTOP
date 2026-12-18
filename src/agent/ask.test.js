@@ -207,6 +207,7 @@ function harness(opts = {}) {
     note: opts.note,
     event: opts.event,
     blipAway: opts.blipAway,
+    diag: opts.diag,
     // Electron's globalShortcut, when a test plays the mute key.
     globalShortcut: opts.globalShortcut,
   });
@@ -4029,4 +4030,25 @@ test("split, the peeking Blip: he and the card stand where they cover least, and
   // The answer's ring where they stand: they move clear of it.
   h.deps().guide.point([moved.cx - 30, moved.bottom - 60, 60, 40], "Export");
   await until(() => at().cx !== moved.cx || at().bottom !== moved.bottom, 1000);
+});
+
+test("the log (ask.log): what started a question, and a page that never took Blip from the pill, asked what it was doing", async () => {
+  const lines = [];
+  const h = harness({ split: true, mute: true, pillBlip: () => ({ x: WORK.x + 700, y: WORK.y + WORK.height - 20 }), blipAway: () => {},
+    diag: (l) => lines.push(l), knobs: { "desktop.agent.thread": false, "desktop.guide.outCheckMs": 1000 } });
+  await h.ask.tap({ why: "Alt twice" });
+  assert.ok(lines.some((l) => /^tap from Alt twice/.test(l)), lines.join(" | "));
+  assert.ok(lines.some((l) => /^show listening.*whole-blip/.test(l)), lines.join(" | "));
+  await until(() => lines.some((l) => /blip still in the pill/.test(l)), 3000);
+  // Taken in time: said so, and no complaint.
+  const h2lines = [];
+  const h2 = harness({ split: true, mute: true, pillBlip: () => ({ x: WORK.x + 700, y: WORK.y + WORK.height - 20 }), blipAway: () => {},
+    diag: (l) => h2lines.push(l), knobs: { "desktop.agent.thread": false, "desktop.guide.outCheckMs": 1000 } });
+  await h2.ask.tap();
+  const cardWin = h2.windows.find((w) => w.query && w.query.layer === "card");
+  h2.ipc.emit("guide:blip", { sender: cardWin.webContents }, "out");
+  await sleep(1300);
+  assert.ok(h2lines.some((l) => /^blip out \d+ ms after the question$/.test(l)), h2lines.join(" | "));
+  assert.ok(!h2lines.some((l) => /still in the pill/.test(l)));
+  h.ask.cancel("test over"); h2.ask.cancel("test over");
 });

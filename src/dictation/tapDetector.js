@@ -57,6 +57,14 @@ const TAP_MIN_GAP_MS = 70;
  *  went to another process — is forgotten after this long, or one lost event
  *  would make the gesture impossible until the next restart. */
 const OTHER_KEY_TTL_MS = 8000;
+/**
+ * A press shorter than this was not a hand: a program's own key (Windows apps, our own UI Automation helper among them,
+ * press Alt down and up in one go to bring a window to the front against the foreground lock). Two of those in a row were
+ * "Alt twice", and Ask came up, or stopped, by itself. A real tap is held 40 ms and more. Measured on the hook's own clock
+ * when it gives one (a busy moment here cannot squeeze a real press to nothing), else on ours.
+ */
+const TAP_MIN_HOLD_MS = 15;
+
 /** Windows puts its AltGr Ctrl this close before Right Alt: a millisecond or two, never the tenth of a second a hand needs. */
 const ALT_GR_MS = 30;
 
@@ -74,6 +82,7 @@ function option(v, fallback) {
  * @param {(name: string) => void} opts.onPair  called once per double-tap
  * @param {() => number} [opts.now]   injectable clock, for the tests
  * @param {number|(() => number)} [opts.maxHoldMs]     default TAP_MAX_HOLD_MS
+ * @param {number|(() => number)} [opts.minHoldMs]     default TAP_MIN_HOLD_MS: shorter is a program's key, not a tap
  * @param {number|(() => number)} [opts.gapMs]         default TAP_GAP_MS
  * @param {number|(() => number)} [opts.minGapMs]      default TAP_MIN_GAP_MS
  * @param {number|(() => number)} [opts.otherKeyTtlMs] default OTHER_KEY_TTL_MS
@@ -85,6 +94,7 @@ function createTapDetector(opts) {
   const onPair = opts.onPair;
   const now = opts.now || Date.now;
   const maxHold = () => option(opts.maxHoldMs, TAP_MAX_HOLD_MS);
+  const minHold = () => option(opts.minHoldMs, TAP_MIN_HOLD_MS);
   const gap = () => option(opts.gapMs, TAP_GAP_MS);
   const minGap = () => option(opts.minGapMs, TAP_MIN_GAP_MS);
   const otherTtl = () => option(opts.otherKeyTtlMs, OTHER_KEY_TTL_MS);
@@ -95,7 +105,7 @@ function createTapDetector(opts) {
   // timer would fire on Ctrl-then-Alt, which is not a gesture anyone is making
   // on purpose.
   const state = new Map(
-    opts.names.map((n) => [n, { lastTapAt: 0, downAt: 0, upAt: 0, clean: false, repeating: false, downCode: null, phantom: false }]),
+    opts.names.map((n) => [n, { lastTapAt: 0, downAt: 0, downHookAt: null, upAt: 0, clean: false, repeating: false, downCode: null, phantom: false }]),
   );
   /** Keys we do not watch that are down right now: keycode → when. */
   const others = new Map();
@@ -112,8 +122,9 @@ function createTapDetector(opts) {
   }
 
   /** @param {string|null} name  null for any key that is not being watched.
-   *  @param {number} [code]     its keycode, so its release can be matched. */
-  function keyDown(name, code) {
+   *  @param {number} [code]     its keycode, so its release can be matched.
+   *  @param {number} [at]       the hook's own time for it, in ms, when it gives one */
+  function keyDown(name, code, at) {
     const t = now();
     if (!name) {
       if (code != null) others.set(code, t);
@@ -137,14 +148,16 @@ function createTapDetector(opts) {
     }
     if (!s.downAt) {
       s.downAt = t;
+      s.downHookAt = typeof at === "number" && Number.isFinite(at) ? at : null;
       s.downCode = code == null ? null : code;
       s.clean = !othersHeld(t);
     }
   }
 
   /** @param {string|null} name
-   *  @param {number} [code] */
-  function keyUp(name, code) {
+   *  @param {number} [code]
+   *  @param {number} [at]  the hook's own time for it, in ms, when it gives one */
+  function keyUp(name, code, at) {
     if (!name) { if (code != null) others.delete(code); return; }
     const s = state.get(name);
     if (!s) return;
@@ -154,9 +167,10 @@ function createTapDetector(opts) {
     // A release with no press behind it — the hook missed one, or the key went
     // down while another window had the hook. It is not a tap either way.
     const held = s.downAt ? t - s.downAt : Infinity;
-    s.downAt = 0;
+    const hookHeld = s.downAt && s.downHookAt != null && typeof at === "number" && Number.isFinite(at) && at >= s.downHookAt ? at - s.downHookAt : held;
+    s.downAt = 0; s.downHookAt = null;
     s.upAt = t;
-    if (s.repeating || !s.clean || held > maxHold()) {
+    if (s.repeating || !s.clean || held > maxHold() || hookHeld < minHold()) {
       s.lastTapAt = 0;
       return;
     }

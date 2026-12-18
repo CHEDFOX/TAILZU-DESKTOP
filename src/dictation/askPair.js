@@ -56,13 +56,13 @@ function createAskPair(o) {
     names: groups.map((g) => g.name),
     onPair: (name) => { if (name === key) o.onAsk(); },
     ...(altGr ? { altGr: { ctrl: "Ctrl", ctrlCode: K.Ctrl, alt: key, altRightCode: K.AltRight } } : {}),
-    altGrMs: t.altGrMs, maxHoldMs: t.maxHoldMs, gapMs: t.gapMs, minGapMs: t.minGapMs, otherKeyTtlMs: t.otherKeyTtlMs,
+    altGrMs: t.altGrMs, maxHoldMs: t.maxHoldMs, minHoldMs: t.minHoldMs, gapMs: t.gapMs, minGapMs: t.minGapMs, otherKeyTtlMs: t.otherKeyTtlMs,
     ...(o.now ? { now: o.now } : {}),
   });
   return {
     active: true,
-    keyDown: (keycode) => taps.keyDown(nameFor(keycode), keycode),
-    keyUp: (keycode) => taps.keyUp(nameFor(keycode), keycode),
+    keyDown: (keycode, at) => taps.keyDown(nameFor(keycode), keycode, at),
+    keyUp: (keycode, at) => taps.keyUp(nameFor(keycode), keycode, at),
     other: () => taps.other(),
   };
 }

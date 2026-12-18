@@ -181,6 +181,10 @@ function createAsk(ctx) {
   // None of this file's timers keeps a process alive by itself: in the app
   // Electron does that, and the tests end when their run does.
   const soft = (t) => { if (t && typeof t.unref === "function") t.unref(); return t; };
+  /** A line for ask.log (main.js): what started a question, and whether Blip came out for it. Never what was said. */
+  const diag = (line) => { try { if (typeof ctx.diag === "function") ctx.diag(line); } catch { /* the log only */ } };
+  let showAt = 0;          // when the last question was put up, for the log
+  let outCheck = null;     // the check that his page took him from the pill
 
   // ---- the window ---------------------------------------------------------------
   function displayFor(pt) {
@@ -424,6 +428,25 @@ function createAsk(ctx) {
   function goAway() {
     if (blipOut || typeof ctx.blipAway !== "function") return;
     try { ctx.blipAway(true, { held: true }); blipOut = true; } catch { /* the pill keeps him */ }
+  }
+  /**
+   * DID HIS PAGE TAKE HIM? A few seconds after a question goes up, his page should have drawn him and the pill let go. If
+   * not, the log says what his page was doing (whether it thought it could be seen, and where Blip was in it), and it is
+   * asked to draw again: a page Windows had stopped drawing starts again when it is.
+   */
+  function checkOut() {
+    showAt = Date.now();
+    clearTimeout(outCheck);
+    outCheck = soft(setTimeout(() => {
+      outCheck = null;
+      if (!shown || blipOut || !cwin || cwin.isDestroyed()) return;
+      const wc = cwin.webContents;
+      const ask = (js) => { try { return typeof wc.executeJavaScript === "function" ? Promise.resolve(wc.executeJavaScript(js, false)) : Promise.reject(new Error("no page to ask")); } catch (e) { return Promise.reject(e); } };
+      ask('[document.visibilityState, typeof BODY === "object" ? JSON.stringify({ out: BODY.out, hidden: BODY.hidden, H: Math.round(BODY.H), phase: typeof PLAN === "object" ? PLAN.phase : "" }) : "no whole Blip on this page"].join(" ")')
+        .then((v) => diag("blip still in the pill " + (Date.now() - showAt) + " ms after the question: page " + String(v).slice(0, 200) + "; window " + (cwin && !cwin.isDestroyed() ? (cwin.isVisible() ? "shown" : "hidden") + " " + JSON.stringify(cwin.getBounds()) : "gone")))
+        .catch((e) => diag("blip still in the pill; his page did not answer: " + String((e && e.message) || e).slice(0, 120)));
+      try { if (typeof wc.invalidate === "function") wc.invalidate(); } catch { /* nothing to draw again */ }
+    }, Math.max(1000, num("desktop.guide.outCheckMs", 3000))));
   }
   /** He is home (guide:blip "home", or his page never said so in time): the pill has him, and his window lets go. */
   function handBack() {
@@ -882,6 +905,8 @@ function createAsk(ctx) {
       // His page is told what there is before it hears the question: where it is, and where Blip is now.
       sendWhere(where);
       shown = true;
+      diag("show " + state + (more ? " (next in a conversation)" : "") + (split ? (bodyMode() ? " whole-blip" : " split") : " one-window"));
+      if (bodyMode() && !more) checkOut();
       if (typeof ctx.event === "function") { try { ctx.event("ask", { shown: true, state, app: (data && data.app) || "", more }); } catch { /* theirs only */ } }
       // The key that answers the card: the one key, tapped once, or Ask's own pair.
       send(Object.assign({ type: "show", state, app: (data && data.app) || "", anchor: localPoint(anchor), key: oneKeyName() || str("desktop.agent.tapKey", "Alt"), once: !!oneKeyName() }, more ? { thread: true } : {}, bare ? { bare: true } : {}));
@@ -1647,6 +1672,7 @@ function createAsk(ctx) {
    *  item that says ask must not send or delete anything. */
   async function tap(opts) {
     const menu = !!(opts && opts.menu);
+    diag("tap from " + (opts && typeof opts.why === "string" ? opts.why : menu ? "the tray menu" : "somewhere unnamed") + (shown ? ", a question up" : "") + (agent.active() ? ", at work" : ""));
     if (confirmWait) {
       if (agent.active()) {
         // Do it, only for a card up long enough to have been read. The same
@@ -2022,6 +2048,7 @@ function createAsk(ctx) {
   async function askHeard(text, o) {
     const words = String(text || "").replace(/\s+/g, " ").trim();
     if (!words) return false;
+    diag("asked in words, from " + (o && typeof o.why === "string" ? o.why : o && o.trusted ? "one of our pages" : "the voice"));
     if (ctx.dictating && ctx.dictating()) return false;
     // Whatever was up (a finished answer's card, a question still out) gives way.
     if (confirmWait || permitWait || listening || onAudio || naming || finalWait || agent.active() || shown) cancel("restart");
@@ -2156,6 +2183,8 @@ function createAsk(ctx) {
   // The pill lets go of Blip ("out": his page has drawn him) or has him back ("home": he walked back to it).
   ipcMain.on("guide:blip", (e, what) => {
     if (!fromCard(e) || !split) return;
+    if (what === "out") diag("blip out " + (showAt ? Date.now() - showAt + " ms after the question" : "") + (companionOut ? "" : " (not taken: no question has his window)"));
+    else if (what === "home") diag("blip home");
     if (what === "out" && companionOut) goAway();
     else if (what === "home") handBack();
   });

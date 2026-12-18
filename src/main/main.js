@@ -129,6 +129,13 @@ if (process.windowsStore) {
 const primaryInstance = app.requestSingleInstanceLock();
 if (!primaryInstance) app.quit();
 
+// WINDOWS MUST NOT DECIDE A WINDOW OF OURS IS OUT OF SIGHT. Chromium asks Windows which of its windows are covered and
+// stops drawing those (CalculateNativeWinOcclusion). Ask's own window is transparent and, between questions, a single pixel
+// of shape: Windows took it for covered, its page drew no frames, Blip never came out of the pill to grow, and the pill's
+// small Blip went on wandering and resting at the edge as if nothing was asked (on real desktops; CI's never did it).
+// Every window of ours is an overlay we put up on purpose, so none of them is ever judged covered.
+if (process.platform === "win32") app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+
 // ---- Config -----------------------------------------------------------------
 // Dev: desktop/config.json (next to this file). Packaged: the asar is read-only,
 // so config lives in the per-user data dir (%APPDATA%/tailzu-desktop on Windows,
@@ -304,11 +311,11 @@ function setupSurfaces() {
         if (!ask || !askOn()) { tell(false, "ask_off"); return false; }
         if (recording) { tell(false, "dictating"); return false; }
         if (machineLocked()) { tell(false, "locked"); return false; }
-        Promise.resolve(ask.askHeard(String(arg).trim().slice(0, 1000), { trusted: true }))
+        Promise.resolve(ask.askHeard(String(arg).trim().slice(0, 1000), { trusted: true, why: "the " + String(from || "surface").slice(0, 40) + " surface" }))
           .then((ok) => tell(ok === true, ok === true ? "" : "refused"), () => tell(false, "refused"));
         return true;
       }
-      if (name === "ask") { if (ask) void ask.tap(); }
+      if (name === "ask") { if (ask) void ask.tap({ why: "the " + String(from || "surface").slice(0, 40) + " surface" }); }
       else if (name === "dictate") toggleDictation();
       else if (name === "openApp") openAppWindow();
       else if (name === "openUrl" && /^https:\/\/[^\s]+$/i.test(String(arg || ""))) shell.openExternal(String(arg)).catch(() => {});
@@ -641,6 +648,17 @@ function storeLog(line) {
     let old = [];
     try { old = fs.readFileSync(storeLogPath, "utf8").split("\n").filter(Boolean); } catch { old = []; }
     fs.writeFileSync(storeLogPath, old.slice(-299).concat(row).join("\n") + "\n");
+  } catch { /* the log is no reason to stop */ }
+}
+const askLogPath = path.join(app.getPath("userData"), "ask.log");
+/** One line to ask.log, the last 400 kept: what started a question (Alt twice, the voice, the phone...) and whether Blip
+ *  came out of the pill for it. Never what was said or seen. */
+function askLog(line) {
+  const row = new Date().toISOString() + " " + String(line).replace(/[\r\n]+/g, " ").slice(0, 400);
+  try {
+    let old = [];
+    try { old = fs.readFileSync(askLogPath, "utf8").split("\n").filter(Boolean); } catch { old = []; }
+    fs.writeFileSync(askLogPath, old.slice(-399).concat(row).join("\n") + "\n");
   } catch { /* the log is no reason to stop */ }
 }
 /** A window of ours, as the number Windows knows it by: the owner the Store asks for (IInitializeWithWindow). */
@@ -1676,6 +1694,7 @@ let restWin = null, restWatch = null, restShown = false, restDuck = false;
 // walking off the bottom of the screen first (desktop.rest.walkMs). Until then he strolls the bottom (pill/roam.js).
 let restSince = Date.now(), restLater = null, restWalk = null;
 let askHoldsBlip = false;   // Ask's card window has Blip (ask.js blipAway held): no resting at the edge meanwhile
+let askUp = false;          // a question is up (ask.js "ask" event): no resting at the edge meanwhile either, held or not
 const restOn = () => bool("bots.app", false) && bool("desktop.pill.blip", true) && bool("desktop.rest.edge", true);
 function restSend(m) {
   if (restWin && !restWin.isDestroyed() && !restWin.webContents.isLoading()) restWin.webContents.send("rest", m);
@@ -1704,7 +1723,7 @@ function createRestWindow(bounds) {
 function updateRest() {
   clearTimeout(restLater); restLater = null;
   const afterMs = Math.max(0, num("desktop.rest.afterMs", 45000));
-  const s = { on: restOn(), pillOn: pillOn(), pillState: askHoldsBlip ? "ask" : pillState, idleMs: Date.now() - restSince, afterMs };
+  const s = { on: restOn(), pillOn: pillOn(), pillState: askHoldsBlip || askUp ? "ask" : pillState, idleMs: Date.now() - restSince, afterMs };
   const rests = restSpot.restsNow(s);
   // At rest, not idle long enough yet: looked at again when it will be.
   if (!rests && restSpot.restsNow(Object.assign({}, s, { idleMs: Infinity }))) restLater = setTimeout(updateRest, afterMs - s.idleMs + 50);
@@ -3361,7 +3380,7 @@ const oneKeyGesture = oneKey.createHoldTap({
  *  in front on a screen whose bot listens, he hears it: held, one turn while it
  *  is down; tapped, one turn until the first pause or the next tap. */
 function oneKeyPress(how) {
-  if (ask && ask.active()) { void ask.tap(); return "other"; }
+  if (ask && ask.active()) { void ask.tap({ why: "the one key" }); return "other"; }
   if (recording) return "talk";
   if (winVoiceOn("hold")) return startWindowVoice(how === "tap" ? "free" : "hold", "key") ? "talk" : "none";
   toggleDictation();
@@ -3390,11 +3409,12 @@ function makeAskPair() {
     onAsk: () => {
       if (!askOn() || recording) return;
       if ((talk && talk.active()) || (winVoice && winVoice.active())) return;
-      void ask.tap();
+      void ask.tap({ why: "Alt twice" });
     },
     // The server's timings, read on every tap, as the dictation pairs' are.
     timings: {
       altGrMs: () => num("desktop.tap.altGrMs", 30), maxHoldMs: () => num("desktop.tap.maxHoldMs", 350),
+      minHoldMs: () => num("desktop.tap.minHoldMs", 15),
       gapMs: () => num("desktop.tap.gapMs", 400), minGapMs: () => num("desktop.tap.minGapMs", 70),
       otherKeyTtlMs: () => num("desktop.tap.otherKeyTtlMs", 8000),
     },
@@ -3492,9 +3512,9 @@ function setupKeyHook() {
     uIOhook.on("keydown", (e) => {
       // Esc still stops a question, or what Ask is doing.
       if (e.keycode === UiohookKey.Escape) escPressed();
-      askPair.keyDown(e.keycode);
+      askPair.keyDown(e.keycode, e.time);
     });
-    uIOhook.on("keyup", (e) => askPair.keyUp(e.keycode));
+    uIOhook.on("keyup", (e) => askPair.keyUp(e.keycode, e.time));
     uIOhook.on("mousedown", () => askPair.other());
     uIOhook.on("wheel", () => askPair.other());
     try { uIOhook.start(); uiohookRef = uIOhook; oneKeyHook = { uIOhook, UiohookKey }; } catch { oneKeyHook = null; }
@@ -3556,7 +3576,7 @@ function setupKeyHook() {
             if (!cfg.tap) return;
             // Mid-dictation it still ends the dictation, as it always has.
             if (recording) { toggleDictation(); return; }
-            void ask.tap();
+            void ask.tap({ why: "Alt twice" });
             return;
           }
           if (cfg.tap) toggleDictation();
@@ -3567,6 +3587,7 @@ function setupKeyHook() {
           ? { altGr: { ctrl: "Ctrl", ctrlCode: UiohookKey.Ctrl, alt: "Alt", altRightCode: UiohookKey.AltRight } } : {}),
         altGrMs: () => num("desktop.tap.altGrMs", 30),
         maxHoldMs: () => num("desktop.tap.maxHoldMs", 350),
+        minHoldMs: () => num("desktop.tap.minHoldMs", 15),
         gapMs: () => num("desktop.tap.gapMs", 400),
         minGapMs: () => num("desktop.tap.minGapMs", 70),
         otherKeyTtlMs: () => num("desktop.tap.otherKeyTtlMs", 8000),
@@ -3575,9 +3596,9 @@ function setupKeyHook() {
         // Esc stops a question, or what Ask is doing. (The key reaches the
         // app too; nothing here can hold it back.)
         if (e.keycode === UiohookKey.Escape) escPressed();
-        taps.keyDown(nameFor(e.keycode), e.keycode);
+        taps.keyDown(nameFor(e.keycode), e.keycode, e.time);
       });
-      uIOhook.on("keyup", (e) => taps.keyUp(nameFor(e.keycode), e.keycode));
+      uIOhook.on("keyup", (e) => taps.keyUp(nameFor(e.keycode), e.keycode, e.time));
       // Ctrl+click and Ctrl+wheel are the commonest uses of the key that press
       // no other key at all. To the detector the mouse is another key.
       uIOhook.on("mousedown", () => taps.other());
@@ -3971,7 +3992,17 @@ function setupAsk() {
     // A note from Ask's pages to another of ours (ask.js guide:note): routed, read by nobody here.
     note: (from, to, data) => routeNote(from, to, data),
     // Ask at work (shown, its state, hidden), for the surfaces.
-    event: (name, data) => appEvent(name, data),
+    diag: askLog,
+    event: (name, data) => {
+      // A question up is a use: Blip does not walk off to rest at the edge in the middle of it, whether or not Ask's own
+      // window has taken him from the pill yet; its end starts the clock to the edge again.
+      if (name === "ask" && data && typeof data.shown === "boolean" && data.shown !== askUp) {
+        askUp = data.shown;
+        if (!askUp) restSince = Date.now();
+        updateRest();
+      }
+      appEvent(name, data);
+    },
     blipAway: (away, o) => {
       // Ask's own window has him for as long as its question lasts: he does not go and rest at the edge meanwhile.
       const was = askHoldsBlip;
@@ -4859,7 +4890,7 @@ function wakeSwitch() { return cfg.wake === true && bool("desktop.wake.allowed",
 function wakeSummon() {
   if (recording) return false;
   if ((talk && talk.active()) || (winVoice && winVoice.active())) return false;
-  if (askOn() && str("desktop.wake.does", "ask") !== "dictate") { void ask.tap(); return true; }
+  if (askOn() && str("desktop.wake.does", "ask") !== "dictate") { void ask.tap({ why: "a call heard by voice" }); return true; }
   toggleDictation();
   return true;
 }

@@ -284,3 +284,27 @@ test("without the AltGr option, Right Alt under AltGr never makes a pair (the bu
   press(); clock += 150; press();
   assert.deepStrictEqual(fired, []);
 });
+
+// A PROGRAM'S OWN ALT IS NOT A TAP. Windows apps, and our own UI Automation helper, press Alt down and up in one go to bring a
+// window to the front; two of those were "Alt twice", and Ask came up or stopped by itself.
+test("Alt pressed and let go in no time, as a program does it, is not a tap: two of them are not a pair", () => {
+  const r = rig();
+  for (let i = 0; i < 2; i++) { r.down("Alt", 56); r.up("Alt", 56); r.wait(120); }
+  assert.deepStrictEqual(r.fired, []);
+  // Measured on the hook's own clock when it gives one: a real press that reached us late and together still counts.
+  let clock = 5_000_000;
+  const fired = [];
+  const d = createTapDetector({ names: ["Alt"], now: () => clock, onPair: (n) => fired.push(n) });
+  for (let i = 0; i < 2; i++) { d.keyDown("Alt", 56, 10_000 + i * 200); d.keyUp("Alt", 56, 10_060 + i * 200); clock += 150; }
+  assert.deepStrictEqual(fired, ["Alt"]);
+  // And the hook's clock saying no time passed is a program's key, whatever ours says.
+  const f2 = [];
+  const d2 = createTapDetector({ names: ["Alt"], now: () => clock, onPair: (n) => f2.push(n) });
+  for (let i = 0; i < 2; i++) { d2.keyDown("Alt", 56, 20_000 + i * 200); clock += 60; d2.keyUp("Alt", 56, 20_000 + i * 200); clock += 120; }
+  assert.deepStrictEqual(f2, []);
+});
+test("a real tap is still a tap: held a hand's time, twice", () => {
+  const r = rig();
+  for (let i = 0; i < 2; i++) { r.down("Alt", 56); r.wait(60); r.up("Alt", 56); r.wait(120); }
+  assert.deepStrictEqual(r.fired, ["Alt"]);
+});
