@@ -692,6 +692,9 @@ function createAgent(deps) {
       ...(typeof guide.card === "function" && bool("desktop.agent.cardOnDemand", true) ? ["CardOnDemand"] : []),
       // UiEvents: what they say about Ask itself (don't speak, bigger, open the card) comes back as ui events (guide.ui).
       ...(typeof guide.ui === "function" && bool("desktop.agent.uiEvents", true) ? ["UiEvents"] : []),
+      // UiLook: its card page draws a look they ask for ("make the card wider", "remove the bot, just talk": guide/messages.js
+      // look), which this build's pages do, and the server's bundle's do now that it serves them (uiBundle.js plainQuery).
+      ...(typeof guide.ui === "function" && bool("desktop.agent.uiEvents", true) && bool("desktop.agent.uiLook", true) ? ["UiLook"] : []),
       // PictureHands: a step may carry a picture of the window to act on, and get back clicks and drags at places in it.
       ...(canPicture && typeof driver.clickAt === "function" && bool("desktop.agent.hands", true) ? ["PictureHands"] : [])];
     if (caps.length) req.capabilities = caps;
