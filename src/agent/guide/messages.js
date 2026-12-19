@@ -107,14 +107,10 @@ const handlers = {
    * THE SERVER'S UI COMMANDS, as ask.js passes them on (agent "ui"): the card's text size here, in the card's half; a
    * board in the marks layer (board.js). An act this page does not know is nothing: a newer server's, for a newer page.
    */
-  // The server's ui acts through the app (ask.js guide.ui): its text size (the card's words, and the card as wide, the app
-  // having widened the window), and every act the app passes on as it is (the card, a look). The same acts by the relay
-  // come as notes (below); both end in uiAct.
+  // The app's own text size (ask.js guide.ui, an app that does it itself): the card's words, and the card as wide.
   ui: (m) => {
-    if (MARKS_LAYER || !m) return;
-    const d = m.data && typeof m.data === "object" ? m.data : {};
-    if (m.act === "text") { if (Number.isFinite(Number(d.scale))) { appTextScale(Number(d.scale)); return; } }
-    uiAct(String(m.act || ""), d);
+    const d = m && m.data && typeof m.data === "object" ? m.data : {};
+    if (m.act === "text" && LAYER !== "marks") textScale(Number(d.scale), true);
   },
   /**
    * A NOTE FROM ANOTHER OF OUR PAGES (the relay, a surface: TAILZU-BACKEND agent/relay.ts). The server's way to this page
@@ -128,9 +124,26 @@ const handlers = {
     if (d.voice && typeof d.voice === "object") { relayVoice(d.voice); return; }
     const u = d.ui && typeof d.ui === "object" ? d.ui : null;
     if (!u) return;
-    uiAct(String(u.act || ""), u.data && typeof u.data === "object" ? u.data : {});
+    const data = u.data && typeof u.data === "object" ? u.data : {};
+    if (u.act === "voice") {
+      // The card's own speaker button, pressed for them: the app keeps the choice, as it does a press.
+      const off = data.off === true;
+      if (S.voiceOff !== off) { S.voiceOff = off; bridge.toggleVoice(); if (off) stopSpeaking(); }
+      if (off && !card.classList.contains("on")) bridge.openCard();
+      return;
+    }
+    if (u.act === "card") { bridge.openCard(); return; }
+    if (u.act === "text") {
+      // A step up or down the ladder, kept on this page's own store: this app cannot widen the card's window, so only the
+      // words grow, and the card keeps its width.
+      const ladder = [0.9, 1, 1.15, 1.3, 1.5, 1.75];
+      const step = Number(data.step);
+      const i = ladder.indexOf(S.textScale || 1);
+      const next = step === 0 || !Number.isFinite(step) ? 1 : ladder[Math.max(0, Math.min(ladder.length - 1, (i < 0 ? 1 : i) + (step > 0 ? 1 : -1)))];
+      textScale(next, false);
+      try { localStorage.setItem("ask.textScale", String(next)); } catch { /* this run only */ }
+    }
   },
-
   // Where the pill is, in this window's coordinates, for the card to grow
   // out of and stay tied to; null when no question has it here (a seed of
   // the guide's own instead, or with `seed: false` nothing: the card is
@@ -498,9 +511,7 @@ function companionParts() {
   const parts = [];
   const bh = companionBlipH();
   const cardR = card.classList.contains("on") && S.shown ? card.getBoundingClientRect() : null;
-  if (bodyUp() && S.shown && typeof lookBlipHidden === "function" && lookBlipHidden()) {
-    // Not drawn ("just talk"): nothing of him to see or press.
-  } else if (bodyUp()) {
+  if (bodyUp()) {
     // The whole of him (body.js), wherever he has walked to; not up into the card's shadow.
     const b = bodyBox(), cardR0 = card.classList.contains("on") && S.shown ? card.getBoundingClientRect() : null;
     const top = cardR0 && cardR0.height > 0 ? Math.max(b.y, Math.min(b.y + b.h * .4, cardR0.bottom + 52)) : b.y;
@@ -581,111 +592,3 @@ function textScale(s, wide) {
 }
 // The size they last asked for, on an app that keeps it on this page.
 try { const v = Number(localStorage.getItem("ask.textScale")); if (v && v !== 1) textScale(v, false); } catch { /* no store */ }
-
-/**
- * WHAT THE SERVER SAID ABOUT ASK ITSELF, however it came (the app's ui act, or the relay's note):
- *   voice { off }   the card's speaker button, pressed for them
- *   card            the card opens
- *   text { step }   the words a step bigger or smaller (by the relay: this page's own sizes; by the app, the app widens)
- *   look { ... }    HOWEVER THEY WANT IT TO LOOK (TAILZU-BACKEND agent/look.ts): read from their own words by the server and
- *                   kept here, so it stays as they asked from one question to the next.
- */
-function uiAct(act, data) {
-  if (act === "voice") {
-    const off = data.off === true;
-    if (S.voiceOff !== off) { S.voiceOff = off; bridge.toggleVoice(); if (off) stopSpeaking(); }
-    if (off && !card.classList.contains("on")) bridge.openCard();
-    return;
-  }
-  if (act === "card") { bridge.openCard(); return; }
-  if (act === "look") { setLook(data); return; }
-  if (act === "text") {
-    // A step up or down the ladder, kept on this page's own store: this app cannot widen the card's window, so only the
-    // words grow, and the card keeps its width.
-    const ladder = [0.9, 1, 1.15, 1.3, 1.5, 1.75];
-    const step = Number(data.step);
-    const i = ladder.indexOf(S.textScale || 1);
-    const next = step === 0 || !Number.isFinite(step) ? 1 : ladder[Math.max(0, Math.min(ladder.length - 1, (i < 0 ? 1 : i) + (step > 0 ? 1 : -1)))];
-    textScale(next, false);
-    try { localStorage.setItem("ask.textScale", String(next)); } catch { /* this run only */ }
-  }
-}
-
-/**
- * THE LOOK THEY ASKED FOR, kept on this page's own store:
- *   card.width     wider or narrower is the app's window, a text step at a time (agent/look.ts sends the steps after this):
- *                  the words are held at the size they were (LOOK.words) while the card grows round them
- *   card.textOnly  the words alone (look-text): no steps, no app name, no buttons that are not needed
- *   card.align     left or centred words;  card.theme  light or dark;  card.compact  tighter
- *   card.side      where Blip and the card stand (body.js pickSpot)
- *   blip.size      times his usual size, or a step;  blip.hidden  no Blip on the screen, only his voice (body.js)
- *   reset          all of it back as it was
- */
-const LOOK = { card: {}, blip: {}, words: null, win: null, holdUntil: 0 };
-try {
-  const v = JSON.parse(localStorage.getItem("ask.look") || "null");
-  if (v && typeof v === "object") { LOOK.card = v.card || {}; LOOK.blip = v.blip || {}; LOOK.words = Number(v.words) || null; LOOK.win = Number(v.win) || null; }
-} catch { /* no store */ }
-const BLIP_STEPS = { smaller: .75, bigger: 1.3 };
-function setLook(d) {
-  if (d.reset === true) { LOOK.card = {}; LOOK.blip = {}; LOOK.words = null; LOOK.win = null; }
-  const c = d.card && typeof d.card === "object" ? d.card : {};
-  if (/^(narrower|normal|wider|widest)$/.test(c.width)) {
-    // The words stay as they are while the app widens the window round them; "normal" lets them follow the window again.
-    LOOK.card.width = c.width;
-    LOOK.words = c.width === "normal" ? null : (LOOK.words || S.textScale || 1);
-    LOOK.holdUntil = now() + 3000;
-  }
-  if (typeof c.textOnly === "boolean") LOOK.card.textOnly = c.textOnly;
-  if (c.align === "left" || c.align === "center") LOOK.card.align = c.align;
-  if (c.theme === "light" || c.theme === "dark") LOOK.card.theme = c.theme;
-  if (typeof c.compact === "boolean") LOOK.card.compact = c.compact;
-  if (/^(left|right|middle|auto)$/.test(c.side)) LOOK.card.side = c.side === "auto" ? undefined : c.side;
-  const b = d.blip && typeof d.blip === "object" ? d.blip : {};
-  if (typeof b.size === "number" && Number.isFinite(b.size)) LOOK.blip.k = Math.min(2.5, Math.max(.4, b.size));
-  else if (b.size === "normal") LOOK.blip.k = 1;
-  else if (BLIP_STEPS[b.size]) LOOK.blip.k = Math.min(2.5, Math.max(.4, (LOOK.blip.k || 1) * BLIP_STEPS[b.size]));
-  if (typeof b.hidden === "boolean") LOOK.blip.hidden = b.hidden;
-  saveLook();
-  applyLook();
-}
-function saveLook() {
-  try { localStorage.setItem("ask.look", JSON.stringify({ card: LOOK.card, blip: LOOK.blip, words: LOOK.words, win: LOOK.win })); } catch { /* this run only */ }
-}
-/** The look on the page: a class for each of the card's, his size and whether he is there read by body.js. */
-function applyLook() {
-  const r = document.documentElement.classList, c = LOOK.card;
-  r.toggle("look-text", c.textOnly === true);
-  r.toggle("look-center", c.align === "center");
-  r.toggle("look-left", c.align === "left");
-  r.toggle("look-dark", c.theme === "dark");
-  r.toggle("look-light", c.theme === "light");
-  r.toggle("look-compact", c.compact === true);
-  if (LOOK.words) document.documentElement.style.setProperty("--ts", String(LOOK.words));
-  else if (S.textScale) document.documentElement.style.setProperty("--ts", String(S.textScale));
-  if (typeof fit === "function") { try { fit(); } catch { /* laid out on the next frame */ } }
-}
-/** Blip's size as they asked for it (body.js), and whether he is drawn at all. */
-const lookBlipK = () => (Number.isFinite(LOOK.blip.k) ? LOOK.blip.k : 1);
-const lookBlipHidden = () => LOOK.blip.hidden === true;
-const lookSide = () => LOOK.card.side || "";
-/**
- * The app's own text size (it widened the window to match). A step that a width asked for keeps the words where they were;
- * one they asked for themselves ("bigger text") lets the words follow again.
- */
-function appTextScale(s) {
-  if (!Number.isFinite(s)) return;
-  if (LOOK.words && now() <= LOOK.holdUntil) {
-    // The width's own steps: the window it makes is the one the words are held in.
-    LOOK.win = s;
-    saveLook();
-  } else if (LOOK.words && Number.isFinite(LOOK.win) && s !== LOOK.win) {
-    // A size they asked for in words since (not the window the width made, which a new window is told again at its start):
-    // the words follow the window again, and the card's width is the text's.
-    LOOK.words = null; LOOK.win = null; LOOK.card.width = undefined;
-    saveLook();
-  }
-  textScale(s, true);
-  if (LOOK.words) document.documentElement.style.setProperty("--ts", String(LOOK.words));
-}
-applyLook();

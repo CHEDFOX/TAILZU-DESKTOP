@@ -39,12 +39,6 @@ const bodyRestH = () => K.num("desktop.guide.bodyRestH", 46);
 /** His height for what is going on: the pill's at rest, bigger as soon as he is called, biggest while he listens. */
 function bodyTargetH() {
   if (!S.shown) return bodyRestH();
-  // The size they asked for ("make the bot bigger", messages.js look), on top of each part's own; never past his window.
-  const k = typeof lookBlipK === "function" ? lookBlipK() : 1;
-  if (k !== 1) return Math.min(Math.max(24, bodyTargetH1() * k), Math.max(60, H * .55));
-  return bodyTargetH1();
-}
-function bodyTargetH1() {
   if (typeof blipSpeaking !== "undefined" && blipSpeaking) return K.num("desktop.guide.bodySpeakH", 122);
   if (S.state === "listening") return K.num("desktop.guide.bodyListenH", 130);
   if (S.state === "thinking" || S.state === "doing") return K.num("desktop.guide.bodyThinkH", 116);
@@ -144,9 +138,6 @@ function drawBody(t, ms, dt, rc, o) {
   // Not yet where Blip is (his window on its way there): nothing of him, and the pill still has him.
   if (BODY.hidden) return;
   stepBody(t, ms, dt);
-  // "Remove the bot, just talk" (messages.js look): nothing of him drawn while a question is up, only his voice; the pill
-  // still lets go of him, so there is no Blip anywhere until the question is over.
-  if (S.shown && typeof lookBlipHidden === "function" && lookBlipHidden()) { BODY.ball = null; bodyAfterFrame(t); return; }
   const p = bodyPerformer(), sp = companionSpot();
   const x = sp.x + BODY.x, y = sp.y - BODY.lift, H = BODY.H;
   const v = S.state === "listening" ? S.levelTo : typeof blipSpeaking !== "undefined" && blipSpeaking ? speechLevel() : 0;
@@ -226,15 +217,8 @@ function blipNowSpot(f) {
 }
 /** Where he stands: of the spots on the floor, the one that covers least; where he is, unless another is clearly better. */
 function pickSpot(f) {
-  let spots = (f && Array.isArray(f.spots) ? f.spots : []).filter((q) => q && isNum(q.cx) && isNum(q.bottom) && isNum(q.cost));
+  const spots = (f && Array.isArray(f.spots) ? f.spots : []).filter((q) => q && isNum(q.cx) && isNum(q.bottom) && isNum(q.cost));
   if (!spots.length) return null;
-  // Where they asked him to stand ("put it on the left", messages.js look): only the spots on that side, when there are any.
-  const side = typeof lookSide === "function" ? lookSide() : "", a = f && f.work;
-  if (side && a && isNum(a.x) && isNum(a.width)) {
-    const third = a.width / 3;
-    const on = spots.filter((q) => (side === "left" ? q.cx < a.x + third : side === "right" ? q.cx > a.x + 2 * third : q.cx >= a.x + third && q.cx <= a.x + 2 * third));
-    if (on.length) spots = on;
-  }
   const floor = Math.max(...spots.map((q) => q.bottom));
   const on = spots.filter((q) => Math.abs(q.bottom - floor) < 2);
   let best = on[0];
