@@ -1,0 +1,36 @@
+# IS BLIP RIGHT ON A REAL WINDOWS DESKTOP? Ask's own windows, with the real ask.js and the real pages, read off the screen
+# (scripts/guideDraws.js), run on every push to a working branch that touches them. It builds and publishes nothing.
+# Twice: with the app's own setting (Windows may not judge our windows covered, from 0.4.1464) and without it, as before.
+name: blip-check
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["src/agent/**", "src/shared/**", "scripts/guideDraws.js", ".github/workflows/blip-check.yml"]
+  workflow_dispatch: {}
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - name: Look for Blip on the screen
+        continue-on-error: true
+        run: |
+          foreach ($occ in @("0", "1")) {
+            $env:GUIDE_DRAWS_OCCLUSION = $occ
+            $env:GUIDE_DRAWS_SCALE = "1.25"
+            $env:GUIDE_DRAWS_DIR = "$env:RUNNER_TEMP\guide-draws\occlusion-$occ"
+            npx electron scripts/guideDraws.js
+            Write-Output "== Windows' covered-window check $(if ($occ -eq '1') { 'ON (as before 0.4.1464)' } else { 'OFF (as from 0.4.1464)' })"
+            Get-Content "$env:GUIDE_DRAWS_DIR\guide-draws.log"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blip-check
+          path: ${{ runner.temp }}\guide-draws
+          if-no-files-found: ignore

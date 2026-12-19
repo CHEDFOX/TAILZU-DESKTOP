@@ -22,6 +22,9 @@ const { createAsk } = require("../src/agent/ask.js");
 
 // A display scaled as most laptops are (GUIDE_DRAWS_SCALE=1.5): Chromium is told the display's scale, as Windows would.
 if (process.env.GUIDE_DRAWS_SCALE) app.commandLine.appendSwitch("force-device-scale-factor", String(process.env.GUIDE_DRAWS_SCALE));
+// As the app does it from 0.4.1464 (main.js startupOptions, desktop.win.noOcclusion): Windows may not judge our windows covered.
+// GUIDE_DRAWS_OCCLUSION=1 leaves Chromium's own check on, as every build before it had.
+if (process.platform === "win32" && process.env.GUIDE_DRAWS_OCCLUSION !== "1") app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 const OUT = process.env.GUIDE_DRAWS_DIR || path.join(os.tmpdir(), "guide-draws");
 fs.mkdirSync(OUT, { recursive: true });
 const LOG = path.join(OUT, "guide-draws.log");
@@ -206,6 +209,49 @@ async function main() {
     await look(`${label}: Blip listening again, second question`, cardWin(), { min: 300 });
     await putAway();
   }
+
+  // THE WHOLE BLIP, AS IN REAL USE: his window made by a first question, then left idle with nothing drawn (its shape one
+  // pixel) while the rest of the screen goes on, as it sits between questions all day; then a question. His page must take
+  // him from the pill (guide:blip "out"), grow him to full size, and the screen must show him.
+  const outs = [];
+  ipcMain.on("guide:blip", (_e, what) => outs.push({ what, at: Date.now() }));
+  async function wholeBlip(label, idleMs) {
+    say(`-- ${label}`);
+    for (const w of guideWins()) { try { w.destroy(); } catch { /* gone */ } }
+    await sleep(300);
+    setFlags({ "desktop.guide.body": true });
+    ask.knobs({ labels: {}, flags: Object.assign({}, BASE, { "desktop.guide.body": true }) });
+    active = true;
+    deps.guide.show("listening", { app: "Notepad", anchor });
+    await sleep(2500);
+    await putAway();
+    await sleep(3000);
+    // Idle, as between questions: other windows come and go over it meanwhile.
+    const busy = new BrowserWindow({ x: work.x + 40, y: work.y + 40, width: 600, height: 400, show: false, frame: true, webPreferences: { contextIsolation: true, sandbox: true } });
+    await busy.loadURL("data:text/html," + encodeURIComponent("<body style='margin:0;background:#0000ff'>"));
+    const until = Date.now() + idleMs;
+    while (Date.now() < until) { busy.showInactive(); await sleep(1500); busy.hide(); await sleep(1500); }
+    busy.destroy();
+    const w = cardWin();
+    let before = "";
+    try { before = await w.webContents.executeJavaScript("document.visibilityState"); } catch { before = "?"; }
+    outs.length = 0;
+    const t0 = Date.now();
+    active = true;
+    deps.guide.show("listening", { app: "Notepad", anchor });
+    await sleep(2500);
+    const out = outs.find((o) => o.what === "out");
+    let st = {};
+    try { st = await w.webContents.executeJavaScript("({ vis: document.visibilityState, out: BODY.out, hidden: BODY.hidden, H: Math.round(BODY.H) })"); } catch (e) { st = { err: String(e && e.message) }; }
+    const grown = st.H >= 100;
+    say(`${out && grown ? "ok  " : "FAIL"}  ${label}: before the question the page was ${before}; ${out ? `the page took him from the pill ${out.at - t0} ms after` : "the page NEVER took him from the pill"}; ` +
+      `in it now ${JSON.stringify(st)}`);
+    results.push(!!out && grown);
+    await look(`${label}: the whole Blip on the screen, grown`, w, { min: 2500 });
+    await putAway();
+    await sleep(2500);
+  }
+  await wholeBlip("whole Blip, after a while idle", Number(process.env.GUIDE_DRAWS_IDLE_MS) || 60000);
 
   await cases("as shipped");
   // The same with the card's window not shaped (clicks then go by the pointer instead): is the shape what hides him?
