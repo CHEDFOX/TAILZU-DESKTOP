@@ -68,9 +68,17 @@ function collect(root) {
  * bundle needs a newer app only when one of its pages calls something new. A function counts as used when its namespace
  * is named in the bundle and its name appears as a word in it: generous, so a page never calls one the app lacks.
  */
+/**
+ * NOT NAMED, ON PURPOSE: what an app checks before it takes Ask's pages from a bundle (ask.js loadPage `needs`). Apps up to
+ * 0.4.1464 load Ask's two windows with ?layer=card and ?layer=marks, and their loader answered any address with a query
+ * "not found" (uiBundle.js respond): from a bundle, both of Ask's windows were empty pages, with no Blip coming out, no card
+ * and no answer said, only the relay's "hmm". A bundle that does not name tailzuGuide.companionShape is one those apps take
+ * Ask's pages from their own build for (which work); an app whose loader takes the query asks for tailzuGuide.pageQueryOk.
+ */
+const NOT_NAMED = new Set(["tailzuGuide.companionShape"]);
 function usedBridge(all, files) {
   const text = [...files].filter(([p]) => /\.(js|html)$/.test(p)).map(([, d]) => d.toString("utf8")).join("\n");
-  return all.filter((n) => {
+  return all.filter((n) => !NOT_NAMED.has(n)).filter((n) => {
     const [ns, fn] = n.split(".");
     return text.includes(ns) && new RegExp("\\b" + fn.replace(/\$/g, "\\$") + "\\b").test(text);
   });

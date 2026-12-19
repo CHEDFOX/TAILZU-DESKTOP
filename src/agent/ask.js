@@ -278,7 +278,9 @@ function createAsk(ctx) {
     w.on("closed", () => { if (win === w) { win = null; ready = false; bounds = null; pageInside = false; boxInside = false; box = null; try { if (typeof ctx.cardTakesClicks === "function") ctx.cardTakesClicks(false); } catch { /* none */ } } });
     // The server's UI bundle when main hands a loader in (uiBundle.js), the built-in page otherwise.
     if (typeof ctx.loadPage === "function") {
-      if (split) ctx.loadPage(w, "guide", { query: { layer: "marks" }, needs: "tailzuGuide.companionShape" }); else ctx.loadPage(w, "guide");
+      // From a bundle only where this app's loader serves a page with its query (tailzuGuide.pageQueryOk): before it, both
+      // windows came up empty from one (scripts/ui-bundle.js NOT_NAMED).
+      if (split) ctx.loadPage(w, "guide", { query: { layer: "marks" }, needs: "tailzuGuide.pageQueryOk" }); else ctx.loadPage(w, "guide");
     } else w.loadFile("src/agent/guide/guide.html");
     send({ type: "area", inset: insetOf(display, bounds) });
     dock();
@@ -491,7 +493,7 @@ function createAsk(ctx) {
       cancel("guide gone");
     });
     w.on("closed", () => { if (cwin === w) { cwin = null; cready = false; } });
-    ctx.loadPage(w, "guide", { query: { layer: "card" }, needs: "tailzuGuide.companionShape" });
+    ctx.loadPage(w, "guide", { query: { layer: "card" }, needs: "tailzuGuide.pageQueryOk" });
   }
   /** Both windows thrown away, quietly (nothing is up in them): the next show makes them again, split or not as asked. */
   function remakeWindows() {

@@ -3922,7 +3922,7 @@ test("split: two windows, each told its half; the screen's marks to one, the car
   const { h, overlay, cardWin, blip } = await splitRun();
   assert.ok(overlay && cardWin, "an overlay and the card's own window");
   assert.strictEqual(h.windows.length, 2);
-  assert.strictEqual(cardWin.needs, "tailzuGuide.companionShape", "a bundle too old for the layers is not used for it");
+  assert.strictEqual(cardWin.needs, "tailzuGuide.pageQueryOk", "a bundle is used for it only where this app serves a page with its query");
   const types = (w) => (w.got || []).map((m) => m.type);
   assert.ok(types(overlay).includes("point"), "the ring is drawn over the screen");
   assert.ok(!types(cardWin).includes("point"));

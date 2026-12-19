@@ -87,6 +87,12 @@ test("the script's bundle round-trips: fetched from the API, checked, kept, and 
   assert.strictEqual(u.respond(`x0ui://${V1}/src/dictation/pill/../../main/main.js`).status, 404);
   assert.strictEqual(u.respond(`x0ui://${V2}/src/dictation/pill/pill.html`).status, 404);
   assert.strictEqual(u.respond(`x0ui://${V1}/knobs.js`, "POST").status, 405);
+  // A page asked for with its query of plain words, as Ask's two windows are (?layer=card): served. Refused, both of Ask's
+  // windows were empty pages. A script never carries one, and a query of anything but plain words is still refused.
+  assert.strictEqual(u.respond(`x0ui://${V1}/src/agent/guide/guide.html?layer=card`).status, 200);
+  assert.strictEqual(u.respond(`x0ui://${V1}/src/agent/guide/guide.html?layer=marks`).status, 200);
+  assert.strictEqual(u.respond(`x0ui://${V1}/knobs.js?layer=card`).status, 404);
+  assert.strictEqual(u.respond(`x0ui://${V1}/src/agent/guide/guide.html?layer=%3Cscript%3E`).status, 404);
   // The next launch has it before any network.
   const next = r.make();
   assert.strictEqual(next.status().using, V1);

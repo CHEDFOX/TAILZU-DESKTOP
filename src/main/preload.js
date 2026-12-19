@@ -193,6 +193,9 @@ contextBridge.exposeInMainWorld("tailzuGuide", {
   offer: (kind) => ipcRenderer.send("guide:offer", String(kind || "")),
   // The card's own window (ask.js companion): what is drawn in it, as rectangles in its own coordinates, for the
   // window's shape (at most eight, whole numbers); and a press on Blip, which opens the card. Neither carries anything else.
+  // This app's loader serves a page with its query (uiBundle.js plainQuery): Ask's pages may come from a bundle (ask.js
+  // loadPage needs it; a bundle names it only when its pages say they can be served so, scripts/ui-bundle.js NOT_NAMED).
+  pageQueryOk: () => true,
   companionShape: (rects) => ipcRenderer.send("guide:shape", (Array.isArray(rects) ? rects : []).slice(0, 8)
     .map((r) => ({ x: Math.round(Number(r && r.x) || 0), y: Math.round(Number(r && r.y) || 0), w: Math.round(Number(r && r.w) || 0), h: Math.round(Number(r && r.h) || 0) }))),
   openCard: () => ipcRenderer.send("guide:openCard"),

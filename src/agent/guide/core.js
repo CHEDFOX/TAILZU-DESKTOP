@@ -37,6 +37,9 @@ const CARD_LAYER = LAYER === "card", MARKS_LAYER = LAYER === "marks";
 if (LAYER) document.documentElement.dataset.layer = LAYER;
 let mouseCalls = 0;     // the review page: how often it asked for the pointer (a peek never does)
 const bridge = window.tailzuGuide || fakeBridge();
+// Served with its query (?layer=card) by the app's loader, which says so (bridge.pageQueryOk): this page may then come from
+// the server's bundle (TAILZU-DESKTOP scripts/ui-bundle.js names it only for that).
+const SERVED_WITH_QUERY = typeof bridge.pageQueryOk === "function";
 const reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const TAU = Math.PI * 2;
 const $ = (id) => document.getElementById(id);

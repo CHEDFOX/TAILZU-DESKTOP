@@ -94,6 +94,12 @@ const CSP = [
 ].join("; ");
 
 const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
+/** A page's query of plain words only (k=v, a few): what load() itself writes. */
+function plainQuery(u, p) {
+  if (!/\.html$/.test(p) || u.search.length > 200) return false;
+  const pairs = [...u.searchParams];
+  return pairs.length > 0 && pairs.length <= 4 && pairs.every(([k, v]) => /^[a-z]{1,16}$/i.test(k) && /^[\w-]{0,32}$/.test(v));
+}
 const extOf = (p) => { const m = /\.([a-z0-9]+)$/.exec(p); return m ? m[1] : ""; };
 
 /** -1, 0 or 1, by dotted number. "0.4.10" is newer than "0.4.9". */
@@ -403,7 +409,9 @@ function createUiBundle(o) {
     if (method && method !== "GET") return no(405);
     let u, p;
     try { u = new URL(String(raw)); p = decodeURIComponent(u.pathname).replace(/^\/+/, ""); } catch { return no(400); }
-    if (u.protocol !== SCHEME + ":" || u.search || !PATH_RE.test(p)) return no(404);
+    // A page may be asked for with a query of plain words (Ask's two windows: ?layer=card, ?layer=marks, which load() writes
+    // the same way); nothing else carries one. Refusing it made both of Ask's windows empty pages (ui-bundle.js NOT_NAMED).
+    if (u.protocol !== SCHEME + ":" || !PATH_RE.test(p) || (u.search && !plainQuery(u, p))) return no(404);
     const b = served.get(u.hostname);
     const data = b && b.files.get(p);
     if (!data) return no(404);
