@@ -22,7 +22,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { execFileSync } = require("child_process");
-const { PAGES, surfacePath, FORMAT, V_RE, VERSION_RE, TYPES, references, bridgeNames, verifyBundle } = require("../src/main/uiBundle.js");
+const { PAGES, surfacePath, FORMAT, V_RE, VERSION_RE, TYPES, references, bridgeNames, verifyBundle, compareVersions } = require("../src/main/uiBundle.js");
 
 const ROOT = path.join(__dirname, "..");
 const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
@@ -76,9 +76,16 @@ function collect(root) {
  * Ask's pages from their own build for (which work); an app whose loader takes the query asks for tailzuGuide.pageQueryOk.
  */
 const NOT_NAMED = new Set(["tailzuGuide.companionShape"]);
-function usedBridge(all, files) {
+/**
+ * And tailzuGuide.pageQueryOk only in a bundle for apps that all have it (its minApp at least PAGE_QUERY_APP): an app refuses a
+ * bundle that names a function it lacks, the whole of it, and every app before the fix would lose the pages it can use now.
+ * The first release with the fix is later than 0.4.1464; publish its bundle with --min-app at that release's version.
+ */
+const PAGE_QUERY_APP = "0.4.1465";
+function usedBridge(all, files, minApp) {
   const text = [...files].filter(([p]) => /\.(js|html)$/.test(p)).map(([, d]) => d.toString("utf8")).join("\n");
-  return all.filter((n) => !NOT_NAMED.has(n)).filter((n) => {
+  const named = (n) => !NOT_NAMED.has(n) && (n !== "tailzuGuide.pageQueryOk" || (!!minApp && compareVersions(minApp, PAGE_QUERY_APP) >= 0));
+  return all.filter(named).filter((n) => {
     const [ns, fn] = n.split(".");
     return text.includes(ns) && new RegExp("\\b" + fn.replace(/\$/g, "\\$") + "\\b").test(text);
   });
@@ -94,7 +101,7 @@ function build(o = {}) {
   const all = bridgeNames(fs.readFileSync(path.join(root, "src", "main", "preload.js"), "utf8"));
   if (!all.length) throw new Error("no bridge was found in src/main/preload.js");
   const collected = collect(root);
-  const bridge = usedBridge(all, collected);
+  const bridge = usedBridge(all, collected, minApp);
   const files = [...collected].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([p, data]) => ({ path: p, sha256: sha256(data), size: data.length, data: data.toString("base64") }));
   const bytes = Buffer.from(JSON.stringify({ format: FORMAT, v, minApp, bridge, files }));
