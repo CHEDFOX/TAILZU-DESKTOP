@@ -85,6 +85,8 @@ contextBridge.exposeInMainWorld("tailzuApp", {
   // The token again, renewed by the main process when it is spent. It alone
   // holds the refresh token: two holders of one rotating token sign out.
   session: () => ipcRenderer.invoke("app:session"),
+  // Opened signed out while this computer's key may sign it in again (env `resuming`): the session that made, or null.
+  resumed: () => ipcRenderer.invoke("app:resumed"),
   // The server said 401 to the token the window holds: the main process renews once and answers with the token to try again with
   // (null only once the account is really gone).
   renewSession: () => ipcRenderer.invoke("app:sessionRenew"),

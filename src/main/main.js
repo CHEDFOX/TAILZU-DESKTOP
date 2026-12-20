@@ -1121,15 +1121,25 @@ async function refreshSession() {
  * server busy; or the session file was lost): signed in again with it, and the window, showing the sign-in, opened as it was.
  * At launch, on the keep-fresh timer and on waking; keepKey.js paces the tries.
  */
-async function resumeIfSignedOut() {
-  if (!primaryInstance || authSession || !keeper.has()) return;
-  const r = await keeper.resume();
-  if (!r || !r.session || authSession) return;
-  authLog("signed in again with this computer's key");
-  adoptSession(r.session);
-  refreshTray();
-  void refreshAccountTone();
-  if (appWin && !appWin.isDestroyed()) appWin.webContents.reload();
+// THE WINDOW WAITS FOR IT AT LAUNCH. Opened while this runs, the window used to draw the sign-in (the onboarding's "Hi, I'm XO")
+// for the second or two it took, and then was reloaded: blank, the old frame, and only then the app, on every launch where the
+// saved session had ended. Now it is told a sign-in is on its way (app:env `resuming`), waits on it (app:resumed) and draws
+// the app once; a window that waited is not reloaded.
+let resuming = null;        // the try in progress, for a window that waits on it
+let windowWaited = false;   // the window is waiting on it (app:resumed): it has the session from that, and is not reloaded
+function resumeIfSignedOut() {
+  if (resuming) return resuming;
+  resuming = (async () => {
+    if (!primaryInstance || authSession || !keeper.has()) return;
+    const r = await keeper.resume();
+    if (!r || !r.session || authSession) return;
+    authLog("signed in again with this computer's key");
+    adoptSession(r.session);
+    refreshTray();
+    void refreshAccountTone();
+    if (appWin && !appWin.isDestroyed() && !windowWaited) appWin.webContents.reload();
+  })().finally(() => { resuming = null; windowWaited = false; });
+  return resuming;
 }
 
 /**
@@ -2768,6 +2778,9 @@ ipcMain.handle("app:env", (e) => {
   return {
     baseUrl: cfg.baseUrl,
     session: forWindow(authSession),
+    // Signed out, and this computer's key may sign it in again (resumeIfSignedOut): the window waits (app:resumed) rather
+    // than drawing the sign-in for the moment that takes.
+    resuming: !authSession && keeper.has(),
     // The key that is actually bound, so the window can name it rather than
     // say "your hotkey" to someone whose first choice was taken.
     hotkey: oneKeyShown() || prettyKey(cfg.hotkey),
@@ -2879,6 +2892,13 @@ ipcMain.handle("app:setSession", (e, v) => {
 });
 // The window's token, renewed here when it is spent (see refreshSession: one
 // holder of the refresh token, not two). Null once the account is gone.
+// The window, opened signed out while this computer's key may sign it in again: waits for that try, and has the session it
+// made (null: the sign-in is drawn after all).
+ipcMain.handle("app:resumed", async (e) => {
+  if (!fromApp(e)) return null;
+  if (!authSession && keeper.has()) { windowWaited = true; try { await resumeIfSignedOut(); } catch { /* signed out, then */ } }
+  return forWindow(authSession);
+});
 ipcMain.handle("app:session", async (e) => {
   if (!fromApp(e)) return null;
   await refreshSession();

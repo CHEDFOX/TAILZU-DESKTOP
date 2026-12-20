@@ -65,7 +65,10 @@ test("this computer's key: made on sign-in, traded before any sign-out, tried ag
   // Supabase's no is traded first (sessionRefresh.js), not signed out.
   assert.match(MAIN, /resume: \(\) => \(primaryInstance \? keeper\.resume\(\{ force: true \}\) : null\),/);
   // Signed out with the key still here: at launch, on the timer, on waking, and the window opened again.
-  assert.match(MAIN, /async function resumeIfSignedOut\(\)/);
+  assert.match(MAIN, /function resumeIfSignedOut\(\)/);
+  // A window opened while it runs waits on it (app:resumed) and is not reloaded after it.
+  assert.match(MAIN, /ipcMain\.handle\("app:resumed"/);
+  assert.match(MAIN, /!windowWaited\) appWin\.webContents\.reload\(\)/);
   assert.ok((MAIN.match(/void resumeIfSignedOut\(\)/g) || []).length >= 3);
   // Their own sign-out takes the key with it, so nothing signs them back in.
   const setSession = MAIN.slice(MAIN.indexOf('ipcMain.handle("app:setSession"'), MAIN.indexOf('ipcMain.handle("app:session"'));

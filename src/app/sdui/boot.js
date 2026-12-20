@@ -67,9 +67,12 @@ async function render() {
   const pending = PENDING_SCREEN && typeof PENDING_SCREEN === "object" ? PENDING_SCREEN : PENDING_SCREEN ? { screenId: PENDING_SCREEN } : null;
   if (pending && (pending.params || pending.screenId !== STACK[0].screenId)) STACK.push(pending.params ? { screenId: pending.screenId, params: pending.params } : { screenId: pending.screenId });
   PENDING_SCREEN = null;
-  // Shown now, in the look the server chose, with its first page on the way.
-  $("shell").hidden = false;
-  await paint();
+  // Shown in the look the server chose, ONCE ITS FIRST PAGE IS DRAWN: laid out (hidden from sight) meanwhile, so the frame
+  // (the old top bar of the desk look) is not seen for the round trip before the page says to hide it.
+  const sh = $("shell");
+  sh.style.visibility = "hidden";
+  sh.hidden = false;
+  try { await paint(); } finally { sh.style.visibility = ""; }
 }
 
 (async function start() {
@@ -112,6 +115,16 @@ async function render() {
 
   ENV = await window.tailzuApp.env();
   SESSION = ENV.session || null;
+  // SIGNED OUT, BUT ABOUT TO BE SIGNED IN AGAIN (main.js resumeIfSignedOut, with this computer's key): nothing is drawn until
+  // that try is over, so the sign-in does not flash up for the second it takes and the window is not reloaded after it. A try
+  // that takes too long (desktop.auth.resumeWaitMs) leaves the sign-in to be drawn, and a later one reloads the window as before.
+  if (!SESSION && ENV.resuming && typeof window.tailzuApp.resumed === "function") {
+    const waited = await Promise.race([
+      Promise.resolve(window.tailzuApp.resumed()).catch(() => null),
+      new Promise((r) => setTimeout(() => r(null), Math.max(1000, K.num("desktop.auth.resumeWaitMs", 12000)))),
+    ]);
+    SESSION = waited || null;
+  }
   // The main process's cached bootstrap: the server's words and numbers for
   // this first paint, before this window has asked the server anything.
   if (ENV.knobs) K.setKnobs(ENV.knobs);
