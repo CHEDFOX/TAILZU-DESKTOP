@@ -1765,6 +1765,14 @@ function updateRest() {
   if (walkMs) restWalk = setTimeout(() => { restWalk = null; if (restShown) showRest(); }, walkMs);
   else showRest();
 }
+/** Blip at his resting spot again: on the pill's display, at the edge of its work area as it is now, shown and on top. */
+function replaceRest() {
+  if (!restShown || !restWin || restWin.isDestroyed()) return;
+  const display = pillWin && !pillWin.isDestroyed() ? screen.getDisplayMatching(pillWin.getBounds()) : screen.getPrimaryDisplay();
+  setBoundsExactly(restWin, restSpot.restBounds(display.workArea, { h: num("desktop.rest.windowHeight", restSpot.REST_H) }));
+  if (!restWin.isVisible() && !restWin.webContents.isLoading()) restWin.showInactive();
+  try { restWin.setAlwaysOnTop(true); restWin.moveTop(); } catch { /* the default level */ }
+}
 function showRest() {
   const display = pillWin && !pillWin.isDestroyed() ? screen.getDisplayMatching(pillWin.getBounds()) : screen.getPrimaryDisplay();
   const bounds = restSpot.restBounds(display.workArea, { h: num("desktop.rest.windowHeight", restSpot.REST_H) });
@@ -1885,14 +1893,27 @@ function raiseGuide(w) {
  *  sleep can have dropped it from the topmost band. It stays on the display
  *  it was on, or the nearest one if that one is gone. */
 let replaceTimer = null;
+/** Blip should be on the screen and is not (the pill hidden or not where it belongs, his resting window hidden): put back. */
+function keepBlipInSight() {
+  if (!pillOn() || !pillWin || pillWin.isDestroyed() || pillWin.webContents.isLoading()) return;
+  const want = pillBounds(screen.getDisplayMatching(pillWin.getBounds())), b = pillWin.getBounds();
+  const misplaced = Math.abs(b.x - want.x) > 2 || Math.abs(b.y - want.y) > 2 || Math.abs(b.width - want.width) > 2 || Math.abs(b.height - want.height) > 2;
+  const restLost = restShown && restWin && !restWin.isDestroyed() && !restWin.isVisible();
+  if (!pillWin.isVisible() || misplaced || restLost) replaceFloating();
+}
 function replaceFloating() {
   clearTimeout(replaceTimer);
   // The events come in bursts (a dock unplugged is several): once, after.
   replaceTimer = setTimeout(() => {
     if (pillWin && !pillWin.isDestroyed()) {
       setBoundsExactly(pillWin, pillBounds(screen.getDisplayMatching(pillWin.getBounds())));
+      // Shown again if it should be and is not (made while Windows was still starting, it could be left hidden).
+      if (pillOn() && !pillWin.isVisible() && !pillWin.webContents.isLoading()) showPill(pillWin);
       raisePill(pillWin);
     }
+    // And Blip where he rests, at the edge of the work area as it is NOW: placed before the taskbar was there (a login start),
+    // he stood under it, out of sight, until something placed him again.
+    replaceRest();
     if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) {
       setBoundsExactly(overlayWin, overlayBounds());
       raisePill(overlayWin);
@@ -4765,6 +4786,17 @@ app.whenReady().then(() => {
   for (const ev of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(ev, () => { if (surfaces) surfaces.displaysChanged(); });
   powerMonitor.on("resume", replaceFloating);
   powerMonitor.on("unlock-screen", replaceFloating);
+  // BLIP ON THE SCREEN AFTER THE COMPUTER STARTS. Started by Windows at login, the app comes up while Windows is still putting
+  // its taskbar and screens together: Blip, placed then, was under the taskbar or nowhere to be seen until the app was opened.
+  // So he is placed again as it settles (desktop.pill.settleMs: after these many ms), and then, for the rest of the run, looked
+  // at now and then (desktop.pill.sightEveryMs) and put back if he is not where he should be.
+  if (startedHidden()) {
+    for (const ms of String(str("desktop.pill.settleMs", "3000,10000,30000,90000")).split(",").map(Number).filter((n) => n > 0).slice(0, 8)) {
+      setTimeout(replaceFloating, ms);
+    }
+  }
+  const sightEvery = num("desktop.pill.sightEveryMs", 30000);
+  if (sightEvery > 0) setInterval(keepBlipInSight, Math.max(5000, sightEvery));
 
   tray = new Tray(trayIcon());
   refreshTray();
