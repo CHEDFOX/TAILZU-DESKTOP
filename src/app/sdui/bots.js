@@ -492,7 +492,8 @@ function mountBotTiles(root) {
       if (reduced) card.style.transition = "opacity .26s ease-out";
       requestAnimationFrame(() => { card.style.opacity = "1"; card.style.transform = "none"; if (veil) veil.style.opacity = "1"; });
     }
-    // The way out, when the card carries one: Escape and a drag to the right over the card or the blur. The visible Back is a
+    // The way out, when the card carries one: Escape, a drag to the right over the card or the blur, and a click on the blur
+    // outside the card. The visible Back is a
     // step of the card, drawn by the server, so a card has one the day the server sends it.
     const leaveRef = cfg.n && cfg.n.on && cfg.n.on.onDismiss;
     if (leaveRef && !life.leaveWired) {
@@ -503,9 +504,12 @@ function mountBotTiles(root) {
       document.addEventListener("keydown", onKey);
       const host = veil || card;
       let from = null;
-      host.addEventListener("pointerdown", (e) => { from = { x: e.clientX, y: e.clientY }; });
+      host.addEventListener("pointerdown", (e) => { from = { x: e.clientX, y: e.clientY, out: !card.contains(e.target) }; });
       host.addEventListener("pointerup", (e) => {
         if (from && e.clientX - from.x > 70 && Math.abs(e.clientY - from.y) < 60) leave();
+        // A click outside the card, on the blur around it, is a way out too: pressed and let go there, without a drag (a text
+        // selection that ends outside the card is not a click on the blur).
+        else if (from && from.out && !card.contains(e.target) && Math.abs(e.clientX - from.x) < 6 && Math.abs(e.clientY - from.y) < 6) leave();
         from = null;
       });
       const stop = new MutationObserver(() => { if (!card.isConnected) { document.removeEventListener("keydown", onKey); stop.disconnect(); } });
