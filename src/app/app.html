@@ -112,6 +112,18 @@
     padding:0; cursor:pointer; opacity:.18; transition:opacity .2s ease-out; }
   .tz-mf.has .tz-mf-send { opacity:1; }
   .tz-mf-send svg { width:20px; height:20px; }
+  /* THE PLANE FLIES (mention.js mfFly, on a send): it runs up and out over the key's top, quickening and growing a little as it
+     climbs, then comes in from under the key's foot and rolls to a stop, slowing all the way. The key clips it at its rim. The
+     same flight as the phone's key (TAILZU-FRONTEND SendPlane.tsx: 210 ms up, 900 ms down). */
+  .tz-mf-send { overflow:hidden; }
+  .tz-mf-send.fly svg { animation:tz-mf-fly 1.11s both; }
+  @keyframes tz-mf-fly {
+    0% { transform:translateY(0) scale(1); animation-timing-function:cubic-bezier(.55,0,1,.45); }
+    19% { transform:translateY(-30px) scale(1.16); animation-timing-function:step-end; }
+    19.1% { transform:translateY(30px) scale(1.16); animation-timing-function:cubic-bezier(.22,.61,.36,1); }
+    100% { transform:translateY(0) scale(1); }
+  }
+  @media (prefers-reduced-motion:reduce) { .tz-mf-send.fly svg { animation:none; } }
   /* WHAT IS ON THE MESSAGE, INSIDE THE BOX (BoxFiles; TAILZU-BACKEND ask.ts boxFiles, boxSend). With files and no words the box
      draws a send of its own (a round "Send" in the same row as the field), and on the phone the field's own arrow is not there
      until a word is typed. Here the field always draws its arrow, greyed while empty, so beside the box's send the grey one

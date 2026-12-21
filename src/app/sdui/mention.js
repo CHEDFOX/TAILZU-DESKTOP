@@ -582,7 +582,24 @@ async function mfSubmit(L) {
     mfChips(L);
   }
   mfWrite(L);
+  mfFly(L);
   if (L.on && L.on.onSubmit) await run(L.on.onSubmit);
+}
+
+/**
+ * The send key's plane takes off with the words and lands again, slowly (app.html `.tz-mf-send.fly`: up and out over the key's
+ * top, then in from under its foot). The words go at once; the flight is only drawn. Only when there was something to send, and
+ * not at all under Reduce Motion (the style sheet's own rule).
+ */
+function mfFly(L) {
+  const key = L.send, box = L.el;
+  if (!key || !key.classList || !box || !box.classList || !box.classList.contains("has")) return;
+  key.classList.remove("fly");
+  void key.offsetWidth;                       // so a second send, while the first flight is on, starts the flight again
+  key.classList.add("fly");
+  if (!key.dataset || key.dataset.flies) return;
+  key.dataset.flies = "1";
+  key.addEventListener("animationend", () => key.classList.remove("fly"));
 }
 
 /** Escape anywhere: an open list closes (true), else nothing here. */
