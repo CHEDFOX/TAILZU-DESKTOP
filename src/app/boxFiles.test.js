@@ -50,6 +50,8 @@ test("the window says BoxFiles, and not ScrollX, which would turn on sideways ro
   const said = p.run("capabilities().components");
   assert.ok(said.includes("BoxFiles"));
   assert.ok(!said.includes("ScrollX"));
+  // The "/" field's own send key is the airplane and flies: said, so the server draws nothing over it.
+  assert.ok(said.includes("SendPlane"));
   // What the promise stands on, also said: a Scroll, a picked file, a pasted one.
   for (const n of ["Scroll", "FileUpload", "PasteFiles"]) assert.ok(said.includes(n), n);
 });

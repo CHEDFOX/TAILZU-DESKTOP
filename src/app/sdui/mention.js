@@ -112,7 +112,8 @@ function mfLife(life) {
   input.setAttribute("spellcheck", "true");
   const send = mk("button", "tz-mf-send");
   send.setAttribute("type", "button");
-  send.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+  // Send: an airplane seen from above, nose up, solid. The server's own glyph (TAILZU-BACKEND glyphs.ts `send`), the same path.
+  send.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8c1 0 1.6 1.4 1.6 3.2v4l8 6.6v1.9l-8-2.9-.3 4 2.7 2.3v1.3L12 21.2l-4 1v-1.3l2.7-2.3-.3-4-8 2.9v-1.9l8-6.6V5c0-1.8.6-3.2 1.6-3.2z" fill="#fff" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
   line.appendChild(chips); line.appendChild(input); line.appendChild(send);
   el.appendChild(line);
   const list = mk("div", "tz-mf-pop");
@@ -581,7 +582,24 @@ async function mfSubmit(L) {
     mfChips(L);
   }
   mfWrite(L);
+  mfFly(L);
   if (L.on && L.on.onSubmit) await run(L.on.onSubmit);
+}
+
+/**
+ * The send key's plane takes off with the words and lands again, slowly (app.html `.tz-mf-send.fly`: up and out over the key's
+ * top, then in from under its foot). The words go at once; the flight is only drawn. Only when there was something to send, and
+ * not at all under Reduce Motion (the style sheet's own rule).
+ */
+function mfFly(L) {
+  const key = L.send, box = L.el;
+  if (!key || !key.classList || !box || !box.classList || !box.classList.contains("has")) return;
+  key.classList.remove("fly");
+  void key.offsetWidth;                       // so a second send, while the first flight is on, starts the flight again
+  key.classList.add("fly");
+  if (!key.dataset || key.dataset.flies) return;
+  key.dataset.flies = "1";
+  key.addEventListener("animationend", () => key.classList.remove("fly"));
 }
 
 /** Escape anywhere: an open list closes (true), else nothing here. */
