@@ -112,7 +112,8 @@ function mfLife(life) {
   input.setAttribute("spellcheck", "true");
   const send = mk("button", "tz-mf-send");
   send.setAttribute("type", "button");
-  send.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+  // Send: an airplane seen from above, nose up, solid. The server's own glyph (TAILZU-BACKEND glyphs.ts `send`), the same path.
+  send.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8c1 0 1.6 1.4 1.6 3.2v4l8 6.6v1.9l-8-2.9-.3 4 2.7 2.3v1.3L12 21.2l-4 1v-1.3l2.7-2.3-.3-4-8 2.9v-1.9l8-6.6V5c0-1.8.6-3.2 1.6-3.2z" fill="#fff" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
   line.appendChild(chips); line.appendChild(input); line.appendChild(send);
   el.appendChild(line);
   const list = mk("div", "tz-mf-pop");
