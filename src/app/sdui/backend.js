@@ -42,6 +42,10 @@ function capabilities() {
       // cross over the corner, the file on its way, and files pasted or dropped on the box joining the row. Not `ScrollX`
       // itself: that would switch on sideways rows on screens nobody has looked at in the window.
       typeof scrollXNode === "function" && typeof mediaLocalPic === "function" ? ["BoxFiles"] : [],
+      // The "/" field's own send key is the airplane, and it flies on a send (mention.js mfFly). Said so the server stops
+      // drawing its airplane over the key, which it does for every window that still has the arrow there (TAILZU-BACKEND
+      // ask.ts deskSendFace), and this window's flight shows.
+      typeof mfFly === "function" ? ["SendPlane"] : [],
       // The bot on the screen listens, and the one key talks to him with X0 in front: only with a main process that records for him.
       VOICE_ON() ? ["VoiceLive", "DeskTalkTo"] : []),
     actions: ACTIONS.concat(typeof outboxRun === "function" ? ["outbox"] : []),
