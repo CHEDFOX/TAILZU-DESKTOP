@@ -1,5 +1,27 @@
 # Being built right now (read before you start)
 
+## 22 Dec: THE ASK CARD'S ✕ STAYS IN THE CARD, WHATEVER THE HEADER HAS TO SAY
+
+A conversation's card (so the microphone's button is there) asking about something that cannot be undone, with the chip
+"Say yes or no" on it, drew the ✕ outside the card, where it could not be pressed: lamp, the state's word, the app, the
+chip and three buttons were one row that nothing could shorten but the app's name. Both looks, and worse with bigger words.
+
+The header (`src/agent/guide/guide.html`, THE HEADER) is two parts now: `#title` (the lamp, `#words` holding the state's
+word and the app's name, and the chip) and the buttons, which keep their size and their place. The words give way in
+order: the app's name is cut short, and left out whole when there is not 4em for it; the chip goes to a row of its own
+under the state's word, the card's whole width, when it does not fit beside it; the state's word is cut last. A header
+that fitted on one row before is drawn as it was (every review scene's card is the height it was). CSS only: no script
+reads the header's shape, and the card grows by itself (placement.js watches `#inner`).
+
+Two review scenes, since nothing else checks this renderer: `guide.html?demo=threadConfirm` (the reported case) and
+`?demo=headFull` (a long app's name and a 32-character chip), each with `&bots` for the Bots look; and `&ts=1.5` on any
+scene draws it with bigger words (`&wide` grows the card too). Measured in Chromium in both looks at 0.9 to 2 times the
+text size and in the card's own 380 px window: every header child inside the card, all three buttons pressable.
+No new installer: the pages go out in the UI bundle.
+
+**Seen and not fixed:** in the classic look with bigger words (1.75 and up) the confirm's "or tap Alt twice" runs off the
+card's right edge, because that row does not wrap there (the Bots look's does). The buttons are still whole.
+
 ## 9 Dec: WHAT IS ON A MESSAGE SITS INSIDE THE TYPE BOX (capability BoxFiles), AS ON THE PHONE
 
 The phone draws what is attached inside the type box: a row of 64 pt pictures and file tiles across its top, each with a round
