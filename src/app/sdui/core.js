@@ -228,6 +228,8 @@ const ACTIONS = [
   // live on this computer (the pill, the shortcut), a microphone started from
   // a page, and a way out of the account from the settings page itself.
   "copyText", "desktop.config", "dictate", "signOut",
+  // A key of the person's own for notes or for Ask (keyChoice.js): the next chord pressed in the window is it.
+  "desktop.key",
   // Start or stop the note-taker from the Notes page; Stop names the note (main.js stopNoteById), so it stops even one left
   // recording on the server after the app quit, instead of starting another.
   "notes.toggle", "notes.stop",

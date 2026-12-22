@@ -75,6 +75,9 @@ contextBridge.exposeInMainWorld("tailzuApp", {
   // bound keys), and a request to change one. The main process checks both.
   config: () => ipcRenderer.invoke("app:config"),
   setConfig: (key, value) => ipcRenderer.invoke("app:setConfig", key, value),
+  // A key of the person's own for "notes" or "ask" (a chord as shared/keyChoice.js makes it; "" for none). The main process
+  // checks it and binds it, and answers { ok, why?, config }.
+  setKey: (feature, accel) => ipcRenderer.invoke("app:setKey", String(feature || ""), typeof accel === "string" ? accel : ""),
   // The clipboard's text, for Ask's Paste (the page itself may not read it).
   readClipboard: () => ipcRenderer.invoke("app:readClipboard"),
   // The picture on the clipboard, as a PNG, for a Paste that puts it on a message (media.js).
