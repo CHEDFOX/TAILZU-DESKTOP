@@ -17,8 +17,15 @@ let APPEARS = [];         // [{ key, action }]: the nodes with on.onAppear this 
 function keysNode(p, s) {
   const d = LOCAL || {};
   const small = /(^|\s)d-keys-small(\s|$)/.test(String(p.cls || "")) ? " d-keys-small" : "";
-  // THE ONE KEY has no notes chord (main.js binds none with it): notes start and stop by saying so with that key held.
-  if (p.source === "notes" && d.oneKey) {
+  // A KEY OF THE PERSON'S OWN (keyChoice.js): for notes or for Ask, as the main process names it. None chosen: a dash.
+  if (p.source === "notesKey" || p.source === "askKey") {
+    const caps = String(d[p.source] || "").split("+").map((k) => k.trim()).filter(Boolean);
+    return '<span class="d-keys' + small + '" style="' + s + '">' +
+      (caps.length ? caps.map((k) => '<span class="d-keycap">' + esc(k) + "</span>").join("") : esc(K.txt("desktop.keys.none", "No key"))) + "</span>";
+  }
+  // THE ONE KEY has no notes chord (main.js binds none with it) unless the person chose one: notes start and stop by saying
+  // so with that key held.
+  if (p.source === "notes" && d.oneKey && !d.notesHotkey) {
     const key = String(d.oneKeyLabel || d.hotkey || "");
     const words = K.txt("desktop.notes.oneKeySay", "Say “take notes” / “stop notes” with {key}").split("{key}");
     return '<span class="d-keys' + small + '" style="' + s + '">' + esc(words[0] || "") +

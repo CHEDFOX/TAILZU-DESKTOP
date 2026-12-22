@@ -102,10 +102,12 @@ async function run(action, eventValue) {
         const next = await window.tailzuApp.setConfig(String(action.key || ""), v);
         if (next && typeof next === "object") LOCAL = next;
       } catch { toast(K.txt("desktop.toast.settingFailed", "Couldn't change that setting")); }
-      STATE.desktop = Object.assign({}, LOCAL);
+      STATE.desktop = typeof desktopState === "function" ? desktopState() : Object.assign({}, LOCAL);
       repaint();
       return;
     }
+    // A key of the person's own for notes or for Ask: the next chord pressed is it (keyChoice.js); `clear` takes it away.
+    case "desktop.key": return keyChoose(String(action.feature || ""), action.clear === true);
     // Keep an ask to send once online, take one out, try one again, clear the sent (outbox.js, loaded after this file).
     case "outbox": return typeof outboxRun === "function" ? outboxRun(action) : undefined;
     case "dictate":

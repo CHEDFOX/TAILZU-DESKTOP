@@ -28,6 +28,7 @@ const { createTapDetector } = require("../dictation/tapDetector.js");
 const { createAskPair } = require("../dictation/askPair.js");
 // The one key (hold to talk, tap for hands-free) and where its words go (oneKey.js, router.js, routing.js).
 const oneKey = require("../dictation/oneKey.js");
+const keyChoice = require("../shared/keyChoice.js");
 const { createRouting, undoCommand } = require("../dictation/routing.js");
 // Talk mode: two taps of the one key, a conversation with Blip (talk.js).
 const { createTalk } = require("../dictation/talk.js");
@@ -896,6 +897,11 @@ function loadConfig() {
     // Notes: start and stop the note-taker. Its own chord, so it can never be
     // pressed by a dictation habit.
     notesHotkey: process.env.TAILZU_NOTES_HOTKEY || file.notesHotkey || str("desktop.notes.hotkey", "CommandOrControl+Alt+N"),
+    // The keys the person chose for themselves in Settings (shared/keyChoice.js, bindChosenKeys). `notesKey` and `askKey` are
+    // absent until they choose: notes then keeps the chord above where there is no one key, and Ask has no key. Chosen, each
+    // is that chord, bound with or without the one key; "" is "no key", which they also may choose.
+    notesKey: typeof file.notesKey === "string" ? file.notesKey : undefined,
+    askKey: typeof file.askKey === "string" ? file.askKey : undefined,
     // The tone the tray shows while signed out. Dictation is not sent a tone:
     // it writes in the account's (see startRecording). Same ids as the app.
     tone: (file.tone || str("desktop.tone.default", "none")).toLowerCase(),
@@ -2183,7 +2189,8 @@ async function startNotes() {
   startNotesClock();
   refreshTray();
   // With the one key there is no notes chord: they stop it the way they started it.
-  notify(cfg.oneKey
+  notify(chosenBound.notes ? fmt("notify.notesStarted", { key: keyChoice.pretty(chosenBound.notes, process.platform === "darwin") })
+    : cfg.oneKey
     ? txt("desktop.notify.notesStartedOneKey", "Taking notes. Nothing is typed anywhere. To stop, say “stop notes” with {key}.", { key: oneKeyBound || prettyKey(cfg.hotkey) })
     : fmt("notify.notesStarted", { key: prettyKey(cfg.notesHotkey) }));
 }
@@ -2379,8 +2386,8 @@ function buildMenu() {
     // One microphone: while a dictation records it is the dictation's, and
     // a question started now would throw its words away.
     ...(askOn() ? [{
-      label: (cfg.oneKey ? askPair.active : cfg.tap && tapActive) ? txt("desktop.tray.ask", "Ask about this screen (tap {key} twice)", { key: askKey() })
-        : txt("desktop.tray.askNoTap", "Ask about this screen"),
+      label: ((cfg.oneKey ? askPair.active : cfg.tap && tapActive) ? txt("desktop.tray.ask", "Ask (tap {key} twice)", { key: askKey() })
+        : txt("desktop.tray.askNoTap", "Ask")) + (chosenBound.ask ? "  " + keyChoice.pretty(chosenBound.ask, process.platform === "darwin") : ""),
       enabled: signedIn() && !recording,
       click: () => { if (!recording) void ask.tap({ menu: true }); }, row: "ask",
     }] : []),
@@ -2404,7 +2411,9 @@ function buildMenu() {
       row: "pictures",
     }] : []),
     {
-      label: !notes ? txt("desktop.tray.notesStart", "Take notes") + (cfg.oneKey ? "" : "  " + prettyKey(cfg.notesHotkey))
+      label: !notes ? txt("desktop.tray.notesStart", "Take notes") + (cfg.notesKey !== undefined
+        ? (chosenBound.notes ? "  " + keyChoice.pretty(chosenBound.notes, process.platform === "darwin") : "")
+        : cfg.oneKey ? "" : "  " + prettyKey(cfg.notesHotkey))
         : notes.state === "recording" ? fmt("tray.notesStop", { time: elapsedLabel(notesElapsed()) })
         : notes.state === "saving" ? txt("desktop.tray.notesSaving", "Saving notes…")
         : txt("desktop.tray.notesStarting", "Starting notes…"),
@@ -2842,7 +2851,14 @@ function localSettings() {
     live: !!cfg.live, tap: one ? cfg.tap !== false : !!cfg.tap && tapActive, tapKeys: one ? [] : cfg.tapKeys.slice(),
     hotkey: one || prettyKey(cfg.hotkey), hold: one ? true : !!cfg.hold && holdActive, holdKey: one || cfg.holdKey,
     // No notes chord with the one key (bindHotkeys is not asked for one): the window says "take notes" with the key instead.
-    notesHotkey: cfg.oneKey ? "" : prettyKey(cfg.notesHotkey),
+    // A notes key of the person's own is named either way.
+    notesHotkey: cfg.notesKey !== undefined ? keyChoice.pretty(chosenBound.notes, process.platform === "darwin") : cfg.oneKey ? "" : prettyKey(cfg.notesHotkey),
+    // The keys they may choose (shared/keyChoice.js): each as keycaps' words ("" for none), and whether another app holds it now.
+    keyChoice: true,
+    notesKey: cfg.notesKey !== undefined ? keyChoice.pretty(cfg.notesKey, process.platform === "darwin")
+      : cfg.oneKey ? "" : prettyKey(cfg.notesHotkey),
+    askKey: keyChoice.pretty(cfg.askKey || "", process.platform === "darwin"),
+    notesKeyTaken: chosenTaken.notes, askKeyTaken: chosenTaken.ask,
     os: process.platform === "darwin" ? "mac" : process.platform === "win32" ? "windows" : "linux",
     oneKey: cfg.oneKey || "", oneKeyLabel: one, oneKeyOn: !!one,
   };
@@ -2850,6 +2866,12 @@ function localSettings() {
 // What the window may change, and of what type. Nothing else is written.
 const SETTABLE = { pill: "boolean", pauseFlush: "boolean", autoStart: "boolean", live: "boolean", tap: "boolean", wake: "boolean" };
 ipcMain.handle("app:config", (e) => (fromApp(e) ? localSettings() : null));
+// A key for notes or for Ask, pressed in Settings: checked and bound here, answered with whether it took and every setting again.
+ipcMain.handle("app:setKey", (e, feature, accel) => {
+  if (!fromApp(e)) return null;
+  const r = setChosenKey(String(feature || ""), typeof accel === "string" ? accel : "");
+  return Object.assign({}, r, { config: localSettings() });
+});
 // Ask's Paste: the clipboard's text, to the app's own window only, and not without end.
 // A site signed in on this computer (siteView.js). The cookies and storage never leave this process: the window gets a yes, or a count.
 ipcMain.handle("site:open", async (e, a) => (fromApp(e) ? siteViews.open(a) : { ok: false }));
@@ -3358,7 +3380,8 @@ function bindHotkeys(o) {
     // naming a key that does not work.
     notify(t("notify.noHotkey"));
   }
-  if (!o.notes) return bound;
+  // A notes key of the person's own (Settings) is bound by bindChosenKeys, and replaces this one.
+  if (!o.notes || cfg.notesKey !== undefined) return bound;
 
   // The notes hotkey, with its own fallbacks. A taken chord is said once; the
   // tray still starts notes either way.
@@ -3374,6 +3397,69 @@ function bindHotkeys(o) {
     notify(fmt("notify.notesHotkeyTaken", { taken: prettyKey(taken), bound: prettyKey(notesBound) }));
   }
   return bound;
+}
+
+// ---- The keys a person chooses for themselves: notes and Ask (shared/keyChoice.js) --
+// Each is one chord, pressed in the window's Settings. Bound with or without the one key, beside whatever else starts the same
+// thing (the one key and "take notes", Alt twice, the tray). No fallbacks here: a chord another app holds is refused when it is
+// chosen, said so, and the one before stays.
+const chosenBound = { notes: null, ask: null };   // the chord in force for each, or null
+const chosenTaken = { notes: false, ask: false }; // chosen, but another app holds it now (said in Settings and the tray)
+
+/** Ask from its key: the tray's "Ask", never the card's Do it (a key pressed again must not send or delete anything). */
+function askByKey() {
+  if (!askOn() || !signedIn()) { openAppWindow(); return; }
+  if (!recording) void ask.tap({ menu: true, why: "the Ask key" });
+}
+const chosenRun = { notes: () => toggleNotes(), ask: askByKey };
+const chosenWanted = (feature) => (feature === "notes" ? cfg.notesKey : cfg.askKey);
+
+/** Bind what was chosen (at start, and again after a change). */
+function bindChosenKeys() {
+  if (!app.isReady()) return;
+  for (const feature of keyChoice.FEATURES) {
+    if (chosenBound[feature]) { try { globalShortcut.unregister(chosenBound[feature]); } catch { /* gone */ } chosenBound[feature] = null; }
+    chosenTaken[feature] = false;
+    const want = keyChoice.clean(chosenWanted(feature));
+    if (!want) continue;
+    let ok = false;
+    try { ok = globalShortcut.register(want, chosenRun[feature]); } catch { ok = false; }
+    if (ok) chosenBound[feature] = want; else chosenTaken[feature] = true;
+  }
+}
+
+/**
+ * A key chosen in the window. Answers { ok } or { ok: false, why }:
+ *   "bad"     not a chord that may be chosen (keyChoice.clean)
+ *   "same"    it is the talk chord, or the other feature's key
+ *   "taken"   another app holds it: the key before stays
+ * "" takes the key away.
+ */
+function setChosenKey(feature, value) {
+  if (keyChoice.FEATURES.indexOf(feature) < 0) return { ok: false, why: "bad" };
+  const want = keyChoice.clean(value);
+  if (want === null) return { ok: false, why: "bad" };
+  const mac = process.platform === "darwin";
+  const field = feature === "notes" ? "notesKey" : "askKey";
+  if (want) {
+    const other = feature === "notes" ? "ask" : "notes";
+    const inUse = [chosenBound[other], cfg.oneKey ? null : cfg.hotkey, feature === "ask" && cfg.notesKey === undefined && !cfg.oneKey ? cfg.notesHotkey : null];
+    if (inUse.some((k) => keyChoice.same(k, want, mac))) return { ok: false, why: "same" };
+    // Tried before it is kept: a chord another app holds never replaces one that works.
+    const before = chosenBound[feature];
+    if (!keyChoice.same(before, want, mac)) {
+      let ok = false;
+      try { ok = globalShortcut.register(want, chosenRun[feature]); } catch { ok = false; }
+      if (!ok) return { ok: false, why: "taken" };
+      try { globalShortcut.unregister(want); } catch { /* bound again just below */ }
+    }
+  }
+  // The notes chord from before the choice goes when notes gets a key of the person's own (or none).
+  if (feature === "notes" && cfg.notesKey === undefined && !cfg.oneKey) { try { globalShortcut.unregister(cfg.notesHotkey); } catch { /* not bound */ } }
+  saveConfig({ [field]: want });
+  bindChosenKeys();
+  refreshKeys();
+  return { ok: true };
 }
 
 // ---- The one key (oneKey.js) -------------------------------------------------------
@@ -4812,6 +4898,8 @@ app.whenReady().then(() => {
   // THE ONE KEY binds itself (setupKeyHook): no chord, no notes chord, no
   // Ask pair. Without it (Linux, or turned off), the chords as they were.
   if (!cfg.oneKey) bindHotkeys({ notes: true });
+  // And the keys the person chose for notes and for Ask, with the one key or without it.
+  bindChosenKeys();
   refreshTray();
 
   setupKeyHook();

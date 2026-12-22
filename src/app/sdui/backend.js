@@ -46,6 +46,9 @@ function capabilities() {
       // drawing its airplane over the key, which it does for every window that still has the arrow there (TAILZU-BACKEND
       // ask.ts deskSendFace), and this window's flight shows.
       typeof mfFly === "function" ? ["SendPlane"] : [],
+      // A key of the person's own for notes and for Ask (keyChoose.js, the action desktop.key): only with a main process that
+      // binds one.
+      typeof keyChoose === "function" && window.tailzuApp && typeof window.tailzuApp.setKey === "function" ? ["KeyChoice"] : [],
       // The bot on the screen listens, and the one key talks to him with X0 in front: only with a main process that records for him.
       VOICE_ON() ? ["VoiceLive", "DeskTalkTo"] : []),
     actions: ACTIONS.concat(typeof outboxRun === "function" ? ["outbox"] : []),

@@ -223,7 +223,9 @@ function keep(entry, screen) {
 /** A screen landing for its stack entry: its state, its actions, its chrome, drawn. `fetched`: it came from the server now. */
 function land(cur, screen, fetched) {
   STATE = Object.assign({}, screen.state || {});
-  STATE.desktop = Object.assign({}, LOCAL);
+  // (Leaving a page leaves a key being chosen, too: keyChoose.js.)
+  if (typeof keyStop === "function") keyStop();
+  STATE.desktop = typeof desktopState === "function" ? desktopState() : Object.assign({}, LOCAL);
   // The same screen fetched again (a write's refresh): an @ field still holding words keeps them (mention.js).
   if (repaint._target === cur && typeof mentionCarry === "function") mentionCarry();
   // A box marked `keep`: its kept words go into the state before the screen is drawn (draftKeep.js), so it never shows empty and
