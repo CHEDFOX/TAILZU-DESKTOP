@@ -98,16 +98,28 @@
   }
 
   // ---- thinking out loud -------------------------------------------------------------------------------------------
-  let hmmTimer = null;
+  // NOT A STOCK "HMM" BEFORE EVERY ANSWER. It played after 1.4 s of thinking, from three lines, so nearly every answer began with
+  // "Hmm… let me see": generic, and the opposite of a conversation. Now only after a real wait (desktop.agent.hmmAfterMs), at most
+  // once in desktop.agent.hmmEveryS, from a wider set (desktop.agent.hmms), never the same line twice running.
+  let hmmTimer = null, hmmLastAt = 0, hmmLast = "";
   function stopHmm() { clearTimeout(hmmTimer); hmmTimer = null; }
   function hmmLater() {
     stopHmm();
     if (!alive || !bool("desktop.agent.hmm", true) || !bool("desktop.guide.relayVoice", true)) return;
-    const lines = String(str("desktop.agent.hmms", "[thoughtful] Hmm…|[curious] Mm, let me see…|[thoughtful] Hmm, okay…")).split("|").map((x) => x.trim()).filter(Boolean);
-    if (!lines.length) return;
-    const line = lines[Math.floor(Math.random() * lines.length)];
+    if (Date.now() - hmmLastAt < Math.max(0, num("desktop.agent.hmmEveryS", 90)) * 1000) return;
+    const lines = String(str("desktop.agent.hmms", "[thoughtful] One sec…|[thoughtful] Right…|[curious] Ooh, good one…|[calm] Just a moment…|[thoughtful] Okay…|[curious] Interesting…|[curious] Ah…"))
+      .split("|").map((x) => x.trim()).filter(Boolean);
+    const fresh = lines.filter((x) => x !== hmmLast);
+    const pool = fresh.length ? fresh : lines;
+    if (!pool.length) return;
+    const line = pool[Math.floor(Math.random() * pool.length)];
     clip(line);   // fetched now, so it is here when it is wanted
-    hmmTimer = setTimeout(() => { hmmTimer = null; if (!playing && !queue.length) { queue.push({ id: "", text: line }); pump(); } }, Math.max(0, num("desktop.agent.hmmAfterMs", 1400)));
+    hmmTimer = setTimeout(() => {
+      hmmTimer = null;
+      if (playing || queue.length) return;
+      hmmLastAt = Date.now(); hmmLast = line;
+      queue.push({ id: "", text: line }); pump();
+    }, Math.max(0, num("desktop.agent.hmmAfterMs", 3000)));
   }
 
   // ---- what the app and its pages tell it ------------------------------------------------------------------------
