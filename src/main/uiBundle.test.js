@@ -248,6 +248,18 @@ test("desktop.ui.enabled false: nothing fetched, every page built-in", async () 
   r.done();
 });
 
+test("a copy that may never fetch its pages (off): nothing fetched, every page built-in, whatever the switch says", async () => {
+  const b = bundle(V1);
+  const r = rig(byUrl(b));
+  // A bundle kept by a copy that could fetch is not loaded by one that may not.
+  assert.strictEqual(await r.make().check(flagOf(b)), true);
+  const u = r.make({ off: () => true });
+  assert.strictEqual(u.load(fakeWin(), "pill"), "built-in");
+  assert.strictEqual(await u.check(flagOf(bundle(V2))), false);
+  assert.strictEqual(r.asked.length, 1);
+  r.done();
+});
+
 test("the bridge read from preload.js is the one it really exposes", () => {
   const exposed = [];
   const src = fs.readFileSync(path.join(__dirname, "preload.js"), "utf8");

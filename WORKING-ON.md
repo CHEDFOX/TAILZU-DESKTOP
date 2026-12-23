@@ -1,5 +1,17 @@
 # Being built right now (read before you start)
 
+## 23 Dec: THE MAC APP STORE'S COPY, STARTED (docs/mac-app-store.md)
+
+A second Mac build beside the website's .dmg, for Apple's store: Electron's `mas` flavour, inside the App Sandbox. **Not yet
+worth submitting: pasting into other apps does not work in it** (it is an `osascript` keystroke, which the sandbox refuses; it
+has to go through `tzax`). docs/mac-app-store.md is the audit, feature by feature, and the order of what is left. In so far:
+`src/main/edition.js` says which copy this is and what the store's may not do (no self-update, no runner, no fetched pages, no
+`screencapture`, "This computer" is Downloads only), read through `EDITION` in main.js and never `process.mas` elsewhere;
+`build/entitlements.mas*.plist`; `build.mas` in package.json; `.github/workflows/mac-store.yml`, which runs only by hand or on a
+push to the branch `mac-store`, never on main, and stops by name on whatever secret is not set. The window sends
+`macStore: true`; the server does nothing with it yet. **The website's copy is unchanged**: every switch is off while
+`process.mas` is unset. No store build has been made (the store's certificates are not set), so nothing in it has run on a Mac.
+
 ## 9 Dec: WHAT IS ON A MESSAGE SITS INSIDE THE TYPE BOX (capability BoxFiles), AS ON THE PHONE
 
 The phone draws what is attached inside the type box: a row of 64 pt pictures and file tiles across its top, each with a round
