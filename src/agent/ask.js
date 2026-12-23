@@ -1776,8 +1776,8 @@ function createAsk(ctx) {
     let begun = false, early = null;
     const answer = (audio, said) => {
       const text = uncalled((said && said.text) || "");
-      if (woken && audio && !text && said && said.text && recalls++ < 2) { onAudio = take; record(true); previewing = begun; return; }
-      if (woken && (audio || text) && typeof ctx.calledAndAsked === "function") ctx.calledAndAsked();
+      if (woken && audio && !text && said && said.text && recalls++ < 1) { woken = false; onAudio = take; record(true); previewing = begun; return; }
+      if (called && (audio || text) && typeof ctx.calledAndAsked === "function") ctx.calledAndAsked();
       // The stream's words are a question too, when the clip itself is
       // missing (no recorder would start beside the stream).
       if (audio || text) { void agent.heard(audio, { text, final: !!(said && said.final) }); return; }

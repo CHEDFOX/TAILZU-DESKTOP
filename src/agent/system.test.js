@@ -48,6 +48,29 @@ test("the next way is tried when one is not there; with none left it says so", a
   assert.deepStrictEqual(await none.sys.run("brightness", 30), { ok: false, error: "not on this computer" });
 });
 
+test("one that waited is announced first and can be stopped; one long overdue is left", async () => {
+  const set = [], ran = [], warned = [];
+  let t = 0;
+  const sys = createSystem({ platform: "win32", env: { SystemRoot: "C:\\W" }, now: () => t, execFile: (cmd, a, _o, cb) => { ran.push(a.join(" ")); cb(null); },
+    timers: { set: (fn, ms) => { set.push({ fn, ms }); return set.length - 1; }, clear: (i) => { set[i].cleared = true; } }, warn: (act, ms, stop) => warned.push({ act, ms, stop }) });
+  await sys.run("shutdown", null, 600);
+  assert.strictEqual(set[0].ms, 590000);
+  t = 590000; set[0].fn();
+  assert.deepStrictEqual([warned[0].act, warned[0].ms, ran.length], ["shutdown", 10000, 0]);
+  t = 600000; set[1].fn();
+  await new Promise((d) => setImmediate(d));
+  assert.deepStrictEqual(ran, ["/s /t 0"]);
+  await sys.run("restart", null, 600);
+  t += 590000; set[2].fn(); warned[1].stop();
+  assert.strictEqual(set[3].cleared, true);
+  assert.deepStrictEqual(sys.waiting(), []);
+  await sys.run("restart", null, 600);
+  t += 3 * 3600 * 1000; set[4].fn();
+  await new Promise((d) => setImmediate(d));
+  assert.strictEqual(ran.length, 1, "the computer slept through it");
+  assert.strictEqual(warned.length, 2);
+});
+
 test("in ten minutes waits ten minutes, one of a kind, and cancel calls it off", async () => {
   const r = rig();
   await r.sys.run("shutdown", null, 3600);

@@ -10,7 +10,7 @@
 //   { close: true }            the board and the tint go
 //   { open: true, glass: true } a drawing they asked for ("draw a star"): no board and no tint, the marks straight on the
 //                              screen, over whatever is there (TAILZU-BACKEND agent/sketch.ts)
-// A mark may say its own `color` ("#e5484d") and `fill: true`.
+// A mark may say its own `color` ("#e5484d"), `fill: true`, and `now: true` (there at once, not drawn again).
 // A lesson goes by itself when Ask's card does, and from its own ×. A drawing stays: until its ×, a "clear it", the next
 // one, or desktop.board.glassMs.
 "use strict";
@@ -167,7 +167,7 @@
         default: return false;
       }
       m.len = m.strokes.reduce((s, st) => s + st.len, 0) + (m.fill ? m.fill.w : 0);
-      m.dur = Math.min(1600, 280 + m.len / 1.3 + (m.text ? 120 + m.text.length * 34 : 0));
+      m.dur = it.now === true ? 1 : Math.min(1600, 280 + m.len / 1.3 + (m.text ? 120 + m.text.length * 34 : 0));
       void rnd0;
       return true;
     };

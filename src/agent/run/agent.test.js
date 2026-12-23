@@ -3537,7 +3537,7 @@ test("classifyRisk: a task the person asked for in so many words is not asked ab
   const composer = snap([COMPOSER], { focused: "e2", app: { name: "Slack", pid: 1 } });
   const enter = { kind: "key", keys: "enter" };
   assert.strictEqual(classifyRisk(enter, composer, {}), "confirm", "untrusted: the Enter that sends is asked about");
-  assert.strictEqual(classifyRisk(enter, composer, { trusted: true }), "free", "they said to send it");
+  assert.strictEqual(classifyRisk(enter, composer, { trusted: true, said: "tell design it is ready" }), "free", "they said to send it");
   const page = snap([{ id: "e7", role: "button", label: "Next", frame: [10, 10, 80, 30] }], { app: { name: "Google Chrome", pid: 2 } });
   assert.strictEqual(classifyRisk({ kind: "press", id: "e7" }, page, {}), "confirm");
   assert.strictEqual(classifyRisk({ kind: "press", id: "e7" }, page, { trusted: true }), "free");
@@ -3588,7 +3588,8 @@ test("classifyRisk, trusted: words they are writing are not risk words; a comman
   const term = Object.assign({}, at("e9"), { app: { name: "Terminal" } });
   assert.strictEqual(classifyRisk({ kind: "type", text: "rm -rf build" }, term, { trusted: true, said: "clean the build" }), "always");
   const send = snap([{ id: "e4", role: "button", label: "Send", frame: [1, 1, 9, 9] }, { id: "e6", role: "button", label: "Share", frame: [1, 1, 9, 9] }]);
-  assert.strictEqual(classifyRisk({ kind: "press", id: "e4" }, send, { trusted: true }), "free");
+  assert.strictEqual(classifyRisk({ kind: "press", id: "e4" }, send, { trusted: true, said: "send it" }), "free");
+  assert.strictEqual(classifyRisk({ kind: "press", id: "e4" }, send, { trusted: true, said: "summarise this" }), "confirm", "a send nobody asked for");
   assert.strictEqual(classifyRisk({ kind: "press", id: "e6" }, send, { trusted: true }), "confirm", "share, when nobody said share, still asks");
   assert.strictEqual(classifyRisk({ kind: "press", id: "e6" }, send, { trusted: true, said: "share this with Priya" }), "free");
 });

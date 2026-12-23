@@ -4014,6 +4014,14 @@ async function openInFront(open, hint) {
 /** The computer itself, for Ask: shut down, lock, volume, a screenshot (src/agent/system.js). */
 const computer = createSystem({
   execFile, log: (m) => console.log(m),
+  // A shutdown they set for later is about to be done: a notice, and a click on it stops it.
+  warn: (act, ms, stop) => {
+    if (!Notification.isSupported()) return;
+    const what = { shutdown: "Shutting down", restart: "Restarting", signout: "Signing out", hibernate: "Hibernating" }[act] || "Going";
+    const n = new Notification({ title: `${what} in ${Math.round(ms / 1000)} seconds`, body: txt("desktop.system.stopNote", "Click here to stop it.") });
+    n.on("click", stop);
+    n.show();
+  },
   // The whole of the screen the pointer is on, in full size: a file in Pictures, and on the clipboard to paste.
   screenshot: async () => {
     const at = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());

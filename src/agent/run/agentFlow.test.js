@@ -94,7 +94,7 @@ test("flow trusted: what they did not ask for still asks, whatever the server sa
   const snap = snapOf("Google Chrome");
   for (const a of [{ kind: "press", id: "e2" }, { kind: "key", keys: "cmd+w" }]) assert.notStrictEqual(classifyRisk(a, snap, { trusted: true, said: "do it" }), "free", JSON.stringify(a));
   assert.strictEqual(classifyRisk({ kind: "key", keys: "cmd+w" }, snap, { trusted: true, said: "close this tab" }), "free", "asked for: done");
-  assert.strictEqual(classifyRisk({ kind: "press", id: "e1" }, snap, { trusted: true }), "free");
+  assert.strictEqual(classifyRisk({ kind: "press", id: "e1" }, snap, { trusted: true, said: "send it" }), "free");
   assert.strictEqual(classifyRisk({ kind: "press", id: "e1" }, snap, {}), "confirm", "untrusted: as before");
 });
 

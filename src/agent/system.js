@@ -16,6 +16,10 @@ const CAN_WAIT = new Set(["shutdown", "restart", "signout", "hibernate", "sleep"
 const DELAY_MAX_S = 12 * 3600;
 /** One "louder" or "brighter". */
 const STEP = 10;
+/** An act that waited is said this long before it is done, with a way to stop it (`warn`). */
+const WARN_MS = 10000;
+/** Due longer ago than this (the computer was asleep), it is not done at all: they have come back to it. */
+const LATE_MS = 60000;
 
 const level = (v, f) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Math.max(0, Math.min(100, Math.round(Number(v)))) : f);
 
@@ -88,7 +92,7 @@ const loginwindow = (code) => osa(`tell application "loginwindow" to «event ${c
 function mac(act, v) {
   switch (act) {
     case "shutdown": return [events("shut down"), loginwindow("aevtshut")];
-    case "restart": return [events("restart"), loginwindow("aevtrrst")];
+    case "restart": return [events("restart"), loginwindow("aevtrest")];
     case "signout": return [loginwindow("aevtrlgo"), events("log out")];
     case "sleep": case "hibernate": return [{ cmd: "/usr/bin/pmset", args: ["sleepnow"] }];
     case "screenoff": return [{ cmd: "/usr/bin/pmset", args: ["displaysleepnow"] }];
@@ -104,7 +108,8 @@ function mac(act, v) {
     case "brightnessdown": return [osa('tell application "System Events"', "repeat 2 times", "key code 145", "end repeat", "end tell")];
     case "playpause": case "next": case "previous": {
       const verb = { playpause: "playpause", next: "next track", previous: "previous track" }[act];
-      return [osa('if application "Spotify" is running then', `tell application "Spotify" to ${verb}`, "else", `tell application "Music" to ${verb}`, "end if")];
+      // Compiled only when it is run, so a Mac without Spotify is not asked where it is.
+      return [osa('tell application "System Events" to set isUp to exists process "Spotify"', "if isUp then", `run script "tell application \\"Spotify\\" to ${verb}"`, "else", `run script "tell application \\"Music\\" to ${verb}"`, "end if")];
     }
     case "showdesktop": return [events("key code 103"), events("set visible of every process whose visible is true and frontmost is false to false")];
     case "darkmode": return [events("tell appearance preferences to set dark mode to true")];
@@ -119,11 +124,12 @@ function mac(act, v) {
 const c = (cmd, ...args) => ({ cmd, args });
 function linux(act, v) {
   switch (act) {
-    case "shutdown": return [c("systemctl", "poweroff")];
-    case "restart": return [c("systemctl", "reboot")];
+    // The desktop's own way first: it asks the apps to close, and one with unsaved work can say no. systemctl does not.
+    case "shutdown": return [c("gnome-session-quit", "--power-off"), c("qdbus", "org.kde.Shutdown", "/Shutdown", "logoutAndShutdown"), c("qdbus6", "org.kde.Shutdown", "/Shutdown", "logoutAndShutdown"), c("systemctl", "poweroff")];
+    case "restart": return [c("gnome-session-quit", "--reboot"), c("qdbus", "org.kde.Shutdown", "/Shutdown", "logoutAndReboot"), c("qdbus6", "org.kde.Shutdown", "/Shutdown", "logoutAndReboot"), c("systemctl", "reboot")];
     case "sleep": return [c("systemctl", "suspend")];
     case "hibernate": return [c("systemctl", "hibernate")];
-    case "signout": return [c("gnome-session-quit", "--logout", "--no-prompt"), c("qdbus", "org.kde.Shutdown", "/Shutdown", "logout"), c("loginctl", "terminate-user", String(process.getuid ? process.getuid() : ""))];
+    case "signout": return [c("gnome-session-quit", "--logout", "--no-prompt"), c("qdbus", "org.kde.Shutdown", "/Shutdown", "logout"), c("qdbus6", "org.kde.Shutdown", "/Shutdown", "logout")];
     case "lock": return [c("loginctl", "lock-session"), c("xdg-screensaver", "lock")];
     case "screenoff": return [c("xset", "dpms", "force", "off")];
     case "volume": return [c("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", `${v}%`), c("pactl", "set-sink-volume", "@DEFAULT_SINK@", `${v}%`)];
@@ -151,13 +157,14 @@ function commandsFor(act, value, platform = process.platform, env = process.env)
 }
 
 /**
- * @param {{ execFile: Function, platform?: string, env?: object, log?: Function, screenshot?: () => Promise<string>, timers?: { set: Function, clear: Function } }} o
+ * @param {{ execFile: Function, platform?: string, env?: object, log?: Function, screenshot?: () => Promise<string>, timers?: { set: Function, clear: Function }, warn?: (act: string, ms: number, stop: () => void) => void, now?: () => number }} o
+ *   `warn` tells them one that waited is about to be done, and how to stop it.
  *   `screenshot` saves a picture of the screen and says where.
  */
 function createSystem(o) {
   const platform = o.platform || process.platform, log = o.log || (() => {});
   const timers = o.timers || { set: setTimeout, clear: clearTimeout };
-  const waiting = new Map();
+  const waiting = new Map(), clock = o.now || Date.now;
   const exec = (p) => new Promise((resolve) => {
     try {
       o.execFile(p.cmd, p.args, { timeout: 20000, windowsHide: true }, (err) => resolve(err ? { ok: false, error: String((err && (err.code === "ENOENT" ? "not on this computer" : err.killed ? "too slow" : "didn’t work")) || "didn’t work") } : { ok: true }));
@@ -197,7 +204,17 @@ function createSystem(o) {
       if (s > 0 && CAN_WAIT.has(act)) {
         // One of a kind: "in 10 minutes" after "in an hour" is the ten minutes.
         if (waiting.has(act)) timers.clear(waiting.get(act));
-        waiting.set(act, timers.set(() => { waiting.delete(act); now(act, value).catch(() => {}); }, s * 1000));
+        const due = clock() + s * 1000;
+        const stop = () => { if (waiting.has(act)) { timers.clear(waiting.get(act)); waiting.delete(act); } };
+        const go = () => { waiting.delete(act); if (clock() - due <= LATE_MS) now(act, value).catch(() => {}); else log(`system: ${act}: too late, left`); };
+        // A few seconds' notice of what ends their session, inside the time they gave it.
+        const notice = ENDS.has(act) && typeof o.warn === "function" ? Math.min(WARN_MS, s * 1000 / 2) : 0;
+        waiting.set(act, timers.set(() => {
+          if (!notice) { go(); return; }
+          if (clock() - due > LATE_MS) { go(); return; }
+          waiting.set(act, timers.set(go, notice));
+          try { o.warn(act, notice, stop); } catch { /* it is done all the same, as they asked */ }
+        }, s * 1000 - notice));
         return { ok: true, note: `will ${act} in ${s} seconds` };
       }
       return now(act, value);
