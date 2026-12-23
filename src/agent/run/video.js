@@ -46,6 +46,11 @@ const PLAYERS = [
   "YouTube", "Netflix", "Prime Video", "Disney+", "Hulu", "Max", "Twitch", "Vimeo", "TikTok", "Dailymotion",
 ];
 
+/** CALLS ARE NEVER RECORDED, whoever asks for a clip: other people's faces and voices are in them, and nobody asked them. A still at
+ *  most. (The server holds the same list: flow.ts CALLS.) */
+const CALLS = ["Zoom", "zoom.us", "Microsoft Teams", "Teams", "Google Meet", "Meet", "Webex", "FaceTime", "Skype", "Discord"];
+const isCall = (app, title) => isPlayer(app, title, CALLS);
+
 /** Asked of what plays, without a question mark: "summarise this trailer". */
 const ABOUT = /^(?:describe|explain|summari[sz]e|analy[sz]e|interpret|break down|walk me through|go through|transcribe|translate|identify|tell me about)\b/;
 
@@ -81,4 +86,4 @@ function wantsClip(text, o = {}) {
   return MOTION.test(clean) || resolver.isVisualQuestion(said, names);
 }
 
-module.exports = { wantsClip, isPlayer, PLAYERS };
+module.exports = { wantsClip, isPlayer, isCall, PLAYERS, CALLS };

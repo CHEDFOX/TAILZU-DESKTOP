@@ -88,7 +88,7 @@ const { isTaskRoute, CARD_BUTTONS, approvalOf } = require("./approval.js");
 const { str, squash, clip, errText, isFrame, elementsOf, focusedOf, within, sleep, WEB_APPS } = require("./helpers.js");
 const { MAX_ELEMENTS, SCREEN_CHARS, frameMap, ADDRESS_BAR, stripUrls, HAS_URL_TAIL, toRequestElements } = require("./screen.js");
 const { sameWindow, ocrElements, pictureRegion, hasBytes, byteSize } = require("./picture.js");
-const { wantsClip, PLAYERS } = require("./video.js");
+const { wantsClip, isCall, PLAYERS } = require("./video.js");
 const { resolveMark, picturePoint } = require("./marks.js");
 const { describeChange, focusMoved, focusLandedOn, titleOf } = require("./changes.js");
 const { maxRisk, sameApp, classifyRisk, wordsRisk } = require("./risk.js");
@@ -1093,7 +1093,7 @@ function createAgent(deps) {
     if (run.acted || run.pictureSent || run.permit === "no" || run.mediaAsked) return [];
     const can = [];
     if (mayPicture(run)) can.push("picture");
-    if (canClip && bool("desktop.agent.video", true) && run.look && isFrame(run.look.window && run.look.window.frame) && !inPrivate(run)) can.push("clip");
+    if (canClip && bool("desktop.agent.video", true) && run.look && isFrame(run.look.window && run.look.window.frame) && !inPrivate(run) && !inCall(run)) can.push("clip");
     return can.length && !picturesNever(run) ? can : [];
   }
 
@@ -1105,12 +1105,18 @@ function createAgent(deps) {
     const seen = run.lookSeen;
     return !!seen && bool("desktop.agent.lookRetry", true) && (seen.ok === true || !/^(?:off|unsupported|no_screen_permission|no look)$/.test(str(seen.error)));
   }
-  /** The picture at the question is missing: the screen as it is now. Only of the same place, and never one that must not be read. */
+  /** The picture at the question is missing: the screen as it is now. Only of the app the question was asked in, by a new read of what
+   *  is in front (its window's title may have changed since, and every maximized window has the same frame), and never of one that
+   *  must not be read: the app's name is what the person's yes, or their "always", was given for. */
   async function lookNow(run) {
+    const was = run.snapshot && run.snapshot.ok === true && run.snapshot.app ? run.snapshot : null;
+    if (!was || !str(was.app.name)) return;
     const look = await race(run, takeLook(run));
     if (!alive(run) || look === ABORTED || !look || look.ok !== true || !look.image) return;
-    const was = run.snapshot && run.snapshot.ok === true && run.snapshot.window ? { window: { frame: run.snapshot.window.frame } } : null;
-    if (lookRefusal(look, run.snapshot) || (was && !sameWindow(was, look))) return;
+    const now = await race(run, takeSnapshot());
+    if (!alive(run) || now === ABORTED || !now || now.ok !== true || !now.app || str(now.app.name) !== str(was.app.name)) return;
+    if (refusal(now) || lookRefusal(look, now) || !str(look.window && look.window.title) || !titleOf(now) || !sameWindow(now, look)) return;
+    if (!sameWindow({ window: { frame: was.window && was.window.frame } }, look)) return;
     log(`agent ${run.tag}: looked again, the first look gave no picture`);
     run.look = look;
   }
@@ -2027,10 +2033,11 @@ function createAgent(deps) {
   async function mediaLook(run, flow) {
     run.mediaAsked = true;
     const words = { utterance: run.said || run.goal };
-    const got = flow.media === "clip" ? await allowedClip(run) : null;
+    const call = flow.media === "clip" && inCall(run);          // a still of it, never seconds of the people in it
+    const got = flow.media === "clip" && !call ? await allowedClip(run) : null;
     if (!alive(run)) return null;
     if (got && got.video) return Object.assign(withClip(run, got, words), { sameStep: true });
-    if (flow.media === "picture" || (got && got.none)) {
+    if (flow.media === "picture" || call || (got && got.none)) {
       const pic = mayPicture(run) ? await allowedPicture(run) : null;
       if (!alive(run)) return null;
       if (pic) return Object.assign(withPicture(run, pic, words), { sameStep: true });
@@ -2048,10 +2055,15 @@ function createAgent(deps) {
       || !!(run.look && run.look.window && frontApp.isPrivate(str(run.look.window.title)));
   }
 
+  /** A call (video.js CALLS), by the app's name or either read's title. */
+  function inCall(run) {
+    return isCall(appLabel(run), titleOf(run.snapshot)) || isCall("", str(run.look && run.look.window && run.look.window.title));
+  }
+
   /** Whether this question, in this window, is about something moving
    *  (video.js): their words, the app, and the window's title, read here. */
   function clipWanted(run, text) {
-    if (!canClip || !bool("desktop.agent.video", true)) return false;
+    if (!canClip || !bool("desktop.agent.video", true) || inCall(run)) return false;
     const title = run.look && run.look.window ? str(run.look.window.title) : titleOf(run.snapshot);
     return wantsClip(text, { app: appLabel(run), title, players: list("desktop.agent.videoApps", PLAYERS), names: names() });
   }
@@ -2070,7 +2082,7 @@ function createAgent(deps) {
    */
   async function allowedClip(run) {
     if (!canClip || run.acted || !run.look || !isFrame(run.look.window && run.look.window.frame)) return null;
-    if (inPrivate(run)) { log(`agent ${run.tag}: a private window: no clip`); return null; }
+    if (inPrivate(run) || inCall(run)) { log(`agent ${run.tag}: ${inPrivate(run) ? "a private window" : "a call"}: no clip`); return null; }
     const policy = await picturePolicy(run);
     if (!alive(run) || policy === "never") return null;
     const pic = { frame: run.look.window.frame.slice(), picture: { region: "window" } };

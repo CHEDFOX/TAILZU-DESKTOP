@@ -370,3 +370,11 @@ test("a box that hangs from its end: what is being read is put back where it was
   L.backTo(other, seen);
   assert.strictEqual(other.scrollTop, -200, "nothing of it there any more: left as it is");
 });
+
+test("one long piece of text over the whole box, its start above it, is held in place too", () => {
+  const at = (top) => { const el = { scrollTop: -400, clientHeight: 300, getBoundingClientRect: () => ({ top: 100, height: 300 }) }, code = { textContent: "code", firstElementChild: null, getBoundingClientRect: () => ({ top: 100 + top, height: 900 }) }; el.querySelectorAll = () => [code]; return el; };
+  const seen = L.inSight(at(-200)), el = at(-450);
+  assert.strictEqual(seen.length, 1);
+  L.backTo(el, seen);
+  assert.strictEqual(el.scrollTop, -650, "back by as much as it had moved");
+});

@@ -262,7 +262,9 @@
   const words = (el) => Array.from(el.querySelectorAll("*")).filter((e) => !e.firstElementChild && (e.textContent || "").trim());
   const downIn = (el, e) => e.getBoundingClientRect().top - el.getBoundingClientRect().top;
   function inSight(el) {
-    return words(el).map((e) => ({ text: e.textContent, at: downIn(el, e) })).filter((w) => w.at >= 0 && w.at < el.clientHeight).slice(0, 12);
+    const all = words(el).map((e) => ({ text: e.textContent, at: downIn(el, e), tall: e.getBoundingClientRect().height || 0 })).filter((w) => w.at < el.clientHeight);
+    // (And what starts over the top and reaches into view: a long piece of code is all there is to see.)
+    return all.filter((w) => w.at >= 0).slice(0, 12).concat(all.filter((w) => w.at < 0 && w.at + w.tall > 0).slice(-3));
   }
   function backTo(el, sees) {
     const now = words(el);

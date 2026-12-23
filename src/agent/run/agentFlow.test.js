@@ -23,9 +23,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function rig(o = {}) {
   const app = o.app || "VLC";
   const confirms = [], clips = [], crops = [], requests = [], ends = [], listens = [], logs = [];
-  let looks = 0;
+  let looks = 0, snaps = 0;
   const title = app === "VLC" ? "cats.mp4 - VLC" : "Mail - Google Chrome";
-  const driver = { snapshot: async () => Object.assign(snapOf(app), o.snap), look: async () => (o.looks ? o.looks[Math.min(looks++, o.looks.length - 1)] : lookOf(title)) };
+  const driver = { snapshot: async () => Object.assign(snapOf(app), o.snaps ? o.snaps[Math.min(snaps++, o.snaps.length - 1)] : o.snap), look: async () => (o.looks ? o.looks[Math.min(looks++, o.looks.length - 1)] : lookOf(title)) };
   if (o.hands) driver.clickAt = async () => ({ ok: true });
   for (const m of ["press", "click", "setValue", "focus", "scroll", "key", "open"]) driver[m] = async () => ({ ok: true });
   const guide = {};
@@ -162,9 +162,9 @@ test("flow media: told at the start that the server decides, the very first ques
 
 test("flow media: the picture at the question failed, so one is taken when the server asks; never where looking is not allowed", async () => {
   const ASK = [{ t: "heard", text: "does this look good?", mode: "show" }], steps = [[...ASK, FLOW({ media: "picture" }), { t: "look", why: "x" }], [...ASK, FLOW({}), { t: "say", text: "It does." }, { t: "done" }]];
-  const good = lookOf("Mail - Google Chrome");
+  const good = lookOf("Mail - Google Chrome"), snap = { window: { frame: WIN, title: "Mail - Google Chrome" } };
   for (const first of [{ ok: false, error: "timeout" }, Object.assign({}, good, { image: null })]) {
-    const r = rig({ app: "Google Chrome", looks: [first, good], steps });
+    const r = rig({ app: "Google Chrome", snap, looks: [first, good], steps });
     await r.ask("does this look good?");
     assert.ok(r.requests[0].req.flow.can.includes("picture"), "offered");
     assert.ok(r.requests[1].image, "and sent");
@@ -172,9 +172,17 @@ test("flow media: the picture at the question failed, so one is taken when the s
   const denied = rig({ app: "Google Chrome", looks: [{ ok: false, error: "no_screen_permission" }], steps });
   await denied.ask("does this look good?");
   assert.strictEqual(denied.requests[0].req.flow.can, undefined);
-  // What is there now is another window, or one never to be read: nothing of it goes.
-  for (const now of [Object.assign({}, good, { window: { frame: [2000, 0, 400, 300], title: "Notes" } }), lookOf("HDFC Bank NetBanking")]) {
-    const r = rig({ app: "Google Chrome", looks: [{ ok: false, error: "timeout" }, now], steps });
+  // The page's title changed meanwhile: the same app, so it goes.
+  const moved = rig({ app: "Google Chrome", snaps: [snap, { window: { frame: WIN, title: "Inbox (3) - Google Chrome" } }], looks: [{ ok: false, error: "timeout" }, lookOf("Inbox (3) - Google Chrome")], steps });
+  await moved.ask("does this look good?");
+  assert.ok(moved.requests[1].image);
+  // What is there now is another window, one never to be read, or another app in the same place on the screen: nothing of it goes,
+  // under the name of the app that was asked about.
+  const app = (name, title, frame = WIN) => ({ app: { name, pid: 9 }, window: { frame, title } });
+  for (const [now, then] of [[Object.assign({}, good, { window: { frame: [2000, 0, 400, 300], title: "Notes" } }), app("Notes", "Notes", [2000, 0, 400, 300])],
+    [lookOf("HDFC Bank NetBanking"), app("Google Chrome", "HDFC Bank NetBanking")], [lookOf("Rahul - WhatsApp"), app("WhatsApp", "Rahul - WhatsApp")],
+    [lookOf("Rahul - WhatsApp"), snap], [lookOf("Rahul - WhatsApp"), { ok: false, error: "timeout" }]]) for (const pictures of ["always", "ask"]) {
+    const r = rig({ app: "Google Chrome", pictures: () => pictures, snaps: [snap, then], looks: [{ ok: false, error: "timeout" }, now], steps });
     await r.ask("does this look good?");
     assert.ok(r.requests.every((q) => !q.image), now.window.title);
   }
@@ -200,4 +208,16 @@ test("the picture is of what they asked about: the image they name, else the who
   };
   assert.deepStrictEqual(await send("what does this photo show?"), ["element", undefined]);
   for (const q of ["does this page look good?", "what's on my screen?", "which of these photos is better?", "how does the header look?"]) assert.deepStrictEqual(await send(q), ["window", 1600], q);
+});
+
+test("a call is never recorded, whoever asks for it: not offered, and a clip asked for anyway is a still", async () => {
+  const text = "what's happening in this video?", steps = [[...Q, FLOW({ media: "clip", clipSeconds: 4 }), { t: "look", why: "x" }], [...Q, FLOW({}), { t: "say", text: "Two people talk." }, { t: "done" }]];
+  for (const o of [{ app: "Zoom" }, { app: "Microsoft Teams" }, { app: "Google Chrome", looks: [lookOf("Meet - abc-defg-hij - Google Chrome")] }]) for (const flowFirst of [true, false]) {
+    const r = rig(Object.assign({ steps, knobs: { "desktop.agent.flowFirst": flowFirst } }, o));
+    await r.ask(text);
+    assert.strictEqual(r.clips.length, 0, `${o.app}: nothing recorded`);
+    assert.ok(r.requests.every((q) => !q.video));
+    if (r.requests[0].req.flow.can) assert.deepStrictEqual(r.requests[0].req.flow.can, ["picture"]);
+    if (flowFirst) assert.ok(r.requests[1].image, `${o.app}: a still`);
+  }
 });
