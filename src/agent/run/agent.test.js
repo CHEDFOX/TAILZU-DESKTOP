@@ -2306,7 +2306,7 @@ test("picture: no words, a question that is not about a picture, or no picture i
   noImage.agent.begin({ app: "Slack" });
   await noImage.agent.heard(AUDIO, { text: "explain this equation", final: true });
   assert.strictEqual(noImage.post.requests[0].image, null);
-  assert.deepStrictEqual(noImage.policies, ["Slack"], "asked at Alt twice only, for the look");
+  assert.deepStrictEqual(noImage.policies, ["Slack", "Slack"], "asked at Alt twice for the look, and before saying that one may still be taken");
 });
 
 test("picture: a crop that throws, comes back empty or is too big to send sends no picture", async () => {

@@ -1356,7 +1356,7 @@ function createAsk(ctx) {
   }
   /**
    * The part of the look's picture under `frame`, as a JPEG no longer on its
-   * long side than desktop.agent.pictureMaxSide. The picture is exactly the
+   * long side than desktop.agent.pictureMaxSide (or `o.maxSide`). The picture is exactly the
    * look's window, so a frame in the driver's units maps into it by the
    * window's frame and the picture's own size. No frame is the whole window.
    * Null when there is no picture to crop, and when the frame misses the
@@ -1369,7 +1369,7 @@ function createAsk(ctx) {
    * the whole window). The answer's marks in the picture are places in THIS
    * picture.
    */
-  function crop(look, frame) {
+  function crop(look, frame, o) {
     try {
       const img = look && look.image;
       const win = look && look.window && look.window.frame;
@@ -1391,7 +1391,7 @@ function createAsk(ctx) {
         shows = [l, t, Math.min(frame[0] + frame[2], win[0] + win[2]) - l, Math.min(frame[1] + frame[3], win[1] + win[3]) - t];
       }
       let out = rect.x === 0 && rect.y === 0 && rect.width === size.width && rect.height === size.height ? pic : pic.crop(rect);
-      const max = Math.max(64, num("desktop.agent.pictureMaxSide", 1024));
+      const max = Math.max(64, (o && o.maxSide) || num("desktop.agent.pictureMaxSide", 1024));
       const got = out.getSize();
       if (Math.max(got.width, got.height) > max) {
         out = out.resize(got.width >= got.height ? { width: max, quality: "good" } : { height: max, quality: "good" });

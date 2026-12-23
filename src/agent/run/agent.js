@@ -273,7 +273,9 @@ function createAgent(deps) {
   /** THE SERVER'S FLOW INSTRUCTIONS (the `flow` event, v1): obeyed when it sends them, unless this is off. */
   const flowOn = () => bool("desktop.agent.serverFlow", true);
   /** This server has sent a flow event (and not since stopped): step 0 then leaves the clip-or-picture choice to it. */
-  let speaksFlow = false;
+  // Not known until a step has been answered: then what the server's start settings say (desktop.agent.flowFirst).
+  let speaksFlow = null;
+  const serverDecides = () => flowOn() && (speaksFlow === null ? bool("desktop.agent.flowFirst", false) : speaksFlow);
   /** History the server takes, oldest first. Older turns fall off the front. */
   const historyMax = () => Math.max(1, Math.round(num("desktop.agent.historyMax", 16)));
   /**
@@ -680,7 +682,8 @@ function createAgent(deps) {
     if (lang) req.language = lang;
     // Flow instructions asked for, with what could be shown if the server asks to look (mediaCan).
     if (flowOn()) {
-      const can = input.image || input.video || input.noMedia ? [] : mediaCan(run);
+      // Beside the picture an app worked by looking is sent with, a clip may still be asked for: "why is this flickering".
+      const can = input.video || input.noMedia ? [] : input.image ? (req.picture && req.picture.act ? mediaCan(run).filter((c) => c === "clip") : []) : mediaCan(run);
       req.flow = can.length ? { v: 1, can } : { v: 1 };
     }
     // "This computer": the person's own files, offered to the planner only when this copy can do them.
@@ -1089,9 +1092,27 @@ function createAgent(deps) {
   function mediaCan(run) {
     if (run.acted || run.pictureSent || run.permit === "no" || run.mediaAsked) return [];
     const can = [];
-    if (canPicture && run.look && run.look.image) can.push("picture");
+    if (mayPicture(run)) can.push("picture");
     if (canClip && bool("desktop.agent.video", true) && run.look && isFrame(run.look.window && run.look.window.frame) && !inPrivate(run)) can.push("clip");
     return can.length && !picturesNever(run) ? can : [];
+  }
+
+  /** There is a picture of the screen to send, or one may still be taken: the read at the question gave none (too slow, the
+   *  window's title changed between the two reads), though this computer lets the app look. */
+  function mayPicture(run) {
+    if (!canPicture || run.acted) return false;
+    if (run.look && run.look.image) return true;
+    const seen = run.lookSeen;
+    return !!seen && bool("desktop.agent.lookRetry", true) && (seen.ok === true || !/^(?:off|unsupported|no_screen_permission|no look)$/.test(str(seen.error)));
+  }
+  /** The picture at the question is missing: the screen as it is now. Only of the same place, and never one that must not be read. */
+  async function lookNow(run) {
+    const look = await race(run, takeLook(run));
+    if (!alive(run) || look === ABORTED || !look || look.ok !== true || !look.image) return;
+    const was = run.snapshot && run.snapshot.ok === true && run.snapshot.window ? { window: { frame: run.snapshot.window.frame } } : null;
+    if (lookRefusal(look, run.snapshot) || (was && !sameWindow(was, look))) return;
+    log(`agent ${run.tag}: looked again, the first look gave no picture`);
+    run.look = look;
   }
 
   /** The server's `open` (a hand-off, such as an email written in Gmail): the link, or its fallback, handed to main to open. At most once a run. */
@@ -1849,10 +1870,14 @@ function createAgent(deps) {
   async function cropPicture(run) {
     const look = run.look;
     if (!canPicture || !look || !look.image || run.acted) return null;
-    const { frame, region } = pictureRegion(run.snapshot, look, run.pointer);
+    const { frame, region } = pictureRegion(run.snapshot, look, run.pointer, run.said || run.words || run.goal || "");
     let file;
     try {
-      file = await race(run, Promise.resolve().then(() => d.crop(look, frame)));
+      // (A whole window is read in more detail than one image of it: its words are small.)
+      const cut = (o) => race(run, Promise.resolve().then(() => d.crop(look, frame, o)));
+      const wide = region === "window" ? num("desktop.agent.windowMaxSide", 1600) : 0;
+      file = await cut(wide ? { maxSide: wide } : undefined);
+      if (wide && alive(run) && file && hasBytes(file.data) && byteSize(file.data) > MAX_PICTURE_BYTES) file = await cut();
     } catch (e) {
       log(`agent ${run.tag}: crop failed: ${errText(e)}`);
       return null;
@@ -1882,6 +1907,8 @@ function createAgent(deps) {
   async function allowedPicture(run) {
     const policy = await picturePolicy(run);
     if (!alive(run) || policy === "never") return null;
+    if (!(run.look && run.look.image) && mayPicture(run)) await lookNow(run);
+    if (!alive(run)) return null;
     const pic = await cropPicture(run);
     if (!pic || !alive(run)) return null;
     if (policy === "ask" && !(await askPermission(run, pic))) return null;
@@ -1964,7 +1991,7 @@ function createAgent(deps) {
     // now, to act on, and every step of the run after it sees too (run.hands), as a person working the app would.
     const handsCan = run.mode === "do" && handsAllowed(run);
     const pic = handsCan ? await handsPicture(run)
-      : !run.pictureSent && !run.acted && run.look && run.look.image ? await allowedPicture(run) : null;
+      : !run.pictureSent && mayPicture(run) ? await allowedPicture(run) : null;
     if (pic && handsCan) run.hands = true;
     if (!alive(run)) return null;
     if (!pic) {
@@ -2004,7 +2031,7 @@ function createAgent(deps) {
     if (!alive(run)) return null;
     if (got && got.video) return Object.assign(withClip(run, got, words), { sameStep: true });
     if (flow.media === "picture" || (got && got.none)) {
-      const pic = run.look && run.look.image ? await allowedPicture(run) : null;
+      const pic = mayPicture(run) ? await allowedPicture(run) : null;
       if (!alive(run)) return null;
       if (pic) return Object.assign(withPicture(run, pic, words), { sameStep: true });
     }
@@ -2135,6 +2162,7 @@ function createAgent(deps) {
   async function firstInput(run, first) {
     if (first.utterance) return { utterance: first.utterance };
     const text = first.text || "";
+    run.words = text;
     const audio = first.audio || null;
     const final = first.final === true;
     if (text && final && bool("desktop.agent.instant", true)) {
@@ -2146,7 +2174,7 @@ function createAgent(deps) {
     // instead, without asking twice, since the question is still about what
     // is seen. Not allowed at all: the picture's own rules, below.
     // The server decides what it needs to see once it has said it speaks flow: the words go, and it asks to look.
-    const local = !(flowOn() && speaksFlow);
+    const local = !serverDecides();
     if (local && text && final && run.look && clipWanted(run, text)) {
       const got = await allowedClip(run);
       if (!alive(run)) return null;

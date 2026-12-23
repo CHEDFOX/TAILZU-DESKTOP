@@ -23,7 +23,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function rig(o = {}) {
   const app = o.app || "VLC";
   const confirms = [], clips = [], crops = [], requests = [], ends = [], listens = [], logs = [];
-  const driver = { snapshot: async () => snapOf(app), look: async () => lookOf(app === "VLC" ? "cats.mp4 - VLC" : "Mail - Google Chrome") };
+  let looks = 0;
+  const title = app === "VLC" ? "cats.mp4 - VLC" : "Mail - Google Chrome";
+  const driver = { snapshot: async () => Object.assign(snapOf(app), o.snap), look: async () => (o.looks ? o.looks[Math.min(looks++, o.looks.length - 1)] : lookOf(title)) };
+  if (o.hands) driver.clickAt = async () => ({ ok: true });
   for (const m of ["press", "click", "setValue", "focus", "scroll", "key", "open"]) driver[m] = async () => ({ ok: true });
   const guide = {};
   for (const m of ["show", "state", "heard", "say", "point", "unpoint", "steps", "hide", "error", "badge", "offer"]) guide[m] = () => {};
@@ -42,7 +45,7 @@ function rig(o = {}) {
     platform: "mac", log: (l) => logs.push(l),
     pictures: o.pictures || (() => "always"),
     permit: o.permit || (async () => "once"),
-    crop: () => { crops.push(1); return STILL; },
+    crop: (_look, frame, opts) => { crops.push({ frame, maxSide: opts && opts.maxSide }); return STILL; },
     clip: async (lk, opts) => { clips.push(opts); return CLIP; },
     onEnd: (end) => { ends.push(end); return false; },
   });
@@ -148,4 +151,53 @@ test("flow afterAnswer and idleMs go to the caller with the end; askReplyMic to 
   await r.ask("what is the time");
   assert.deepStrictEqual(r.listens, [{ mic: "key" }]);
   assert.deepStrictEqual(r.ends[0].flow, { afterAnswer: "close", idleMs: 5000, askReplyMic: "key" });
+});
+
+test("flow media: told at the start that the server decides, the very first question's words go first too", async () => {
+  const r = rig({ knobs: { "desktop.agent.flowFirst": true }, steps: [[...Q, FLOW({ media: "clip", clipSeconds: 4 }), { t: "look", why: "x" }], [...Q, FLOW({}), { t: "say", text: "A cat jumps." }, { t: "done" }]] });
+  await r.ask("what's happening in this video?");
+  assert.strictEqual(r.requests[0].video, null, "nothing recorded on the desktop's own guess");
+  assert.ok(r.requests[1].video);
+});
+
+test("flow media: the picture at the question failed, so one is taken when the server asks; never where looking is not allowed", async () => {
+  const ASK = [{ t: "heard", text: "does this look good?", mode: "show" }], steps = [[...ASK, FLOW({ media: "picture" }), { t: "look", why: "x" }], [...ASK, FLOW({}), { t: "say", text: "It does." }, { t: "done" }]];
+  const good = lookOf("Mail - Google Chrome");
+  for (const first of [{ ok: false, error: "timeout" }, Object.assign({}, good, { image: null })]) {
+    const r = rig({ app: "Google Chrome", looks: [first, good], steps });
+    await r.ask("does this look good?");
+    assert.ok(r.requests[0].req.flow.can.includes("picture"), "offered");
+    assert.ok(r.requests[1].image, "and sent");
+  }
+  const denied = rig({ app: "Google Chrome", looks: [{ ok: false, error: "no_screen_permission" }], steps });
+  await denied.ask("does this look good?");
+  assert.strictEqual(denied.requests[0].req.flow.can, undefined);
+  // What is there now is another window, or one never to be read: nothing of it goes.
+  for (const now of [Object.assign({}, good, { window: { frame: [2000, 0, 400, 300], title: "Notes" } }), lookOf("HDFC Bank NetBanking")]) {
+    const r = rig({ app: "Google Chrome", looks: [{ ok: false, error: "timeout" }, now], steps });
+    await r.ask("does this look good?");
+    assert.ok(r.requests.every((q) => !q.image), now.window.title);
+  }
+});
+
+test("flow media clip in an app worked by looking: offered beside its picture, and recorded when the server asks", async () => {
+  const text = "why is this flickering?", heard = { t: "heard", text, mode: "show" };
+  const r = rig({ app: "Figma", hands: true, steps: [[heard, FLOW({ media: "clip", clipSeconds: 4 }), { t: "look", why: "x" }], [heard, FLOW({}), { t: "say", text: "A layer blinks." }, { t: "done" }]] });
+  await r.ask(text);
+  assert.ok(r.requests[0].image, "the window's picture, as ever there");
+  assert.deepStrictEqual(r.requests[0].req.flow, { v: 1, can: ["clip"] });
+  assert.ok(r.requests[1].video);
+  assert.strictEqual(r.requests[1].image, null);
+});
+
+test("the picture is of what they asked about: the image they name, else the whole window, in more detail", async () => {
+  const photo = { id: "e9", role: "image", label: "", frame: [100, 200, 300, 200] };
+  const send = async (text) => {
+    const heard = { t: "heard", text, mode: "show" };
+    const r = rig({ app: "Google Chrome", snap: { elements: els("Google Chrome").concat(photo) }, steps: [[heard, FLOW({ media: "picture" }), { t: "look", why: "x" }], [heard, FLOW({}), { t: "say", text: "Yes." }, { t: "done" }]] });
+    await r.ask(text);
+    return [r.requests[1].req.picture.region, r.crops[0].maxSide];
+  };
+  assert.deepStrictEqual(await send("what does this photo show?"), ["element", undefined]);
+  for (const q of ["does this page look good?", "what's on my screen?", "which of these photos is better?", "how does the header look?"]) assert.deepStrictEqual(await send(q), ["window", 1600], q);
 });

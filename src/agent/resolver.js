@@ -362,8 +362,20 @@ function isVisualQuestion(text, names = NAMES) {
   return modeOf(said, names) === "show" || ABOUT_A_PICTURE.test(clean);
 }
 
+/**
+ * What a question that will be answered from a picture is about: "one", a picture on the screen their words name; "this", what
+ * they point at, if it is one; "all", the window as a whole.
+ */
+function aboutPicture(text, names = NAMES) {
+  const clean = commandText(str(text), names);
+  const noun = VISUAL_NOUN.exec(clean);
+  if (/\b(?:screen|display|monitor|desktop|window|page|layout|slide|everything|all)\b/.test(clean)) return "all";
+  if (SOLVE.test(clean) || (noun && !/[^s]s$/.test(noun[0]))) return "one";
+  return !clean || /\b(?:this|that|it|here|he|she|who|yeh?)\b/.test(clean) ? "this" : "all";
+}
+
 module.exports = {
-  match, isVisualQuestion,
+  match, isVisualQuestion, aboutPicture,
   commandText, modeOf, plainWords, resolverAsk, resolve, labelScore, nameWords,
   ACCEPT_AT, MARGIN, NAMES,
   // run/video.js asks the same of a question about something moving.

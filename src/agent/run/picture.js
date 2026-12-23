@@ -117,8 +117,11 @@ const PICTURE_HOLDERS = new Set(["group", "area", "cell"]);
  *
  *   the image (or a big, wordless group, area or cell) under the pointer —
  *   "what's this?" said while pointing at it; the smallest, if they nest;
- *   else the largest image on screen, if it is at least MIN_PICTURE;
- *   else the whole window.
+ *   else the largest image on screen, if it is at least MIN_PICTURE and
+ *   their words name one ("explain this chart", "solve it");
+ *   else the whole window: "does this look good", "what's on my screen" and
+ *   "and the left one" are about all of it, and the one photo cut out of it
+ *   answered about something else.
  *
  * Frames are kept to the window's, which is all the picture has, below its
  * own chrome (chromeBottom): the title and the page's address never leave as
@@ -127,7 +130,7 @@ const PICTURE_HOLDERS = new Set(["group", "area", "cell"]);
  * (within the same bounds): cropped as it was, an icon on a 4K window was
  * nothing, and the whole window used to go in its place.
  */
-function pictureRegion(screen, look, pointer) {
+function pictureRegion(screen, look, pointer, said) {
   const whole = look.window.frame;
   const top = chromeBottom(screen, look);
   const below = [whole[0], top, whole[2], whole[1] + whole[3] - top];
@@ -141,7 +144,8 @@ function pictureRegion(screen, look, pointer) {
   const tree = treeOf(screen).filter((e) => isFrame(e.frame));
   const big = (f) => f[2] >= MIN_PICTURE[0] && f[3] >= MIN_PICTURE[1];
   const wordless = (e) => !squash(e.label) && !squash(e.value);
-  if (pointer) {
+  const about = said === undefined ? "one" : resolver.aboutPicture(said);
+  if (pointer && about !== "all") {
     const under = [];
     for (const e of tree) {
       const f = intersect(e.frame, win);
@@ -152,6 +156,7 @@ function pictureRegion(screen, look, pointer) {
     under.sort((x, y) => areaOf(x) - areaOf(y));
     if (under.length) return element(under[0]);
   }
+  if (about !== "one") return { frame: win.slice(), region: "window" };
   const images = tree.filter((e) => e.role === "image").map((e) => intersect(e.frame, win)).filter((f) => f && big(f));
   images.sort((x, y) => areaOf(y) - areaOf(x));
   if (images.length) return element(images[0]);
