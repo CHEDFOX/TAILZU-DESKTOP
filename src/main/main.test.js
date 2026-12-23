@@ -482,3 +482,21 @@ test("a copy that cannot replace itself (the Store's among them) still gets toda
     assert.ok(m.notifications.some((n) => /9\.0\.0 is available/.test(n.opts.body)));
   } finally { m.close(); }
 });
+
+test("main: the pill's page made again while Blip is over the text box is told he is out, and that he is back when he is", async () => {
+  const m = mainProcess({ flags: Object.assign({ "bots.app": true }, PEEK_FAST), infos: [NOTES] });
+  try {
+    await m.ready();
+    const PILL = "src/dictation/pill/pill.html";
+    const said = () => m.pills.filter(([ch, x]) => ch === "pill" && typeof x.blipAway === "boolean").map(([, x]) => x);
+    m.hotkey();
+    await until(() => said().length === 1, 3000);
+    assert.strictEqual(said()[0].blipAway, true, "he went to the text box");
+    m.pills.length = 0;
+    m.win(PILL).webContents.emit("render-process-gone", {}, { reason: "crashed" });
+    await m.ready();
+    assert.ok(m.pills.some(([ch, x]) => ch === "pill" && x.state === "listening" && x.blipAway === true), "the new one is drawn without him");
+    m.fromPill("pill:action", "cancel");
+    await until(() => said().some((x) => x.blipAway === false), 4000);
+  } finally { m.close(); }
+});

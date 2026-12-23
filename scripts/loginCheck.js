@@ -3,6 +3,7 @@
 //
 //   node scripts/loginCheck.js site     dist/Tailzu-Setup.exe, installed as a person installs it
 //   node scripts/loginCheck.js store    dist/Tailzu.appx (built with a name of this check's own), registered as a package
+//   node scripts/loginCheck.js both     the two of them on one computer: one X0 Bot at a time (src/main/oneCopy.js)
 //
 // Each: the app opened by hand once, then closed as a computer that is turned off closes it; then Windows' own shell is
 // started afresh with its word that it has started this session's apps taken back, so that WINDOWS starts what is in its
@@ -103,8 +104,9 @@ const ps = (...a) => execFileSync("powershell.exe", ["-NoProfile", "-NonInteract
 const psRun = (code) => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", code], { encoding: "utf8", timeout: 180000 }).trim();
 /** The processes of a program: [{ pid, parent, cmd, exe }]. */
 function procs(name) { try { const v = JSON.parse(ps("procs", name) || "[]"); return [].concat(v); } catch { return []; } }
-/** The app itself, not the helpers Chromium starts beside it. */
-const appRunning = () => procs(APP).find((p) => !/--type=/.test(p.cmd)) || null;
+/** The app itself, not the helpers Chromium starts beside it: every copy of it that runs. */
+const appsRunning = () => procs(APP).filter((p) => !/--type=/.test(p.cmd));
+const appRunning = () => appsRunning()[0] || null;
 
 /** The screen now: its picture kept, and the app's windows on it. */
 function look(name) {
@@ -168,17 +170,24 @@ async function computerStarts(name, log, byHand) {
 }
 
 // ---- the site's copy --------------------------------------------------------------------------------------------------
-async function site(port) {
+async function installSite(port) {
   const setup = path.resolve("dist", "Tailzu-Setup.exe");
   const data = path.join(process.env.APPDATA, "tailzu-desktop"), log = () => path.join(data, "start.log");
   const r = spawnSync(setup, ["/S"], { timeout: 240000 });
   const root = path.join(process.env.LOCALAPPDATA, "Programs");
   const dir = await until(() => (fs.existsSync(root) ? fs.readdirSync(root) : []).map((d) => path.join(root, d)).find((d) => fs.existsSync(path.join(d, APP)) && fs.existsSync(path.join(d, "Uninstall " + APP))), 60000);
-  if (!check(!!dir, "installed", dir || `status ${r.status} ${r.error || ""}`)) return;
+  if (!check(!!dir, "installed", dir || `status ${r.status} ${r.error || ""}`)) return null;
   const exe = path.join(dir, APP), wanted = `"${exe}" --hidden`;
   fs.mkdirSync(data, { recursive: true });
   fs.writeFileSync(path.join(data, "config.json"), JSON.stringify({ baseUrl: "http://127.0.0.1:" + port }));
   const open = () => spawn(exe, [], { detached: true, stdio: "ignore", cwd: dir }).unref();
+  const remove = () => spawnSync(path.join(dir, "Uninstall " + APP), ["/S"], { timeout: 120000 });
+  return { exe, wanted, log, open, remove };
+}
+async function site(port) {
+  const it = await installSite(port);
+  if (!it) return;
+  const { exe, wanted, log, open, remove } = it;
 
   open();
   check(await until(() => value(RUN, LOGIN_NAME) === wanted, 60000), "opened once by hand: in Windows' list, its path in quotes", String(value(RUN, LOGIN_NAME)));
@@ -205,19 +214,19 @@ async function site(port) {
   check(value(APPROVED, LOGIN_NAME) === "030000001122334455667788", "opened twice more, it is still off there", String(value(APPROVED, LOGIN_NAME)));
   for (const l of fs.readFileSync(log(), "utf8").split("\n").filter(Boolean).slice(-6)) say("      start.log: " + l);
 
-  spawnSync(path.join(dir, "Uninstall " + APP), ["/S"], { timeout: 120000 });
+  remove();
   check(await until(() => !fs.existsSync(exe), 60000), "uninstalled");
   // (The files go first, the list a moment later: build/installer.nsh.)
   check(await until(() => value(RUN, LOGIN_NAME) === null && value(APPROVED, LOGIN_NAME) === null, 30000), "and gone from Windows' list with it", `${value(RUN, LOGIN_NAME)}, ${value(APPROVED, LOGIN_NAME)}`);
 }
 
 // ---- the Microsoft Store's copy ----------------------------------------------------------------------------------------
-async function store(port) {
+async function installStore(port) {
   const kits = "C:\\Program Files (x86)\\Windows Kits\\10\\bin";
   const makeappx = fs.readdirSync(kits).map((v) => path.join(kits, v, "x64", "makeappx.exe")).filter((f) => fs.existsSync(f)).sort().pop();
   const dir = path.join(OUT, "package");
   const un = spawnSync(makeappx, ["unpack", "/p", path.resolve("dist", "Tailzu.appx"), "/d", dir, "/o"], { encoding: "utf8" });
-  if (!check(un.status === 0, "the package is whole (makeappx unpacks it)", un.status ? un.stdout.slice(-300) : "")) return;
+  if (!check(un.status === 0, "the package is whole (makeappx unpacks it)", un.status ? un.stdout.slice(-300) : "")) return null;
   const manifest = path.join(dir, "AppxManifest.xml"), xml = fs.readFileSync(manifest, "utf8");
   const task = /<desktop:StartupTask[^>]*TaskId="([^"]+)"/.exec(xml);
   check(!!task, "its manifest has the startup task", (/<desktop:Extension[\s\S]*?<\/desktop:Extension>/.exec(xml) || [""])[0].replace(/\s+/g, " "));
@@ -228,14 +237,22 @@ async function store(port) {
   fs.mkdirSync(real, { recursive: true });
   fs.writeFileSync(path.join(real, "config.json"), JSON.stringify({ baseUrl: "http://127.0.0.1:" + port }));
   const name = /<Identity[^>]*\sName="([^"]+)"/.exec(xml)[1];
-  try { psRun(`Add-AppxPackage -Register '${manifest}'`); } catch (e) { check(false, "registered as a package", String(e.stderr || e.message).slice(0, 600)); return; }
+  try { psRun(`Add-AppxPackage -Register '${manifest}'`); } catch (e) { check(false, "registered as a package", String(e.stderr || e.message).slice(0, 600)); return null; }
   const pfn = psRun(`(Get-AppxPackage -Name '${name}').PackageFamilyName`);
-  if (!check(!!pfn, "registered as a package", pfn)) return;
+  if (!check(!!pfn, "registered as a package", pfn)) return null;
   const kept = path.join(process.env.LOCALAPPDATA, "Packages", pfn, "LocalCache", "Roaming", "Tailzu Store", "start.log");
   const log = () => (fs.existsSync(kept) ? kept : path.join(real, "start.log"));
   const TASK = `HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\${pfn}\\${task ? task[1] : "?"}`;
   const state = () => ({ "0x0": "off (never turned on)", "0x1": "off (by the person)", "0x2": "on" })[value(TASK, "State")] || String(value(TASK, "State"));
   const open = () => spawn("explorer.exe", [`shell:AppsFolder\\${pfn}!Tailzu`], { detached: true, stdio: "ignore" }).unref();
+  const startIt = () => psRun(`Invoke-CommandInDesktopPackage -PackageFamilyName '${pfn}' -AppId 'Tailzu' -Command '${path.join(dir, "app", "resources", "TzStart.exe")}'`);
+  const remove = () => { try { psRun(`Get-AppxPackage -Name '${name}' | Remove-AppxPackage`); } catch { /* the machine is thrown away */ } };
+  return { dir, log, TASK, state, open, startIt, remove };
+}
+async function store(port) {
+  const it = await installStore(port);
+  if (!it) return;
+  const { log, TASK, state, open, startIt, remove } = it;
   const tail = (n) => { try { for (const l of fs.readFileSync(log(), "utf8").split("\n").filter(Boolean).slice(-n)) say("      start.log: " + l); } catch (e) { say("      no start.log: " + e.message); } };
   try {
     open();
@@ -247,7 +264,7 @@ async function store(port) {
     tail(4);
     await kill();
 
-    await computerStarts("store", log, () => psRun(`Invoke-CommandInDesktopPackage -PackageFamilyName '${pfn}' -AppId 'Tailzu' -Command '${path.join(dir, "app", "resources", "TzStart.exe")}'`));
+    await computerStarts("store", log, startIt);
     check(/ store started with the computer/.test(fs.existsSync(log()) ? fs.readFileSync(log(), "utf8") : ""), "started so, it is still the Store's copy (Windows gives it the package's identity)");
 
     // Turned off, as Windows' own settings write it.
@@ -264,14 +281,57 @@ async function store(port) {
     tail(5);
   } finally {
     await kill();
-    try { psRun(`Get-AppxPackage -Name '${name}' | Remove-AppxPackage`); } catch { /* the machine is thrown away */ }
+    remove();
   }
 }
 
+// ---- both on one computer ------------------------------------------------------------------------------------------------
+async function both(port) {
+  const a = await installSite(port);
+  const b = a && await installStore(port);
+  if (!b) return;
+  const isStore = (p) => p.exe.toLowerCase().startsWith(b.dir.toLowerCase());
+  const which1 = () => appsRunning().map((p) => (isStore(p) ? "the Store's" : "the site's") + (/--hidden/.test(p.cmd) ? " (hidden)" : "")).join(" and ") || "none";
+  const said = (it) => { try { return fs.readFileSync(it.log(), "utf8").split("\n").filter(Boolean); } catch { return []; } };
+  const logs = () => { for (const [n, it] of [["site", a], ["store", b]]) for (const l of said(it).slice(-6)) say(`      ${n} start.log: ${l}`); };
+  /** One copy and no more, for as long as a second one would take to come up. */
+  const settled = async (store) => { const one = () => { const r = appsRunning(); return r.length === 1 && isStore(r[0]) === store; }; return !!(await until(one, 45000)) && (await sleep(12000), one()); };
+  try {
+    // Each opened once by hand, the Store's last.
+    a.open();
+    check(await until(() => value(RUN, LOGIN_NAME) === a.wanted, 60000), "the site's copy opened by hand: in Windows' list");
+    await sleep(3000); await kill();
+    b.open();
+    check(await until(() => b.state() === "on", 60000), "the Store's copy opened by hand: in Windows' list too", b.state());
+    check(value(RUN, LOGIN_NAME) === a.wanted, "and the site's still in it");
+    await sleep(4000); await kill();
+
+    // The computer starts, and Windows starts both of them.
+    const n = [said(a).length, said(b).length];
+    await signIn();
+    await until(() => said(a).length > n[0] && said(b).length > n[1], 45000);
+    const came = [said(a).length > n[0], said(b).length > n[1]];
+    check(true, came[0] && came[1] ? "Windows itself started both" : "(this Windows did not run its whole list again: what it would run is run from here)");
+    if (!came[0]) spawn(a.exe, ["--hidden"], { detached: true, stdio: "ignore" }).unref();
+    if (!came[1]) b.startIt();
+    check(await settled(true), "ONE of the two stays, the one opened last (the Store's)", which1());
+    const up = look("both-start");
+    check(up.windows.filter((w) => w.top).length > 0, "and Blip's window is on the screen");
+    logs();
+
+    // The other one opened by hand: it takes over, and there is still one.
+    a.open();
+    check(await settled(false), "the site's opened by hand: the Store's makes way, and ONE runs", which1());
+    look("both-opened");
+    logs();
+    await kill();
+  } finally { await kill(); b.remove(); a.remove(); }
+}
+
 (async () => {
-  if (process.platform !== "win32" || !["site", "store"].includes(which)) { console.error("on Windows: node scripts/loginCheck.js site|store"); process.exit(2); }
+  if (process.platform !== "win32" || !["site", "store", "both"].includes(which)) { console.error("on Windows: node scripts/loginCheck.js site|store|both"); process.exit(2); }
   const port = await listen();
-  try { await ({ site, store })[which](port); } catch (e) { check(false, "the check itself", (e && e.stack) || String(e)); }
+  try { await ({ site, store, both })[which](port); } catch (e) { check(false, "the check itself", (e && e.stack) || String(e)); }
   await kill();
   server.close();
   say(failed ? `${failed} failed` : "all as it should be");

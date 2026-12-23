@@ -33,6 +33,10 @@ Login Items, a Linux desktop's startup apps. The site's copy is in Windows' Run 
 run was started, and where Blip was 15 seconds in, is in `start.log` in the app's data folder. The `login-check` workflow
 proves it on a real Windows, both copies.
 
+A Windows computer can have both copies, the site's and the Store's, and then has both in its lists. One of them runs at a
+time (`src/main/oneCopy.js`): started with the computer, the one that is signed in stays, then the one opened last; one
+opened by hand takes the other's place, unless that one's window is up or it is in the middle of something.
+
 ### The Microsoft Store copy, submitted by the same run
 
 A Store install does not update itself (the Store does), so the same run also submits each build to the Store with

@@ -17,6 +17,7 @@
 //   WINDOWS, THE MICROSOFT STORE  a startup task of the package (build/startup-task.xml): a package's Run key is its own
 //     copy, which Windows never reads. A task passes no argument, so it starts TzStart.exe (native/TzStart.cs), which starts
 //     the app with --hidden; the same program, run by the app, says what the task is set to and turns it on or off.
+//     (A computer with both copies has both in its lists, and one of them running: oneCopy.js.)
 //   A MAC  its login item, through Electron (macOS 13 and later: SMAppService).
 //   LINUX  a .desktop file in the person's autostart folder, which every desktop starts at sign-in (freedesktop.org's
 //     autostart specification). Electron has no call for it.
@@ -97,8 +98,6 @@ function startupTask(d) {
     where: "task",
     // (Windows never lets the app undo a person's "off": asked to turn it on, the task stays as it is and says so.)
     read: () => ask("state"), on: () => ask("on"), off: () => ask("off"),
-    // The site's copy on this computer too (reg.exe is outside the package, so it reads the computer's own Run key).
-    twin: runKey(d).read,
   };
 }
 
@@ -161,6 +160,7 @@ function createLoginStart(d0) {
     : d.platform === "win32" ? (d.store ? (d.helper ? startupTask(d) : null) : runKey(d))
       : d.platform === "darwin" ? macItem(d) : d.platform === "linux" ? autostartFile(d) : null;
   let last = null;                    // the list as last read
+  let presses = 0;                    // of the switch
   let tail = Promise.resolve();
   const failed = (e) => { d.log("the login start: " + ((e && e.message) || e)); return null; };
   /** One thing at a time, so the switch pressed twice, or a look while the list is written, never cross. Never rejects. */
@@ -169,6 +169,8 @@ function createLoginStart(d0) {
 
   /** What is remembered of THIS list: the Store copy's first launch brings the site's copy's file over, notes and all. */
   const note = () => { const r = d.load(); return r && place && r.where === place.where ? r : null; };
+  /** With them, the no the person had said to the site's copy in Windows' own list. */
+  const broughtNo = () => { const r = d.load(); return !!r && r.on === false && !r.tried; };
   function remember(on) {
     const r = note();
     if (!r || r.on !== on || r.version !== d.version) d.save({ where: place.where, on, version: d.version });
@@ -180,14 +182,17 @@ function createLoginStart(d0) {
     const said = d.choice();
     return said === undefined ? !!(note() || {}).on : said === true;
   }
-  function put(v) {
+  /** What the list says, as of press `n` of the switch. Read or written before the last press, it says nothing of that one: shown,
+   *  it put the switch back for a moment (the click that brings the window to the front has the list read, and is often on it). */
+  function put(v, n = presses) {
+    if (n !== presses) return v;
     const was = shown();
     last = v;
     if (shown() !== was) d.changed();
     return v;
   }
-  const look = async () => put(place ? await attempt(() => place.read()) : null);
-  const write = async (on) => put(await attempt(() => (on ? place.on() : place.off())));
+  const look = async () => { const n = presses; return put(place ? await attempt(() => place.read()) : null, n); };
+  const write = async (on, n = presses) => put(await attempt(() => (on ? place.on() : place.off())), n);
 
   /** At a start of the app: into the list if it belongs there and never was. */
   const atStart = () => inTurn(async () => {
@@ -210,10 +215,8 @@ function createLoginStart(d0) {
     const tried = (before && before.tried) || 0;
     if (before && !lost && !(tried > 0 && tried < TRIES)) { remember(false); return d.log(tried ? "would not go into the computer's list; left so" : "taken out of the computer's list; left so"); }
     if (d.hidden()) return d.log("started hidden, though not by the computer's list; left so");
-    if (said === undefined) {
-      if (!d.byDefault()) return d.log("does not start with the computer (the server's word)");
-      if (place.twin && await attempt(() => place.twin()) === "on") return d.log("the site's copy starts with this computer: one Blip is enough");
-    }
+    if (!before && broughtNo()) { remember(false); return d.log("turned off in the site's copy; left so"); }
+    if (said === undefined && !d.byDefault()) return d.log("does not start with the computer (the server's word)");
     const now = await write(true);
     if (now === "on" || now === "off") remember(now === "on");
     else d.save({ where: place.where, on: false, version: d.version, tried: tried + 1 });
@@ -223,12 +226,13 @@ function createLoginStart(d0) {
   /** The switch, already saved. Resolves once the list is written and read again. */
   function set(on) {
     if (!place) return Promise.resolve();
+    const n = ++presses;
     put(on ? "on" : "none");          // shown at once; what the list then says corrects it
     return inTurn(async () => {
-      const now = await write(on);
+      const now = await write(on, n);
       if (now === "on" || now === "off") remember(now === "on");
       d.log(`switched ${on ? "on" : "off"}: ${now || "it cannot be told"}`);
-      if (on && now === "off") d.refused();
+      if (on && now === "off" && n === presses) d.refused();
     });
   }
 

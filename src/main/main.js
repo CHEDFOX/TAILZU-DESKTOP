@@ -41,6 +41,7 @@ const { createSilentUpdate } = require("./silentUpdate.js");
 const { compareVersions } = require("./updateRules.js");
 const { createStoreUpdate, scriptFor: storeUpdateScript, readAnswer: readStoreAnswer } = require("./storeUpdate.js");
 const { createLoginStart, LOGIN_NAME } = require("./loginStart.js");
+const { createOneCopy } = require("./oneCopy.js");
 const frontApp = require("../context/frontApp.js");
 const screenRead = require("../context/screenRead.js");
 const driver = require("../agent/driver/driver.js");
@@ -805,7 +806,7 @@ app.on("before-quit", (e) => {
   if (!job) return;
   e.preventDefault();
   try { if (tray) { tray.destroy(); tray = null; } } catch { /* going anyway */ }
-  for (const w of [appWin, pillWin, overlayWin, notesWin, runnerWin]) { try { if (w && !w.isDestroyed()) w.hide(); } catch { /* going */ } }
+  for (const w of [appWin, pillWin, restWin, overlayWin, notesWin, runnerWin]) { try { if (w && !w.isDestroyed()) w.hide(); } catch { /* going */ } }
   const cap = new Promise((res) => setTimeout(res, num("desktop.update.quitWaitMs", 90000)));
   quitInstall = Promise.race([job, cap]).catch(() => {}).finally(() => { quitInstall = "done"; app.quit(); });
 });
@@ -817,13 +818,13 @@ app.on("before-quit", (e) => {
   if (!job) return;
   e.preventDefault();
   try { if (tray) { tray.destroy(); tray = null; } } catch { /* going anyway */ }
-  for (const w of [appWin, pillWin, overlayWin, notesWin, runnerWin]) { try { if (w && !w.isDestroyed()) w.hide(); } catch { /* going */ } }
+  for (const w of [appWin, pillWin, restWin, overlayWin, notesWin, runnerWin]) { try { if (w && !w.isDestroyed()) w.hide(); } catch { /* going */ } }
   const cap = new Promise((res) => setTimeout(res, num("desktop.update.quitWaitMs", 90000)));
   quitInstall = Promise.race([job, cap]).catch(() => {}).finally(() => { quitInstall = "done"; app.quit(); });
 });
 app.on("session-end", () => { systemEnding = true; });   // Windows: logging off or shutting down
 
-/** Once at launch: the build we just put in, said quietly. Whether the window stays hidden. */
+/** Once at launch: the build just put in (`updated`), whether its install started this run, and whether the window stays hidden. */
 function afterUpdateLaunch() {
   let r = null;
   try { r = silentUpdate().afterLaunch(); } catch { r = null; }
@@ -834,10 +835,7 @@ function afterUpdateLaunch() {
     if (r && r.updated) r.reopenWindow = !!r.fromCard;
   }
   if (!r || !r.updated) return { hidden: false };
-  if (bool("desktop.update.notice", true)) {
-    try { notify(txt("desktop.notify.updated", "Updated to {version}.", { version: r.updated }), null, { silent: true }); } catch { /* best effort */ }
-  }
-  return { hidden: r.relaunched && !r.reopenWindow, open: r.relaunched && r.reopenWindow };
+  return { updated: r.updated, relaunched: r.relaunched, hidden: r.relaunched && !r.reopenWindow, open: r.relaunched && r.reopenWindow };
 }
 
 let configError = null; // surfaced as a notification once the app is ready
@@ -1454,6 +1452,9 @@ function openAppWindow(screenId) {
   // A screen id, or { screenId, params } (a link's: screenFromLink).
   const target = typeof screenId === "string" && screenId ? screenId
     : screenId && typeof screenId === "object" && typeof screenId.screenId === "string" && screenId.screenId ? { screenId: screenId.screenId, params: screenId.params || {} } : null;
+  // (When it was last opened: of two Windows copies on a computer, the one they use is the one that stays, oneCopy.js.)
+  localState.openedAt = Date.now();
+  saveLocalState();
   if (appWin && !appWin.isDestroyed()) {
     appWin.show(); appWin.focus();
     if (target) {
@@ -1658,8 +1659,10 @@ function createPillWindow() {
     // while this event runs, and its check dropped the message. The pill
     // started with no hint (hovering it opened nothing until a first
     // dictation), and one rebuilt mid-dictation came back looking idle.
-    // (Made again while he rests at the edge: this one stays without him, or there would be two.)
-    win.webContents.send("pill", Object.assign({ state: pillState }, pillData, { hint: pillHint(), rest: bool("desktop.pill.rest", true) }, restShown ? { restAway: true } : {}));
+    // (Made again while he rests at the edge, or is out at a question or a text box: this one stays without him, or there
+    // would be two.)
+    win.webContents.send("pill", Object.assign({ state: pillState }, pillData, { hint: pillHint(), rest: bool("desktop.pill.rest", true) }, restShown ? { restAway: true } : {},
+      blipOut ? { blipAway: true, blipHeld: askHoldsBlip } : {}));
     if (pillOn()) showPill(win);
   });
   // A pill whose page crashed stayed on screen as an empty window, drawing
@@ -1728,6 +1731,7 @@ let restWin = null, restWatch = null, restShown = false, restDuck = false;
 // walking off the bottom of the screen first (desktop.rest.walkMs). Until then he strolls the bottom (pill/roam.js).
 let restSince = Date.now(), restLater = null, restWalk = null;
 let askHoldsBlip = false;   // Ask's card window has Blip (ask.js blipAway held): no resting at the edge meanwhile
+let blipOut = false;        // Blip is out of the pill, in the card's window or over a text box (ask.js blipAway)
 let askUp = false;          // a question is up (ask.js "ask" event): no resting at the edge meanwhile either, held or not
 const restOn = () => bool("bots.app", false) && bool("desktop.pill.blip", true) && bool("desktop.rest.edge", true);
 function restSend(m) {
@@ -1780,7 +1784,7 @@ function updateRest() {
 }
 /** Blip at his resting spot again: on the pill's display, at the edge of its work area as it is now, shown and on top. */
 function replaceRest() {
-  if (!restShown || restWalk) return;   // (still walking off the strip, he is not due at the edge yet: showRest puts him there)
+  if (quitting || !restShown || restWalk) return;   // (still walking off the strip, he is not due at the edge yet: showRest puts him there)
   if (!restWin || restWin.isDestroyed()) { showRest(); return; }
   const display = pillWin && !pillWin.isDestroyed() ? screen.getDisplayMatching(pillWin.getBounds()) : screen.getPrimaryDisplay();
   setBoundsExactly(restWin, restSpot.restBounds(display.workArea, { h: num("desktop.rest.windowHeight", restSpot.REST_H) }));
@@ -1788,6 +1792,7 @@ function replaceRest() {
   try { restWin.setAlwaysOnTop(true); restWin.moveTop(); } catch { /* the default level */ }
 }
 function showRest() {
+  if (quitting) return;
   const display = pillWin && !pillWin.isDestroyed() ? screen.getDisplayMatching(pillWin.getBounds()) : screen.getPrimaryDisplay();
   const bounds = restSpot.restBounds(display.workArea, { h: num("desktop.rest.windowHeight", restSpot.REST_H) });
   const w = createRestWindow(bounds);
@@ -1812,6 +1817,7 @@ function pillSend(m) {
  *  the pointer, which it would still believe is over it, taking clicks
  *  meant for the app below: it starts un-hovered. */
 function showPill(w) {
+  if (quitting) return;     // (a quit held while an update goes in: nothing of ours comes back on the screen)
   w.setIgnoreMouseEvents(true, { forward: true });
   w.webContents.send("pill", { unhover: true });
   w.showInactive();
@@ -1909,7 +1915,7 @@ function raiseGuide(w) {
 let replaceTimer = null;
 /** Blip should be on the screen and is not (the pill or his resting window gone, hidden or not where it belongs): put back. */
 function keepBlipInSight() {
-  if (!pillOn()) return;
+  if (quitting || !pillOn()) return;
   if (!pillWin || pillWin.isDestroyed()) { replaceFloating(); return; }
   if (pillWin.webContents.isLoading()) return;
   const want = pillBounds(screen.getDisplayMatching(pillWin.getBounds())), b = pillWin.getBounds();
@@ -2626,6 +2632,22 @@ function loginStart() {
     log: startLog,
   }));
 }
+let twoCopies = null;
+/** The site's copy and the Microsoft Store's, both on this Windows computer: one of them at a time (oneCopy.js). */
+function otherCopy() {
+  return twoCopies || (twoCopies = createOneCopy({
+    kind: process.windowsStore ? "store" : "site",
+    address: (kind) => `\\\\.\\pipe\\x0bot-${kind}-${crypto.createHash("sha256").update(os.homedir().toLowerCase()).digest("hex").slice(0, 16)}`,
+    byHand: () => !startedHidden() || !!appWin,
+    card: () => ({ signedIn: signedIn() || keeper.has(), openedAt: localState.openedAt }),
+    inUse: () => (appWin && !appWin.isDestroyed() && appWin.isVisible() ? "window" : updateBusy()),
+    leave: leaveNow,
+    log: startLog,
+  }));
+}
+/** This copy goes and the other one stays. A staged update waits for another quit: put in now, its installer would close every
+ *  "X0 Bot.exe" there is, the other copy's too. */
+function leaveNow() { quitInstall = "done"; quitting = true; app.quit(); }
 /** Where Blip is, for start.log: his window (resting, or the pill's) as the system has it. */
 function blipSeen() {
   if (!pillOn()) return "the pill is switched off";
@@ -2644,7 +2666,7 @@ function setLocal(key, value) {
     // Back in the state dictation is in. A "done" or an error from before it
     // was hidden is over; shown again, it read as news.
     if (value) pill(pillState === "listening" || pillState === "writing" ? pillState : "rest");
-    else hidePill();
+    else { hidePill(); updateRest(); }     // (and from the edge, when that is where he rests)
   }
   if (key === "tap") pillSend({ hint: pillHint() });
   // Another key picked in Settings: bound now, no restart.
@@ -3281,7 +3303,7 @@ function toggleDictation() {
   // conversation (desktop.agent.thread) is not ended by it: it stops
   // listening, and listens again once the dictation is over (ask.js
   // dictationStarts).
-  if (!recording && ask && (ask.active() || ask.shown())) ask.dictationStarts();
+  if (!recording && ask) ask.dictationStarts();
   if (!recording) { talk.end("dictation"); winVoice.end("dictation"); }
   recording = !recording;
   if (recording) {
@@ -4209,6 +4231,7 @@ function setupAsk() {
       // Ask's own window has him for as long as its question lasts: he does not go and rest at the edge meanwhile.
       const was = askHoldsBlip;
       askHoldsBlip = !!(away && o && o.held);
+      blipOut = !!away;
       // Handed back: a question was a use, and the clock to the edge starts again from its end.
       if (was && !askHoldsBlip) restSince = Date.now();
       pillSend({ blipAway: !!away, blipHeld: askHoldsBlip });
@@ -4778,6 +4801,12 @@ if (primaryInstance) {
   });
 }
 
+// A MAC HAS NO SECOND COPY TO SAY SO: the app opened while it runs (a click on it in Applications, in Launchpad) is told to the
+// one that runs, here. Unheard, a click after a start with the computer opened nothing: Blip was there, and no window came.
+app.on("activate", () => {
+  if (primaryInstance && app.isReady()) { try { openAppWindow(); } catch { /* the tray is still there */ } }
+});
+
 // ---- tulmi:// links (which screen a link may open: links.js) -----------------
 let pendingLink = null;
 function openFromLink(raw) {
@@ -4842,7 +4871,7 @@ function watchForUninstall() {
   return false;
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // The second copy is on its way out (app.quit above), but `ready` can still
   // fire for it — and past this line it would build a tray, find its own
   // hotkey "taken by another app", and write a fallback into config.json.
@@ -4858,6 +4887,11 @@ app.whenReady().then(() => {
   // builds get this from the installer; saying it here covers the unpackaged
   // run too, and costs nothing when it is already right.
   if (process.platform === "win32") app.setAppUserModelId(LOGIN_NAME);
+  const updatedNow = afterUpdateLaunch();
+  // THE OTHER WINDOWS COPY (the site's, the Store's) RUNNING ALREADY: one of the two goes, before anything of this one is up,
+  // or there would be two Blips and every press of the key pasted twice (oneCopy.js). Not after an update's own restart, which
+  // leaves things as they were.
+  if (process.platform === "win32" && app.isPackaged && await otherCopy().start(!updatedNow.relaunched)) { leaveNow(); return; }
   // Menu-bar / tray-only app — no dock icon on macOS.
   if (process.platform === "darwin" && app.dock) app.dock.hide();
 
@@ -4966,10 +5000,12 @@ app.whenReady().then(() => {
   // one, and it is the launch that most needs the server's current answer —
   // it may run for days. The cache already answered for the moments before
   // this lands, and the timer keeps asking after it.
-  // The first launch after a silent update: one quiet notice, and the window
-  // only if it was up (silentUpdate.js). Before checkForUpdate, which it informs.
   powerMonitor.on("shutdown", () => { systemEnding = true; });   // macOS, Linux
-  const updatedNow = afterUpdateLaunch();
+  // The first launch after a silent update: one quiet notice, and the window
+  // only if it was up (silentUpdate.js).
+  if (updatedNow.updated && bool("desktop.update.notice", true)) {
+    try { notify(txt("desktop.notify.updated", "Updated to {version}.", { version: updatedNow.updated }), null, { silent: true }); } catch { /* best effort */ }
+  }
   const heard = refreshBoot();
   void heard.then(scheduleBootRefresh);
   // INTO THE COMPUTER'S LIST OF WHAT TO START, once, unless they said no (loginStart.js): after the server's first answer, which
@@ -5152,4 +5188,6 @@ app.on("will-quit", () => {
   globalShortcut.unregisterAll();
   try { uiohookRef?.stop(); } catch { /* already stopped */ }
   try { driver.stop(); } catch { /* not running */ }
+  // The keys are let go: the other Windows copy, waiting for this one to be gone, may take them.
+  if (twoCopies) twoCopies.stop();
 });

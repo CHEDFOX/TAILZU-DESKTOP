@@ -8,6 +8,7 @@
 // record, the app, the field, the screen around it, stop, cancel), every
 // clipboard write, and every paste keystroke.
 const fs = require("node:fs");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -149,8 +150,14 @@ function mainProcess(o = {}) {
       return o.caret ? o.caret() : Promise.resolve(answer());
     },
   };
+  // Windows' named pipes are sockets in a folder here: this app's own, or one that two copies in a test share (o.pipes).
+  const pipe = (at) => path.join(o.pipes || dir, String(at).replace(/^.*\\/, ""));
+  const pipes = {
+    createServer: (f) => { const s = net.createServer(f), listen = s.listen.bind(s); s.listen = (at, cb) => listen(pipe(at), cb); return s; },
+    connect: (at) => net.connect(pipe(at)),
+  };
   const fakes = {
-    electron, child_process: childProcess, "../context/frontApp.js": frontApp, "../agent/driver/driver.js": driver,
+    electron, net: pipes, child_process: childProcess, "../context/frontApp.js": frontApp, "../agent/driver/driver.js": driver,
     "../context/screenRead.js": { readScreen: async () => "Sam: are we still on for Friday?" },
     "./updater.js": { canSelfUpdate: () => false, update: async () => ({ ok: false }) },
     // No socket leaves the tests: each one main opens is a fake the test speaks the server's half on.

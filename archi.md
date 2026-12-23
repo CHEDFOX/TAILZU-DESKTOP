@@ -355,6 +355,7 @@ holds checks of the repository as a whole.
 | Runner (Xode jobs) | `src/runner/` (entry `index.js`); `main.js` "Tailzu Code on this computer" |
 | Updater | `src/main/updater.js`; `main.js` "Updates"; `sdui/paying.js` installUpdate |
 | Start with the computer | `src/main/loginStart.js`; `main.js` "Started with the computer"; `native/TzStart.cs`, `build/startup-task.xml` (the Store copy) |
+| One copy at a time on a Windows computer with both | `src/main/oneCopy.js`; `main.js` `otherCopy()` |
 | Native helpers | `native/` (build: `npm run tzax|tzocr|tzkey|audiotap`, output in `build/`) |
 | Packaging and release | `package.json` `build`; `build/`; `.github/workflows/build.yml`; `RELEASE.md`; `docs/microsoft-store.md` |
 

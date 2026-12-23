@@ -6,7 +6,7 @@ name: login-check
 on:
   push:
     branches: ["claude/**"]
-    paths: ["src/main/loginStart.js", "native/TzStart.cs", "build/startup-task.xml", "build/installer.nsh", "scripts/build-tzstore.js", "scripts/loginCheck.js", ".github/workflows/login-check.yml"]
+    paths: ["src/main/loginStart.js", "src/main/oneCopy.js", "native/TzStart.cs", "build/startup-task.xml", "build/installer.nsh", "scripts/build-tzstore.js", "scripts/loginCheck.js", ".github/workflows/login-check.yml"]
   workflow_dispatch: {}
 jobs:
   windows:
@@ -43,6 +43,12 @@ jobs:
         env:
           LOGIN_CHECK_DIR: ${{ runner.temp }}\login-check
         run: node scripts/loginCheck.js store
+      - name: Both on one computer
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        env:
+          LOGIN_CHECK_DIR: ${{ runner.temp }}\login-check
+        run: node scripts/loginCheck.js both
       - uses: actions/upload-artifact@v4
         if: always()
         with:

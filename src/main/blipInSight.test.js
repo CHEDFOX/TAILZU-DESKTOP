@@ -168,3 +168,55 @@ test("a Mac is asked whether it started the app, but never from a copy outside A
   assert.deepStrictEqual(await start(false), { asked: 0, window: true });
   assert.strictEqual((await start(false, { autoStart: true })).window, false, "unless they turned it on themselves");
 });
+
+/** Resting at the screen's edge, in his own window there. */
+async function atTheEdge(p) {
+  p.fromPill("pill:action", "start"); p.fromPill("pill:action", "cancel");
+  assert.ok(await until(() => p.win(REST) && p.win(REST).isVisible()), "at the edge");
+}
+const EDGE = { "bots.app": true, "desktop.pill.replaceMs": 1, "desktop.rest.afterMs": 0, "desktop.rest.walkMs": 0 };
+
+test("quit, and held while an update goes in: neither he nor his strip comes back on the screen", async () => {
+  const main = fs.readFileSync(path.join(__dirname, "main.js"), "utf8");
+  // An update staged, which takes its time.
+  const p = onWindows({ args: ["--hidden"], flags: EDGE, source: main + "\nglobalThis.stageUpdate = () => { silentUpdater = { atQuit: () => new Promise(() => {}) }; };" });
+  try {
+    await p.ready();
+    await atTheEdge(p);
+    globalThis.stageUpdate();
+    p.tray().find((i) => /^Quit/.test(i.label || "")).click();
+    let held = false;
+    p.app.emit("before-quit", { preventDefault: () => { held = true; } });
+    assert.ok(held, "the quit waits for it");
+    const seen = () => [PILL, REST].filter((f) => p.win(f) && p.win(f).isVisible());
+    assert.deepStrictEqual(seen(), []);
+    p.screen.emit("display-metrics-changed");
+    await sleep(60);
+    assert.deepStrictEqual(seen(), []);
+  } finally { delete globalThis.stageUpdate; p.close(); }
+});
+
+test("\"Show the pill\" off takes him away from the edge too, and on brings him back", async () => {
+  const p = onWindows({ args: ["--hidden"], flags: EDGE });
+  try {
+    await p.ready();
+    await atTheEdge(p);
+    const row = () => p.tray().find((i) => i.label === "Show the pill");
+    row().click({ checked: false });
+    assert.ok(await until(() => !p.win(REST).isVisible() && !p.win(PILL).isVisible()));
+    row().click({ checked: true });
+    assert.ok(await until(() => p.win(REST).isVisible() || p.win(PILL).isVisible()));
+  } finally { p.close(); }
+});
+
+test("a Mac: a click on the app while it runs unseen opens its window", async () => {
+  const p = mainProcess({ process: { platform: "darwin", argv: ["X0 Bot"] }, app: {
+    isInApplicationsFolder: () => true, getLoginItemSettings: () => ({ wasOpenedAtLogin: true, openAtLogin: true, status: "enabled" }), setLoginItemSettings() {},
+  } });
+  try {
+    await p.ready();
+    assert.strictEqual(p.win(APP), undefined, "started with the computer");
+    p.app.emit("activate", {}, false);
+    assert.ok(p.win(APP));
+  } finally { p.close(); }
+});

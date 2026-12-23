@@ -42,7 +42,8 @@ function computer(o = {}) {
     },
     isInApplicationsFolder: () => c.mac.inApps,
   };
-  const execFile = (exe, args, opts, cb) => setImmediate(() => {
+  // (c.slow: what the programs asked take, in ms.)
+  const execFile = (exe, args, opts, cb) => (c.slow ? (f) => setTimeout(f, c.slow) : setImmediate)(() => {
     if (/TzStart\.exe$/.test(exe)) {
       const step = args[0];
       c.asked.push(step);
@@ -68,7 +69,7 @@ function computer(o = {}) {
       autostart: c.autostart, argv: ["/tmp/.mount_TailzuXyZ/tailzu-desktop"].concat(c.argv || []),
       helper: store && o.helper !== "" ? "C:\\Program Files\\WindowsApps\\x\\app\\resources\\TzStart.exe" : "",
       choice: () => c.said, byDefault: () => c.byDefault, hidden: () => c.hidden, load: () => c.kept, save: (v) => { c.kept = v; },
-      changed: () => { c.changes++; }, refused: () => { c.refusals++; }, log: (l) => c.logs.push(l),
+      changed: () => { c.changes++; if (c.told) c.told(); }, refused: () => { c.refusals++; }, log: (l) => c.logs.push(l),
     });
     if (c.front) void c.s.refresh();
     return c.s.atStart();
@@ -241,6 +242,27 @@ test("Windows: the switch writes, takes Windows' off away when turned on, and sh
   assert.strictEqual(c.run[LOGIN_NAME], QUOTED);
 });
 
+test("the switch goes where it is put and stays there: what was read before the press, or by an earlier one, is not shown", async () => {
+  for (const c of [win({ slow: 5 }), storeCopy({ slow: 5 }), win({ slow: 5, run: { [LOGIN_NAME]: QUOTED } })]) {
+    await c.start();
+    for (const on of [false, true, false]) {
+      const seen = [];
+      c.told = () => seen.push(c.s.shown());
+      void c.s.refresh();             // the click brings the window to the front…
+      await new Promise((r) => setTimeout(r, 1));
+      await c.flip(on);               // …and is on the switch
+      await c.s.refresh();
+      assert.deepStrictEqual(seen, [on]);
+    }
+    // Pressed again and again while the first is still being written.
+    const seen = [];
+    c.told = () => seen.push(c.s.shown());
+    void c.flip(true); void c.flip(false); await c.flip(true);
+    assert.deepStrictEqual(seen, [true, false, true]);
+    assert.strictEqual(c.s.shown(), true);
+  }
+});
+
 // ---- Windows, the Microsoft Store's copy ------------------------------------------------------------------------------
 test("the Store: the package's task is turned on once for someone who never said, or who had said yes in an older copy", async () => {
   for (const said of [undefined, true]) {
@@ -278,21 +300,23 @@ test("the Store: a no is left alone, and the switch says where only the person c
   assert.strictEqual(d.refusals, 0);
 });
 
-test("the Store: with the site's copy starting too, one Blip is enough; its note is not the Store copy's", async () => {
-  const c = storeCopy({ run: { [LOGIN_NAME]: QUOTED } });
-  await c.start();
-  assert.strictEqual(c.task, "Disabled");
-  // The site's copy no longer starts (turned off, or uninstalled): this one does.
-  await c.start({ approved: { [LOGIN_NAME]: OFF } });
-  assert.strictEqual(c.task, "Enabled");
-  // Asked for: both, then.
-  const d = storeCopy({ said: true, run: { [LOGIN_NAME]: QUOTED } });
-  await d.start();
-  assert.strictEqual(d.task, "Enabled");
-  // The first launch brings over the site's copy's desktop-state.json, what it remembers of the Run key with it.
-  const e = storeCopy({ kept: { where: "run", on: true, version: "0.4.9" } });
-  await e.start();
-  assert.strictEqual(e.task, "Enabled");
+test("the Store: beside the site's copy it has its own place; a no said to that one in Windows' list comes over with its files", async () => {
+  // The first launch brings over the site's copy's config.json and desktop-state.json, what it remembers of the Run key with it.
+  for (const said of [undefined, true]) {
+    const c = storeCopy({ said, run: { [LOGIN_NAME]: QUOTED }, kept: { where: "run", on: true, version: "0.4.9" } });
+    await c.start();
+    assert.strictEqual(c.task, "Enabled");
+    const d = storeCopy({ said, kept: { where: "run", on: false, version: "0.4.9" } });
+    await d.start(); await d.start(); await d.start({ version: "0.4.11" });
+    assert.strictEqual(d.task, "Disabled", "turned off there, it is not turned on here");
+    assert.strictEqual(d.s.shown(), false);
+    await d.flip(true);
+    assert.strictEqual(d.task, "Enabled", "until the switch says so");
+    // Not a no: the site's copy could not get into the list.
+    const e = storeCopy({ said, kept: { where: "run", on: false, version: "0.4.9", tried: 2 } });
+    await e.start();
+    assert.strictEqual(e.task, "Enabled");
+  }
 });
 
 test("the Store: no answer from the helper changes nothing and is not taken for off", async () => {
