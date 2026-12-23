@@ -38,9 +38,10 @@ function cardWindow(flags) {
   const noop = () => {};
   const g = {
     console, Promise, JSON, Object, Array, String, Number, Math: Object.create(Math, Object.getOwnPropertyDescriptors(Math)), Date, RegExp, Error, Set, Map, Proxy, Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, URLSearchParams,
-    isFinite, parseFloat, parseInt, performance: { now: () => clock }, setInterval: noop, clearInterval: noop, clearTimeout: noop,
-    // Its timers run on the same clock, as the frames pass.
+    isFinite, parseFloat, parseInt, performance: { now: () => clock }, clearInterval: noop, clearTimeout: noop,
+    // Its timers run on the same clock, between the frames.
     setTimeout: (f, ms) => { queue.push({ at: clock + (ms || 0), f }); return queue.length; },
+    setInterval: (f, ms) => { queue.push({ at: clock + ms, f, every: ms }); return queue.length; },
     location: { search: "?layer=card" }, innerWidth: W, innerHeight: H, devicePixelRatio: 1, matchMedia: () => ({ matches: false, addEventListener: noop }), addEventListener: noop,
     requestAnimationFrame: (f) => { g.__frame = f; return 1; }, cancelAnimationFrame: noop,
     ResizeObserver: class { observe() {} }, MutationObserver: class { observe() {} }, localStorage: { getItem: () => null, setItem: noop },
@@ -59,13 +60,20 @@ function cardWindow(flags) {
   run("{ const p = bodyPerformer(), cell = p.cell; cell(14); p.cell = () => {}; }");
   // The card's box on the page is where the page's own frame put it (its transform).
   get("card").getBoundingClientRect = () => { const v = run("({ v: visible(LIFE) })").v; return v ? { left: v.left, top: v.top, right: v.right, bottom: v.bottom, width: v.width, height: v.height } : { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; };
-  const step = () => {
-    clock += FRAME;
-    for (const q of queue.filter((x) => x.at <= clock)) { queue = queue.filter((x) => x !== q); q.f(); }
+  const step = (ms) => {
+    const next = clock + (ms || FRAME);
+    for (;;) {
+      const due = queue.filter((x) => x.at <= next).sort((a, b) => a.at - b.at)[0];
+      if (!due) break;
+      clock = Math.max(clock, due.at);
+      if (due.every) due.at += due.every; else queue = queue.filter((x) => x !== due);
+      due.f();
+    }
+    clock = next;
     const f = g.__frame; g.__frame = null; if (f) f();
     return run("({ ball: BODY.ball, plug: BODY.plug, x: BODY.x, H: BODY.H, k: LIFE.tether, dir: BODY.lines.length ? 1 : 0, line: BODY.lines.length ? BODY.lines[BODY.lines.length - 1].p : null, move: bodyPerf ? bodyPerf.name : '', card: card.classList.contains('on') ? { l: VIS.left, r: VIS.right, t: VIS.top, b: VIS.bottom } : null })");
   };
-  return { run, sent, step, tell: (m) => tell(m), frames: (n, each) => { for (let i = 0; i < n; i++) { const s = step(); if (each) each(s, i); } }, shapeAt: (at) => { let r = null; for (const s of sent) if (s.at <= at) r = s.r; return r; }, now: () => clock };
+  return { run, sent, step, tell: (m) => tell(m), frames: (n, each, ms) => { for (let i = 0; i < n; i++) { const s = step(ms); if (each) each(s, i); } }, shapeAt: (at) => { let r = null; for (const s of sent) if (s.at <= at) r = s.r; return r; }, now: () => clock };
 }
 
 /** Points along the drawn line. */
@@ -73,11 +81,12 @@ const along = ([a, b, c, d]) => Array.from({ length: 41 }, (_, i) => { const u =
 const inside = (p, parts) => parts.some((r) => p[0] >= r.x && p[0] <= r.x + r.w && p[1] >= r.y && p[1] <= r.y + r.h);
 
 /** Everything a question does with the card up, each for `secs`: `each(state, name)` on every frame of it. */
-function question(page, secs, each) {
+function question(page, secs, each, ms) {
   page.tell({ type: "show", state: "listening", app: "Notepad" });
   page.frames(90);
+  if (ms) page.frames(3, null, ms);
   const parts = { listening: "", thinking: "setState('thinking')", speaking: "setState('showing'); blipSpeaking = true", waiting: "blipSpeaking = false" };
-  for (const [name, code] of Object.entries(parts)) { if (code) page.run(code); page.frames(Math.round(secs * 60), (s) => each(s, name)); }
+  for (const [name, code] of Object.entries(parts)) { if (code) page.run(code); page.frames(Math.round(secs * 1000 / (ms || FRAME)), (s) => each(s, name), ms); }
 }
 
 test("the antenna is one line from his ball to the card, and all of it is in the window's shape, wherever he walks", () => {
@@ -96,6 +105,20 @@ test("the antenna is one line from his ball to the card, and all of it is in the
     }
   });
   assert.ok(n > 7000 && furthest > 60, `he walked (${Math.round(furthest)} px aside)`);
+});
+
+test("on a computer slow with its frames it is not cut out between them", () => {
+  // The shape is sent by a timer too (messages.js), with nothing new drawn: what is on the screen then is still the last frame.
+  const page = cardWindow(), slow = 400;
+  let was = null, n = 0;
+  question(page, 12, (s, name) => {
+    if (was) for (const sent of page.sent.filter((x) => x.at > page.now() - slow && x.at < page.now())) {
+      for (const p of along(was.line)) assert.ok(inside(p, sent.r), `${name}: ${p.map(Math.round)}, still on the screen, is cut out by ${JSON.stringify(sent.r)}`);
+      n++;
+    }
+    was = s;
+  }, slow);
+  assert.ok(n > 5, `the shape was sent between frames (${n} times)`);
 });
 
 test("it moves with him in one flow: no jump of its end from one frame to the next, and it stands over him", () => {

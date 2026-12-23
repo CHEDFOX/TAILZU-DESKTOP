@@ -25,6 +25,9 @@ if (process.env.GUIDE_DRAWS_SCALE) app.commandLine.appendSwitch("force-device-sc
 // As the app does it from 0.4.1464 (main.js startupOptions, desktop.win.noOcclusion): Windows may not judge our windows covered.
 // GUIDE_DRAWS_OCCLUSION=1 leaves Chromium's own check on, as every build before it had.
 if (process.platform === "win32" && process.env.GUIDE_DRAWS_OCCLUSION !== "1") app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+// With motion reduced, Blip stands where he is, as he should, and a Windows server has it reduced: here he has to walk.
+// GUIDE_DRAWS_REDUCED=1 looks at him as somebody who asked for less motion sees him.
+app.commandLine.appendSwitch(process.env.GUIDE_DRAWS_REDUCED === "1" ? "force-prefers-reduced-motion" : "force-prefers-no-reduced-motion");
 const OUT = process.env.GUIDE_DRAWS_DIR || path.join(os.tmpdir(), "guide-draws");
 fs.mkdirSync(OUT, { recursive: true });
 const LOG = path.join(OUT, "guide-draws.log");
@@ -261,8 +264,9 @@ async function main() {
    * one place it sliced the antenna off as soon as he stepped aside. Read from the screen alone (he has moved on by the time
    * a second picture is taken): from the card's lower edge down, every line of pixels has to have some of it, and next to
    * where the line above had it. Looked at over and over as he goes; he must have been well aside in some of them.
+   * `slow`: on a computer slow with its frames, one every so many milliseconds; the shape is sent between them too.
    */
-  async function antenna(label, looks) {
+  async function antenna(label, looks, slow) {
     say(`-- ${label}`);
     for (const w of guideWins()) { try { w.destroy(); } catch { /* gone */ } }
     await sleep(300);
@@ -277,12 +281,15 @@ async function main() {
     if (!w) { results.push(false); say(`FAIL  ${label} (no window to look at)`); return; }
     const page = (code) => w.webContents.executeJavaScript(code);
     // Answering out loud, as speech.js has it while a voice plays: he walks up and down.
+    if (slow) await page(`{ const at = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => setTimeout(() => at(f), ${slow}); } true`);
     await page("setState('showing'); blipSpeaking = true; wake(); true");
     await sleep(1200);
+    // Standing where he is (motion reduced), he is not looked for aside.
+    const still = await page("reduced");
     let broken = 0, aside = 0, unread = 0;
     // (More looks when he happens not to have gone far in the first ones: they would prove nothing.)
     let seen = 0;
-    for (let i = 0; i < looks * 2 && (i < looks || aside <= 25); i++) {
+    for (let i = 0; i < looks * 2 && (i < looks || (aside <= 25 && !still)); i++) {
       seen++;
       await sleep(600);
       const at = await page("({ x: BODY.x, ball: BODY.ball, bottom: card.getBoundingClientRect().bottom })");
@@ -309,14 +316,18 @@ async function main() {
       if (last !== null) aside = Math.max(aside, Math.abs(last / k - wb.width / 2));
       if (missing > 1 || apart) { broken++; say(`      look ${i + 1}: ${missing} of ${height} lines have none of it, ${apart} step aside; he is at ${Math.round(at.x)}`); }
     }
-    const ok = !broken && aside > 25;
+    const ok = !broken && (aside > 25 || still);
     if (unread === seen) say(`warn  ${label} (the screen could not be read here, or shows no window's clear parts as clear)`);
-    else { results.push(ok); say(`${ok ? "ok  " : "FAIL"}  ${label}: whole in ${seen - broken - unread} of ${seen - unread} looks, up to ${Math.round(aside)} px aside`); }
+    else { results.push(ok); say(`${ok ? "ok  " : "FAIL"}  ${label}: whole in ${seen - broken - unread} of ${seen - unread} looks, up to ${Math.round(aside)} px aside${still ? " (motion reduced: he stands still)" : ""}`); }
     await look(`${label}: him and the card`, w, { min: 2500 });
     await page("blipSpeaking = false; true");
     await putAway();
   }
-  if (wanted("antenna")) await antenna("the antenna to the card as he walks", Number(process.env.GUIDE_DRAWS_LOOKS) || 10);
+  if (wanted("antenna")) {
+    const looks = Number(process.env.GUIDE_DRAWS_LOOKS) || 10;
+    await antenna("the antenna to the card as he walks", looks);
+    await antenna("the antenna to the card, on a slow computer", looks, 300);
+  }
 
   if (wanted("as shipped")) await cases("as shipped");
   // The same with the card's window not shaped (clicks then go by the pointer instead): is the shape what hides him?

@@ -26,7 +26,7 @@ const BODY = {
   lift: 0, liftV: 0,   // up in the air (dropping in from the screen's edge), and falling
   ball: null,          // his antenna's ball on the page, this frame
   plug: null, plugV: 0, // how far along the card's bottom edge his antenna is plugged in (x on the page), and its speed
-  lines: [],           // the antenna's line up to the card as drawn in the last moment, for the window's shape (bodyLineBox)
+  lines: [],           // the antenna's line up to the card, as the last frames drew it, for the window's shape (bodyLineBox)
   lastT: 0,
   hidden: false,       // his window is on its way to where Blip is: nothing of him drawn yet
   neckAt: 0,           // when he next stretches his neck
@@ -164,11 +164,13 @@ function drawBody(t, ms, dt, rc, o) {
   ctx.restore();
   BODY.ball = r && r.ball ? [x + (r.ball[0] - x) * fk, r.ball[1]] : null;
   stepPlug(dt, hangs > .02);
+  let line = false;
   if (rc && S.cur && BODY.ball) {
     // Which way his antenna runs at its ball, turned with him.
     const d = r.dir || [0, -1], dl = Math.hypot(d[0] * fk, d[1]) || 1;
-    drawBodyReach(BODY.ball, [attachX(S.cur), S.cur.y + S.cur.h - K.num("desktop.guide.antennaPlugIn", 10)], H, o.tether, [d[0] * fk / dl, d[1] / dl]);
+    line = drawBodyReach(BODY.ball, [attachX(S.cur), S.cur.y + S.cur.h - K.num("desktop.guide.antennaPlugIn", 10)], H, o.tether, [d[0] * fk / dl, d[1] / dl]);
   }
+  if (!line) lineDrawn(null);
   bodyAfterFrame(t);
 }
 
@@ -193,15 +195,15 @@ function stepPlug(dt, up) {
 }
 
 /** His antenna, on from its ball up into the card: one line, the ball a joint in it, the card plugged onto its end. It
- *  goes on the way the antenna runs into the ball (`dir`) and comes into the card from straight below: no corner. */
+ *  goes on the way the antenna runs into the ball (`dir`) and comes into the card from straight below: no corner. False
+ *  while there is none (it has not started up, or is all the way back). */
 function drawBodyReach(from, card, H, k, dir) {
   const kk = clamp(k);
-  if (kk < .02) return;
+  if (kk < .02) return false;
   const to = [from[0] + (card[0] - from[0]) * kk, from[1] + (card[1] - from[1]) * kk];
   const L = Math.hypot(to[0] - from[0], to[1] - from[1]), d = dir || [0, -1];
   const c1 = [from[0] + d[0] * L * .38, from[1] + d[1] * L * .38], c2 = [to[0], to[1] + L * .38];
-  BODY.lines.push({ at: now(), p: [from, c1, c2, to] });
-  if (BODY.lines.length > 60) BODY.lines.shift();
+  lineDrawn([from, c1, c2, to]);
   const bots = BOTS(), ink = "rgba(15,13,11,.94)", pale = "#F3E2C6";
   const line = () => { ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], to[0], to[1]); ctx.stroke(); };
   ctx.save();
@@ -221,19 +223,30 @@ function drawBodyReach(from, card, H, k, dir) {
   // On its way up, the end leads with a ball of its own; there, it is under the card.
   if (kk < .98) { ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(to[0], to[1], br + 1.2, 0, TAU); ctx.fill(); ctx.fillStyle = pale; ctx.beginPath(); ctx.arc(to[0], to[1], br, 0, TAU); ctx.fill(); }
   ctx.restore();
+  return true;
 }
 
 /**
- * THE ANTENNA'S LINE, FOR HIS WINDOW'S SHAPE (messages.js companionParts): the box round all of it as it was drawn in the last
- * tenth of a second, with room to spare. Null with no line. Windows shows nothing outside the shape, and what is on the
- * screen is a frame or two behind it: cut to a strip in one place, the line was sliced off beside it wherever he walked.
+ * THE ANTENNA'S LINE, FOR HIS WINDOW'S SHAPE (messages.js companionParts): the box round all of it as it is on the screen, with
+ * room to spare. Null with no line. Windows shows nothing outside the shape, and what is on the screen is a frame or two behind
+ * what was drawn: cut to a strip in one place, the line was sliced off beside it wherever he walked.
+ * A line is on the screen until the next frame has taken its place there (LINE_SEEN_MS after that one was drawn), so the last one
+ * drawn is there however long ago that was. The shape is sent between frames too (messages.js), and on a computer that is slow with
+ * them, a line forgotten by its age was cut out of the window with nothing drawn in its place: the antenna broke in the middle.
  */
 const LINE_SEEN_MS = 100, LINE_ROOM = 12;
+/** What this frame drew of it: its four points, or null for no line. */
+function lineDrawn(p) {
+  const L = BODY.lines;
+  if (!p && (!L.length || !L[L.length - 1].p)) return;
+  L.push({ at: now(), p });
+  if (L.length > 60) L.shift();
+}
 function bodyLineBox() {
-  const since = now() - LINE_SEEN_MS;
-  while (BODY.lines.length && BODY.lines[0].at < since) BODY.lines.shift();
+  const L = BODY.lines, since = now() - LINE_SEEN_MS;
+  while (L.length > 1 && L[1].at < since) L.shift();
   let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
-  for (const { p } of BODY.lines) for (const [x, y] of p) { l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
+  for (const { p } of L) for (const [x, y] of p || []) { l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
   // (A curve of this kind is never outside the four points it is drawn from.)
   return l <= r ? { x: l - LINE_ROOM, y: t - LINE_ROOM, w: r - l + 2 * LINE_ROOM, h: b - t + 2 * LINE_ROOM } : null;
 }
