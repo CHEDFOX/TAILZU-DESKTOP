@@ -2501,7 +2501,7 @@ function buildMenu() {
     },
     ...(bool("desktop.wake.allowed", true) ? [{
       // Call Blip by voice (dictation/wake): its own switch, off until the person turns it on.
-      label: txt("desktop.tray.wakeVoice", "Wake on your voice"),
+      label: txt("desktop.tray.wakeVoice", "Wake on your voice") + (cfg.wake === true && wakeSays() ? ` (${wakeSays()})` : ""),
       type: "checkbox", checked: cfg.wake === true,
       click: (item) => setLocal("wake", item.checked), row: "wakeVoice",
     }] : []),
@@ -2952,6 +2952,8 @@ function localSettings() {
     pill: cfg.pill !== false, pauseFlush: cfg.pauseFlush !== false, autoStart: loginStart().shown(),
     // Call Blip by voice (dictation/wake): the switch, and whether this build has it and the server allows it.
     wake: cfg.wake === true, wakeReady: bool("desktop.wake.allowed", true),
+    // What it is doing, in a few words, while it is on and not simply listening ("getting ready", "can't use the microphone").
+    wakeSays: cfg.wake === true ? wakeSays() : "",
     live: !!cfg.live, tap: one ? cfg.tap !== false : !!cfg.tap && tapActive, tapKeys: one ? [] : cfg.tapKeys.slice(),
     hotkey: one || prettyKey(cfg.hotkey), hold: one ? true : !!cfg.hold && holdActive, holdKey: one || cfg.holdKey,
     // No notes chord with the one key (bindHotkeys is not asked for one): the window says "take notes" with the key instead.
@@ -4163,6 +4165,9 @@ function setupAsk() {
     dictating: () => recording,
     // The names it answers to: its own, Blip, and theirs for it.
     names: () => wakeNames(),
+    // A question "hey Blip" opened: its words without the call, and that it was a real one (the brake, wake.js).
+    dropCall: (text) => wakeListener.dropCall(text),
+    calledAndAsked: () => { wake.used(); },
     // The one key as bound ("Fn"): what its cards tell the person to press.
     oneKey: () => oneKeyBound,
     // The card's button when the Mac has not let Tailzu see the screen; none
@@ -4274,6 +4279,8 @@ function setupAsk() {
 // A talk turn is recorded as a question is: talk.js takes its own sessions first.
 // The window's own voice takes its sessions before either.
 ipcMain.on("ask-audio", (e, p) => { if (isFrom(e, recorderWin) && !winVoice.audioIn(p) && !talk.audioIn(p) && ask) ask.audioIn(p); });
+// A question "hey Blip" opened: what was said before the recorder's own microphone did (dictation/wake).
+ipcMain.handle("ask-head", (e, p) => (isFrom(e, recorderWin) && p && Number.isFinite(p.until) ? wakeListener.tail(p.until) : null));
 ipcMain.on("ask-pause", (e, p) => { if (isFrom(e, recorderWin) && !winVoice.paused(p) && !talk.paused(p) && ask) ask.paused(p); });
 // The live stream's final text for a question, after (or before) its clip.
 ipcMain.on("ask-text", (e, p) => { if (isFrom(e, recorderWin) && !winVoice.textIn(p) && !talk.textIn(p) && ask) ask.textIn(p); });
@@ -5085,12 +5092,14 @@ const { createWakeListener } = require("../dictation/wake/listenerWin.js");
 const { makeModelStore } = require("../dictation/wake/model.js");
 
 const wake = makeWake({
-  settings: {
+  // Read at each use: the server's own values can come after this line has run.
+  settings: () => ({
     minHeard: num("desktop.wake.minHeard", 0.45), sureHeard: num("desktop.wake.sureHeard", 0.85),
     confirmMs: num("desktop.wake.confirmMs", 1600), cooldownMs: num("desktop.wake.cooldownMs", 2500),
-    restAfter: num("desktop.wake.restAfter", 4), watchMs: num("desktop.wake.watchMs", 60000),
-    restMs: num("desktop.wake.restMs", 600000),
-  },
+    // Named anew: the old brake (restAfter, restMs) counted one call several times over, and went deaf for ten minutes.
+    falseStarts: num("desktop.wake.falseStarts", 4), watchMs: num("desktop.wake.falseWatchMs", 120000),
+    falseRestMs: num("desktop.wake.falseRestMs", 60000),
+  }),
 });
 
 /** Whether the machine is locked or asleep, the way the notices already ask. Unknown counts as locked: the safe way round. */
@@ -5137,6 +5146,23 @@ async function wakeSpeech() {
   return wakeSummon();
 }
 
+/**
+ * Why a call would not be heard now, in a few words for the tray and Settings; "" while it listens, or is only waiting for
+ * a dictation or a question to be over. It used to fail without a word: a model that would not download, or a microphone
+ * the computer refuses, looked like a feature that does not work.
+ */
+function wakeSays() {
+  const st = wakeListener.state();
+  if (st.phase === "downloading" || st.phase === "loading") return txt("desktop.wake.gettingReady", "getting ready");
+  if (st.phase === "error") {
+    return /NotAllowed|Permission|denied/i.test(st.error) ? txt("desktop.wake.noMic", "can't use the microphone")
+      : /NotFound|not found|NotReadable|Could not start/i.test(st.error) ? txt("desktop.wake.noDevice", "no microphone free")
+        : /model|download|fetch|network/i.test(st.error) ? txt("desktop.wake.noModel", "couldn't download, trying again")
+          : txt("desktop.wake.failed", "not working, trying again");
+  }
+  return wake.state().reason === "resting" ? txt("desktop.wake.resting", "resting a minute") : "";
+}
+
 /** The person's switch, and the server's leave for it. Signed out, nothing listens. */
 function wakeSwitch() { return cfg.wake === true && bool("desktop.wake.allowed", true) && signedIn(); }
 
@@ -5147,7 +5173,12 @@ function wakeSwitch() { return cfg.wake === true && bool("desktop.wake.allowed",
 function wakeSummon() {
   if (recording) return false;
   if ((talk && talk.active()) || (winVoice && winVoice.active())) return false;
-  if (askOn() && str("desktop.wake.does", "ask") !== "dictate") { void ask.tap({ why: "a call heard by voice" }); return true; }
+  if (askOn() && str("desktop.wake.does", "ask") !== "dictate") {
+    // The listener keeps its microphone a moment more: what is said in the same breath is the question's beginning.
+    wakeListener.hold(num("desktop.wake.holdMs", 4000));
+    void ask.tap({ why: "a call heard by voice", called: true });
+    return true;
+  }
   toggleDictation();
   return true;
 }
@@ -5167,12 +5198,19 @@ const wakeListener = createWakeListener({
  * change, so nothing can go stale; only a change reaches the window. Off: the window and its model are let go.
  */
 let wakeWasOn = false;
+let wakeSaid = "";
 function wakeTick() {
   const on = wakeSwitch();
-  if (!on) { if (wakeWasOn) wakeListener.off(); wakeWasOn = false; return; }
+  if (!on) { if (wakeWasOn) wakeListener.off(); wakeWasOn = false; wakeSaid = ""; return; }
   wakeWasOn = true;
   wake.tick();
   wakeListener.sync(wakeNow().state().on);
+  // The tray's row and the settings window say how it is, when that changes.
+  const says = wakeSays();
+  if (says !== wakeSaid) { wakeSaid = says; 
+    refreshTray();
+    try { if (appWin && !appWin.isDestroyed() && !appWin.webContents.isLoading()) appWin.webContents.send("app:config", localSettings()); } catch { /* window gone */ }
+  }
 }
 app.whenReady().then(() => { setInterval(wakeTick, Math.max(250, num("desktop.wake.tickMs", 700))); });
 

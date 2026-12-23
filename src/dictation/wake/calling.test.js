@@ -99,3 +99,17 @@ test("the listener's knob fallbacks (listenerWin.js, written out for the knob ma
   };
   for (const k of ["sounds", "greetings", "addresses", "summons", "scores", "pauseS"]) assert.deepStrictEqual(literal(k), DEFAULTS[k], k);
 });
+
+test("the question is what comes after the call, however the recogniser wrote the call", () => {
+  for (const [t, want] of [
+    ["Hey Blip, draw a circle on my screen.", "draw a circle on my screen."], ["Blip shut down the computer", "shut down the computer"],
+    ["Hey X0, what's this?", "what's this?"], ["Hey, bleep. Open Chrome", "Open Chrome"], ["OK flip open my mail", "open my mail"],
+    ["Hey buddy, can you hear me", "can you hear me"], ["Hey Blip.", ""], ["Blip!", ""], ["Hey.", ""], ["draw a star", "draw a star"],
+    ["Clipboard history", "Clipboard history"], ["", ""],
+  ]) assert.strictEqual(c.dropCall(t), want, t);
+});
+
+test("a final result says when the call was, on the recogniser's clock", () => {
+  const s = c.score({ text: "hey blip [unk]", result: [{ word: "hey", conf: 1, start: 4.1, end: 4.3 }, { word: "blip", conf: 1, start: 4.3, end: 4.7 }, { word: "[unk]", conf: 1, start: 4.8, end: 6 }] });
+  assert.deepStrictEqual([s.start, s.end, s.rest], [4.1, 4.7, 1]);
+});

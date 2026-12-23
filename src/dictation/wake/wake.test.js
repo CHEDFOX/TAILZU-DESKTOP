@@ -68,32 +68,64 @@ test("after a start it is deaf for a moment, so saying the name twice is one sta
   assert.strictEqual(w.heard(1), "fire", "and it listens again after it");
 });
 
-test("the brake: a programme that keeps saying the name makes it rest, and say why", () => {
+test("the brake: starts that nobody says a word after make it rest, and say why", () => {
   const { w, move } = rig();
-  // Each hit is loud enough to count. The cooldown swallows the fires; the brake counts them all the same.
-  for (let i = 0; i <= DEFAULTS.restAfter; i += 1) { w.heard(0.9); move(100); }
+  for (let i = 0; i < DEFAULTS.falseStarts; i += 1) { assert.strictEqual(w.heard(0.9), "fire"); move(DEFAULTS.cooldownMs + 1); }
+  assert.strictEqual(w.heard(0.9), "ignored");
   const st = w.state();
   assert.strictEqual(st.on, false);
   assert.strictEqual(st.reason, "resting");
   assert.match(st.why, /false starts/);
   assert.strictEqual(w.heard(1), "ignored");
-  // It comes back by itself.
-  move(DEFAULTS.restMs + 1);
+  // It comes back by itself, within a minute.
+  move(DEFAULTS.falseRestMs + 1);
+  assert.ok(DEFAULTS.falseRestMs <= 60000);
   assert.strictEqual(w.state().on, true);
+  assert.strictEqual(w.heard(1), "fire");
+});
+
+test("one call is heard several times over (each partial, then the final) and is one start", () => {
+  // It counted every one of those as a call: two calls in a minute, and it was deaf for ten.
+  const { w, move } = rig();
+  for (let call = 0; call < 3; call += 1) {
+    assert.strictEqual(w.heard(0.95), "fire", `call ${call + 1}`);
+    for (let i = 0; i < 4; i += 1) { move(250); assert.strictEqual(w.heard(0.95), "ignored"); }
+    move(DEFAULTS.cooldownMs);
+  }
+  assert.strictEqual(w.state().on, true);
+});
+
+test("somebody who uses it all day is never rested: a start with a question after it does not count", () => {
+  const { w, move } = rig();
+  for (let i = 0; i < 40; i += 1) { assert.strictEqual(w.heard(1), "fire", String(i)); w.used(); move(DEFAULTS.cooldownMs + 1); }
+});
+
+test("a likely call that nobody goes on from is not a start, and does not feed the brake", () => {
+  const { w, move } = rig();
+  for (let i = 0; i < 20; i += 1) { assert.strictEqual(w.heard(0.7), "waiting"); move(DEFAULTS.confirmMs + 1); w.tick(); }
   assert.strictEqual(w.heard(1), "fire");
 });
 
 test("hits too quiet to count never feed the brake, or noise alone would rest it all day", () => {
   const { w, move } = rig();
-  for (let i = 0; i < DEFAULTS.restAfter * 5; i += 1) { w.heard(DEFAULTS.minHeard - 0.1); move(100); }
+  for (let i = 0; i < 20; i += 1) { w.heard(DEFAULTS.minHeard - 0.1); move(100); }
   assert.strictEqual(w.state().on, true);
   assert.strictEqual(w.state().reason, null);
 });
 
-test("hits spread out beyond the watch window do not add up", () => {
+test("starts spread out beyond the watch window do not add up", () => {
   const { w, move } = rig();
-  for (let i = 0; i <= DEFAULTS.restAfter + 2; i += 1) { w.heard(0.9); move(DEFAULTS.watchMs + 1); }
-  assert.strictEqual(w.state().on, true, "a name heard once a minute all day is not a television");
+  for (let i = 0; i <= DEFAULTS.falseStarts + 2; i += 1) { w.heard(0.9); move(DEFAULTS.watchMs + 1); }
+  assert.strictEqual(w.state().on, true, "a name heard now and then all day is not a television");
+});
+
+test("its settings are read as they are now, when they are given as a function", () => {
+  const live = { sureHeard: 0.99 };
+  const w = makeWake({ now: () => 0, settings: () => live });
+  w.context({ on: true });
+  assert.strictEqual(w.heard(0.9), "waiting");
+  live.sureHeard = 0.8;
+  assert.strictEqual(w.heard(0.9), "fire");
 });
 
 test("one microphone: it will not fire while a dictation, Ask or a call has it", () => {
@@ -135,8 +167,8 @@ test("the person's switch is read before everything else, so 'off' is the reason
 });
 
 test("reset forgets the brake and anything half-heard", () => {
-  const { w } = rig();
-  for (let i = 0; i <= DEFAULTS.restAfter; i += 1) w.heard(0.9);
+  const { w, move } = rig();
+  for (let i = 0; i <= DEFAULTS.falseStarts; i += 1) { w.heard(0.9); move(DEFAULTS.cooldownMs + 1); }
   assert.strictEqual(w.state().reason, "resting");
   w.reset();
   assert.strictEqual(w.state().on, true);

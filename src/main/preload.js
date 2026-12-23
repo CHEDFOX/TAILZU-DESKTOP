@@ -32,6 +32,9 @@ contextBridge.exposeInMainWorld("tailzu", {
   // The live stream's last word on what the question said, which can come
   // after its clip: { session, text, final: true }.
   askText: (p) => ipcRenderer.send("ask-text", p),
+  // A question a spoken call opened: what was said between the call and this microphone opening at `until`
+  // ({ pcm, rate, call }, or null), from the wake listener.
+  askHead: (p) => ipcRenderer.invoke("ask-head", p),
   error: (msg) => ipcRenderer.send("dictation-error", msg),
   partial: (text) => ipcRenderer.send("live-partial", text),
   // How loud the voice is, band by band, while the mic is open — for the pill.
@@ -287,4 +290,7 @@ contextBridge.exposeInMainWorld("tailzuWake", {
   model: () => ipcRenderer.invoke("listener:model"),
   heard: (v) => ipcRenderer.send("listener:heard", v),
   status: (v) => ipcRenderer.send("listener:status", v),
+  // main asks for what was said right after a call (listenerWin.js tail), and the answer.
+  onTail: (cb) => ipcRenderer.on("listener:tail", (_e, p) => cb(p)),
+  tail: (v) => ipcRenderer.send("listener:tail", v),
 });

@@ -64,8 +64,8 @@ async function startLive(sid) {
           ...(asks.has(sid) ? { purpose: "ask" } : {}),
         }));
         start.sent = true;
-        for (const frame of start.held.splice(0)) sock.send(frame);
-        if (start.stop) sock.send(JSON.stringify({ type: "stop" }));
+        if (!(headOf && headOf.wait)) for (const frame of start.held.splice(0)) sock.send(frame);
+        if (start.stop && !(headOf && headOf.wait)) sock.send(JSON.stringify({ type: "stop" }));
       } catch { /* closed meanwhile: onclose finishes it */ }
     };
     ws.onmessage = (ev) => {
@@ -110,18 +110,79 @@ async function startLive(sid) {
     srcNode.connect(proc);
     proc.connect(audioCtx.destination);
     const inRate = audioCtx.sampleRate;
+    // A QUESTION A SPOKEN CALL OPENED ("hey Blip, draw a circle"): what was said
+    // between the call and this microphone opening comes from the wake
+    // listener (askHead), and goes in front of what is heard here: in the
+    // stream, and in the clip, which is then made from the samples (a
+    // MediaRecorder cannot be given audio from before it began).
+    const head = asks.has(sid) && cfg.head && window.tailzu.askHead ? { from: 0, wait: true, frames: [] } : null;
+    headOf = head;
+    if (head) headFrom(sid, head, start);
     proc.onaudioprocess = (e) => {
-      if (sid !== session || !ws || ws.readyState !== 1) return;
-      const frame = downsampleTo16k(e.inputBuffer.getChannelData(0), inRate);
-      if (start.sent) ws.send(frame);
+      if (sid !== session) return;
+      const mono = e.inputBuffer.getChannelData(0);
+      const open = ws && ws.readyState < 2;
+      if (!head && !open) return;
+      const frame = downsampleTo16k(mono, inRate);
+      if (head) {
+        if (!head.from) { head.from = Date.now() - (mono.length / inRate) * 1000; if (head.ready) head.ready(); }
+        // A question is a minute at the very most, and this is only its clip.
+        if (head.frames.length < 1500) head.frames.push(frame);
+      }
+      if (!open) return;
+      if (start.sent && !(head && head.wait)) ws.send(frame);
       // Held for the start, a few seconds at most: a token that takes longer
-      // than that is a stream that will not start.
-      else if (start.held.length < 64) start.held.push(frame);
+      // than that is a stream that will not start. The words said while the
+      // stream was still connecting are held too: they used to be dropped,
+      // and the stream's reading of a question began in its middle.
+      else if (start.held.length < 96) start.held.push(frame);
     };
   } catch (err) {
     emitError(sid, micMessage(err), { detail: errText(err) });
     teardownLive();
   }
+}
+
+/** The question's first words, from the wake listener: asked for once this
+ *  microphone's first audio says when it began, waited for a moment, then put
+ *  in front of everything held. No answer: the question is what is heard here. */
+let headOf = null;
+async function headFrom(sid, head, start) {
+  let got = null;
+  try {
+    await new Promise((resolve) => { head.ready = resolve; setTimeout(resolve, 2500); });
+    if (sid !== session) return;
+    const slow = new Promise((resolve) => setTimeout(resolve, 1500, null));
+    got = await Promise.race([window.tailzu.askHead({ session: sid, until: head.from || Date.now() }), slow]);
+  } catch { got = null; }
+  if (sid !== session) return;
+  if (got && got.pcm && got.pcm.byteLength) {
+    const pcm = new Int16Array(got.pcm), rate = got.rate || 16000;
+    const f32 = Float32Array.from(pcm, (v) => v / 0x8000);
+    const frames = [];
+    for (let i = 0; i < f32.length; i += 4096) frames.push(downsampleTo16k(f32.subarray(i, i + 4096), rate));
+    start.held.unshift(...frames);
+    head.frames.unshift(...frames);
+    head.got = true;
+    // What they said after the call counts as speech here: a question said
+    // whole before this microphone opened is over at the pause after it, not
+    // when the listening gives up.
+    headSpeech(sid, f32.subarray(Math.min(f32.length, Math.round((got.call || 0) * rate))), rate);
+  }
+  head.wait = false;
+  if (ws === start.sock && start.sent && ws.readyState === 1) {
+    for (const frame of start.held.splice(0)) ws.send(frame);
+    if (start.stop) ws.send(JSON.stringify({ type: "stop" }));
+  }
+}
+/** Samples as a WAV clip. */
+function wavOf(frames) {
+  const bytes = frames.reduce((n, f) => n + f.byteLength, 0), h = new DataView(new ArrayBuffer(44));
+  const s = (at, t) => { for (let i = 0; i < t.length; i++) h.setUint8(at + i, t.charCodeAt(i)); };
+  s(0, "RIFF"); h.setUint32(4, 36 + bytes, true); s(8, "WAVEfmt "); h.setUint32(16, 16, true);
+  h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, 16000, true); h.setUint32(28, 32000, true);
+  h.setUint16(32, 2, true); h.setUint16(34, 16, true); s(36, "data"); h.setUint32(40, bytes, true);
+  return [h.buffer, ...frames];
 }
 
 function downsampleTo16k(f32, inRate) {
@@ -149,7 +210,7 @@ function teardownLiveGraph() {
 
 function stopLive(sid) {
   // Whether the recording holds a voice at all, before the meter closes.
-  const heard = lastStretchHeard(sid);
+  const heard = lastStretchHeard(sid), head = headOf;
   stopWatchingLevel();
   const ask = asks.has(sid);
   if (ask && !heard) askSilent = sid;
@@ -165,6 +226,7 @@ function stopLive(sid) {
     liveRec = null;
     rec.onstop = () => {
       const type = rec.mimeType || "audio/webm";
+      if (ask && head && head.got) { void handOver(sid, heard ? wavOf(head.frames) : [], "audio/wav", took, said()); return; }
       if (ask) { void handOver(sid, heard ? parts.slice() : [], type, took, said()); return; }
       if (heard) void uploadBatch(sid, parts.slice(), type, false, took, false);
       else void nothingToSend(sid, false);
@@ -191,7 +253,7 @@ function stopLive(sid) {
   // a stop before the start ended nothing, and the start after it began a
   // stream that waited for the watchdog.
   try {
-    if (ws && wsStart && wsStart.sock === ws && !wsStart.sent) wsStart.stop = true;
+    if (ws && wsStart && wsStart.sock === ws && (!wsStart.sent || (head && head.wait))) wsStart.stop = true;
     else if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "stop" }));
   } catch {}
   // If "done" never arrives (server hiccup), finish with what we have —

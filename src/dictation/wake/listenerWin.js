@@ -9,6 +9,8 @@
  *   l.sync(want)   called on a clock by the main process: true while listening is allowed right now (the person's switch
  *                  on and nothing else holding the microphone), false otherwise. Only a change does anything.
  *   l.off()        the person's switch went off, or a sign-out: the window and its model go, and the memory with them.
+ *   l.tail(until)  what was said from the last call on, up to `until` (the wall clock): { pcm, rate, call }, or null. The
+ *                  listener is kept open for it (hold) while the question opens its own microphone, a few seconds at most.
  *   l.state()      { want, phase, error } for the tray and the log.
  *
  * The window has a session of its own that lives in memory only (partition "wake", no "persist:"), so the speech
@@ -33,6 +35,11 @@ function createWakeListener(deps) {
   let failedAt = 0;        // the last failure, so a broken download is not retried every second
   let calling = null;
   let callingKey = "";
+  // The last call that counted, on the recognizer's clock (seconds): where it began and where it ended.
+  let call = null;
+  let holdUntil = 0;       // the microphone stays open until then for the question's first words (hold)
+  let asked = 0;
+  const tails = new Map();   // id → what to do with the audio asked for
 
   /**
    * The phrases and scores, the server's (desktop.wake.*), and the names it answers to; made again when they change.
@@ -42,7 +49,7 @@ function createWakeListener(deps) {
   function callingNow() {
     const o = {
       names: typeof d.names === "function" ? d.names() : [],
-      sounds: list("desktop.wake.sounds", ["x zero", "ex zero", "x oh", "ex oh", "x o", "blip", "tail zoo"]),
+      sounds: list("desktop.wake.sounds", ["x zero", "ex zero", "x oh", "ex oh", "x o", "x you", "x bot", "x zero bot", "blip", "blip bot", "tail zoo"]),
       greetings: list("desktop.wake.greetings", ["hey", "hi", "hello", "ok", "okay", "yo", "oi", "excuse me", "listen", "hey there", "hello there"]),
       addresses: list("desktop.wake.addresses", ["buddy", "bot", "robot", "assistant", "friend", "mate", "dude", "boss", "computer", "helper"]),
       summons: list("desktop.wake.summons", ["are you there", "you there", "are you listening", "wake up", "i need you", "i need your help", "need your help", "can you help me", "could you help me", "help me", "help me out", "come here", "i have a question", "quick question", "got a minute", "listen up", "where are you"]),
@@ -109,10 +116,19 @@ function createWakeListener(deps) {
 
   function onHeard(v) {
     if (!running || !v || typeof v !== "object") return;
+    // Kept open only for the question's first words: what it hears now is the question, not another call.
+    if (holdUntil) return;
     const c = callingNow();
+    const fed = Number(v.fed) || 0;
     if (typeof v.partial === "string") {
       const s = c.scorePartial(v.partial);
-      if (s.score > 0) { report(s, "partial"); d.onCall(s); }
+      if (s.score > 0) {
+        report(s, "partial");
+        // A partial has no word timings: the recognizer says a word about a third of a second after it was said.
+        const end = Math.max(0, fed - num("desktop.wake.partialLagS", 0.3));
+        call = { from: Math.max(0, end - 0.45 * s.phrase.split(" ").length), end };
+        d.onCall(s);
+      }
       // Anything else they say confirms a call that is waiting for them to go on (wake.js decides; alone it is nothing).
       else d.onSpeech();
       return;
@@ -121,6 +137,8 @@ function createWakeListener(deps) {
       const s = c.score(v.final);
       if (s.score <= 0) { d.onSpeech(); return; }
       report(s, "final");
+      if (Number.isFinite(s.end)) call = { from: Math.max(0, s.start - 0.1), end: s.end };
+      else call = { from: Math.max(0, fed - 2), end: fed };
       // They went on talking in the same breath: that is the speech a likely call waits for.
       Promise.resolve(d.onCall(s)).then((r) => { if (r === "waiting" && s.rest > 0) d.onSpeech(); });
     }
@@ -134,9 +152,17 @@ function createWakeListener(deps) {
     try { return fs.readFileSync(modelPath); } catch (err) { log(`model unreadable: ${err.message}`); return null; }
   });
   d.ipcMain.on("listener:heard", (e, v) => { if (from(e)) onHeard(v); });
+  d.ipcMain.on("listener:tail", (e, v) => {
+    if (!from(e) || !v || typeof v !== "object") return;
+    const go = tails.get(v.id);
+    tails.delete(v.id);
+    if (go) go(v.pcm && v.pcm.byteLength ? { pcm: v.pcm, rate: Number(v.rate) || 16000, call: Number(v.call) || 0 } : null);
+  });
   d.ipcMain.on("listener:status", (e, v) => {
     if (!from(e) || !v || typeof v !== "object") return;
     const st = String(v.state || "");
+    // The microphone went away: opened again on the next tick, not a minute later.
+    if (st === "lost") { log(`listener: ${String(v.error || "").slice(0, 200)}; opening it again`); running = false; phase = "idle"; return; }
     if (st === "error") { error = String(v.error || "").slice(0, 300); phase = "error"; failedAt = Date.now(); running = false; log(`listener: ${error}`); }
     else if (st === "listening" || st === "loading" || st === "idle") { phase = st; if (st === "listening") error = ""; }
   });
@@ -144,19 +170,38 @@ function createWakeListener(deps) {
   return {
     sync(next) {
       want = !!next;
+      // The question's own microphone is opening: this one is still giving it its first words.
+      if (holdUntil && Date.now() < holdUntil) return;
+      holdUntil = 0;
       if (!want) { if (running) run(false); return; }
       if (running) return;
-      // After a failure, wait before trying again (desktop.wake.retryMs), rather than every tick.
-      if (failedAt && Date.now() - failedAt < num("desktop.wake.retryMs", 60000)) return;
+      // After a failure, wait before trying again (desktop.wake.retryAfterMs), rather than every tick.
+      if (failedAt && Date.now() - failedAt < num("desktop.wake.retryAfterMs", 15000)) return;
       failedAt = 0;
       if (modelPath && fs.existsSync(modelPath)) { run(true); return; }
       void prepare().then((p) => { if (p && want && !running) run(true); });
     },
+    /** A call started a question: keep the microphone until its first words have been taken (tail), or this long. */
+    hold(ms) { if (running) holdUntil = Date.now() + ms; },
+    /** What was said from the call on, up to `until`; the microphone is let go of once it has been given. */
+    tail(until) {
+      const c = call; call = null;
+      if (!running || !c || !win || win.isDestroyed()) { holdUntil = 0; return Promise.resolve(null); }
+      const id = ++asked;
+      return new Promise((resolve) => {
+        const t = setTimeout(() => { if (tails.delete(id)) resolve(null); }, 1200);
+        tails.set(id, (r) => { clearTimeout(t); resolve(r); });
+        win.webContents.send("listener:tail", { id, from: c.from, callEnd: c.end, until });
+      }).then((r) => { holdUntil = 0; if (!want && running) run(false); return r; });
+    },
     off() {
+      holdUntil = 0; call = null;
       want = false; running = false; phase = "off"; error = "";
       if (win && !win.isDestroyed()) { try { win.destroy(); } catch { /* gone */ } }
       win = null;
     },
+    /** What was said without the call it opened with ("" when that was all of it). */
+    dropCall(text) { return callingNow().dropCall(text); },
     state() { return { want, running, phase, error }; },
   };
 }

@@ -120,6 +120,26 @@ function watchLevel(sid, pausing) {
   levelTimer = setInterval(pollLevel, POLL_MS);
 }
 
+/** What was said before this microphone opened (live.js headFrom), measured as
+ *  the rest is: its voice counts, and the pause is counted from its last word. */
+function headSpeech(sid, f32, rate) {
+  if (sid !== session) return;
+  const voicing = K.num("desktop.recorder.voicing", 0.5), step = Math.round(rate * 0.12);
+  let voiced = 0, last = -1;
+  try {
+    const m = window.TailzuSpeech.createSpeechMeter({ sampleRate: rate, level: K.num("desktop.recorder.speechLevel", 0.012), voicing });
+    for (let i = 0; i < f32.length; i += step) {
+      const v = m.feed(f32.subarray(i, i + step)).voicedMs;
+      if (v > 0) { voiced += v; last = Math.min(f32.length, i + step); }
+    }
+  } catch { return; }
+  // The tail of the name itself is not a question.
+  if (voiced < K.num("desktop.agent.headSpeechMs", 200)) return;
+  softSpeechMs += voiced; speechMs += voiced;
+  speaking = true;
+  lastSpeechAt = Math.max(lastSpeechAt, Date.now() - ((f32.length - last) / rate) * 1000);
+}
+
 function stopWatchingLevel() {
   if (levelTimer) { clearInterval(levelTimer); levelTimer = null; }
   if (levelCtx) { try { levelCtx.close(); } catch {} levelCtx = null; }

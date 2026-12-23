@@ -10,6 +10,7 @@
  *   w.context({ recording, askUp, callUp, locked, offLimits });  // arms or disarms
  *   w.heard(0.91)   -> "fire" | "waiting" | "ignored"
  *   w.speech()      -> "fire" | "ignored"
+ *   w.used()        a start that a question followed: it was them
  *   w.tick()        -> "lapsed" | null
  *   w.state()       -> { on, phase, why }
  *
@@ -25,10 +26,12 @@
  *                                ask for something, and a passing mention on a
  *                                television usually does not land in that gap.
  *
- * AND A BRAKE, because the television wins otherwise. More than `restAfter` hits
- * inside `watchMs` and it stops listening for `restMs` and says why. Without this
- * a programme that says the name every minute keeps the microphone open all
- * evening and drains the battery doing it.
+ * AND A BRAKE, because the television wins otherwise. `falseStarts` starts inside
+ * `watchMs` that nobody said a word after, and it stops listening for `falseRestMs`
+ * and says why. Only a start that came to nothing counts: `used()` (a question
+ * followed) clears them. It used to count every hit, and one spoken "hey Blip" is
+ * two to five of them (each partial result, then the final one): two calls in a
+ * minute and it was deaf for ten, which looked exactly like a broken feature.
  *
  * WHAT IT WILL NOT DO, and these are refusals rather than settings:
  *   • NOT while the microphone is already ours — a dictation running, Ask
@@ -68,11 +71,11 @@
     confirmMs: 1600,
     /** After a fire, hits are ignored this long, so "hey X0, hey X0" is one start. */
     cooldownMs: 2500,
-    /** The brake: more than this many hits inside `watchMs`… */
-    restAfter: 4,
-    watchMs: 60000,
+    /** The brake: this many starts inside `watchMs` that nothing was said after… */
+    falseStarts: 4,
+    watchMs: 120000,
     /** …and it stops listening this long. */
-    restMs: 600000,
+    falseRestMs: 60000,
   };
 
   const num = (v, def) => (typeof v === "number" && Number.isFinite(v) ? v : def);
@@ -91,8 +94,15 @@
   function makeWake(o) {
     const opts = o && typeof o === "object" ? o : {};
     const now = typeof opts.now === "function" ? opts.now : Date.now;
-    const s = Object.assign({}, DEFAULTS, opts.settings && typeof opts.settings === "object" ? opts.settings : {});
-    for (const k of Object.keys(DEFAULTS)) s[k] = num(s[k], DEFAULTS[k]);
+    // Read at each use when it is a function: the server's settings can arrive after the app has started.
+    const read = typeof opts.settings === "function" ? opts.settings : () => opts.settings;
+    let s = DEFAULTS;
+    function settle() {
+      const got = read(), from = got && typeof got === "object" ? got : {}, next = {};
+      for (const k of Object.keys(DEFAULTS)) next[k] = num(from[k], DEFAULTS[k]);
+      s = next;
+    }
+    settle();
 
     /** What the rest of the app is doing. Everything here is a reason NOT to listen. */
     let ctx = { on: false, recording: false, askUp: false, callUp: false, locked: false, offLimits: false };
@@ -100,8 +110,8 @@
     let phase = "idle";
     /** When the waiting window or the cooldown ends. */
     let until = 0;
-    /** Hit times inside the watch window, for the brake. */
-    let hits = [];
+    /** The starts inside the watch window that nothing has been said after yet, for the brake. */
+    let starts = [];
     /** When the brake's rest ends; 0 when it is not resting. */
     let restingUntil = 0;
 
@@ -115,6 +125,21 @@
       if (ctx.locked) return "locked";
       if (ctx.offLimits) return "limits";
       return null;
+    }
+
+    /** It starts now. The brake is looked at here: one start too many that came to nothing, and it rests instead. */
+    function fire(at) {
+      starts = starts.filter((t) => at - t < s.watchMs);
+      if (starts.length >= s.falseStarts) {
+        restingUntil = at + s.falseRestMs;
+        starts = [];
+        clear();
+        return "ignored";
+      }
+      starts.push(at);
+      phase = "cooling";
+      until = at + s.cooldownMs;
+      return "fire";
     }
 
     /** Forget a half-heard word: anything that was waiting is dropped, and the clock with it. */
@@ -138,21 +163,12 @@
        */
       heard(score) {
         const at = now();
+        settle();
         const sure = num(score, 0);
         if (blocked(at)) return "ignored";
-        // Too quiet to be anything. Not counted against the brake either: a brake fed by noise would rest all day.
         if (sure < s.minHeard) return "ignored";
-        // The brake counts every hit that was loud enough to mean something.
-        hits = hits.filter((t) => at - t < s.watchMs);
-        hits.push(at);
-        if (hits.length > s.restAfter) {
-          restingUntil = at + s.restMs;
-          hits = [];
-          clear();
-          return "ignored";
-        }
         if (phase === "cooling" && until > at) return "ignored";
-        if (sure >= s.sureHeard) { phase = "cooling"; until = at + s.cooldownMs; return "fire"; }
+        if (sure >= s.sureHeard) return fire(at);
         phase = "waiting";
         until = at + s.confirmMs;
         return "waiting";
@@ -167,10 +183,11 @@
         if (phase !== "waiting") return "ignored";
         if (until <= at) { clear(); return "ignored"; }
         if (blocked(at)) { clear(); return "ignored"; }
-        phase = "cooling";
-        until = at + s.cooldownMs;
-        return "fire";
+        return fire(at);
       },
+
+      /** A question followed the last start: it was them, and nothing before it counts against it. */
+      used() { starts = []; },
 
       /** The clock. "lapsed" when a word that was waiting gave up on speech; null otherwise. */
       tick() {
@@ -187,7 +204,7 @@
       },
 
       /** The person turned it off and on again, or a sign-out: everything forgotten, including the brake's rest. */
-      reset() { ctx.on = ctx.on; phase = "idle"; until = 0; hits = []; restingUntil = 0; return this.state(); },
+      reset() { phase = "idle"; until = 0; starts = []; restingUntil = 0; return this.state(); },
     };
   }
 

@@ -8,7 +8,7 @@
  *
  *   const c = makeCalling({ names, sounds, greetings, addresses, summons, scores });
  *   c.grammar()            -> the phrases the recognizer may hear, "[unk]" last
- *   c.score(result)        -> { score, kind, phrase, rest }  for a final result ({ text, result: [{ word, conf, start, end }] })
+ *   c.score(result)        -> { score, kind, phrase, rest, start, end }  for a final result ({ text, result: [{ word, conf, start, end }] })
  *   c.scorePartial(text)   -> the same for a partial: only a name said first counts there (no confidences yet)
  *
  * HOW SURE IT IS, which wake.js turns into start / wait for speech / nothing:
@@ -32,7 +32,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const DEFAULTS = {
     /** Its names, as a recognizer hears them: X0 is not a word, so it is the words it is said as. */
-    sounds: ["x zero", "ex zero", "x oh", "ex oh", "x o", "blip", "tail zoo"],
+    sounds: ["x zero", "ex zero", "x oh", "ex oh", "x o", "x you", "x bot", "x zero bot", "blip", "blip bot", "tail zoo"],
     /** What people say before a name to get attention. */
     greetings: ["hey", "hi", "hello", "ok", "okay", "yo", "oi", "excuse me", "listen", "hey there", "hello there"],
     /** Words for it that are not its name: "hey buddy" is calling it too. */
@@ -89,7 +89,7 @@
      * `gap[i]` the silence before it in seconds (0 when unknown). A phrase is "said first" when nothing was heard before
      * it, or a pause was: anything run into it makes it a mention. `rest` is how many words came after it.
      */
-    function best(ws, conf, gap) {
+    function best(ws, conf, gap, span) {
       let top = { score: 0, kind: "none", phrase: "", rest: 0 };
       // A greeting said first hands that on to what follows it straight away: "excuse me, can you help me".
       let leadTo = -1;
@@ -103,19 +103,36 @@
         const c = conf.slice(h.at, h.at + h.len);
         const sure = c.length ? c.reduce((a, b) => a + b, 0) / c.length : 1;
         const score = Math.round(base * sure * 1000) / 1000;
-        if (score > top.score) top = { score, kind: first ? h.kind : "mention", phrase: h.phrase, rest: ws.length - (h.at + h.len) };
+        if (score > top.score) top = { score, kind: first ? h.kind : "mention", phrase: h.phrase, rest: ws.length - (h.at + h.len),
+          ...(span && span[h.at] && span[h.at + h.len - 1] ? { start: span[h.at][0], end: span[h.at + h.len - 1][1] } : {}) };
       }
       return top;
     }
 
+    // The call as the question's own recogniser writes it ("Hey, Blip.", "X0,", "Hey bleep"): it is known to be there, so
+    // words that only sound like the name count as it at the very start.
+    const sloppy = Array.from(new Set(names.concat(["x0", "x 0", "xo", "blips", "bleep", "blib", "blimp", "blink", "flip", "clip", "lip", "bilip"])))
+      .sort((a, b) => b.length - a.length);
+    const alt = (l) => l.map((p) => p.split(" ").join("[\\s,.!?-]+")).join("|");
+    const long = (l) => l.slice().sort((a, b) => b.length - a.length);
+    const LEAD = new RegExp(`^[\\s,.!?-]*(?:(?:${alt(long(greetings))})[\\s,.!?-]+)?(?:${alt(long(sloppy.concat(addresses, summons)))})(?![a-z0-9'])[\\s,.!?-]*`, "i");
+
     return {
+      /** What was said with the call at its start gone: "Hey Blip, draw a circle" is "draw a circle"; "" when it was all a call. */
+      dropCall(text) {
+        const s = String(text || "").trim();
+        const rest = s.replace(LEAD, "");
+        // "Hey." on its own is still only the call.
+        return greetings.some((g) => words(rest).join(" ") === g) ? "" : rest;
+      },
+
       grammar() { return table.map((t) => t.p).sort().concat(["[unk]"]); },
 
       /** A final result from the recognizer: { text, result: [{ word, conf }] }. */
       score(result) {
         const r = result && typeof result === "object" ? result : {};
         const list = Array.isArray(r.result) && r.result.length ? r.result : words(r.text).map((w) => ({ word: w, conf: 1 }));
-        const ws = []; const conf = []; const gap = [];
+        const ws = []; const conf = []; const gap = []; const span = [];
         let lastEnd = null;
         for (const x of list) {
           const w = String(x && x.word || "").toLowerCase();
@@ -126,8 +143,9 @@
           const start = typeof x.start === "number" && Number.isFinite(x.start) ? x.start : null;
           gap.push(start !== null && lastEnd !== null ? Math.max(0, start - lastEnd) : 0);
           if (typeof x.end === "number" && Number.isFinite(x.end)) lastEnd = x.end;
+          span.push(start !== null && Number.isFinite(x.end) ? [start, x.end] : null);
         }
-        return best(ws, conf, gap);
+        return best(ws, conf, gap, span);
       },
 
       /**

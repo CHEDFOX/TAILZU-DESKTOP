@@ -150,6 +150,7 @@ function createAsk(ctx) {
   let finalText = null;    // the stream's last word on it, once that has come
   let finalWait = null;    // its clip, back and waiting a moment for that
   let previewing = false;  // the run has begun, and may be shown the words
+  let woken = false;       // the question now being asked was opened by a spoken call
   // The driver's units: UI Automation reports physical pixels, AX reports
   // points, which are already Electron's DIP.
   const pixels = platform === "win32";
@@ -1431,7 +1432,8 @@ function createAsk(ctx) {
    *  desktop.agent.liveStream is on, or for an ASK's reply, which is only
    *  ever its audio. `ceiling`: how long it may stay open, when not
    *  listenMaxMs (a conversation's turn, waiting for someone to speak). */
-  function record(question, ceiling) {
+  /** `head`: a spoken call opened this question, and its first words are with the wake listener (recorder/live.js). */
+  function record(question, ceiling, head) {
     if (!ctx.recorderReady()) ctx.createRecorderWindow();
     // Nothing is said while a question records: the microphone would hear it.
     quiet();
@@ -1441,7 +1443,7 @@ function createAsk(ctx) {
     clearTimeout(clipTimer);
     streamed = !!question && bool("desktop.agent.liveStream", true);
     streamText = ""; finalText = null; finalWait = null; previewing = false;
-    ctx.sendToRecorder("start-recording", Object.assign(ctx.recorderStart(session), { live: streamed, pauseFlush: false, mode: "ask" }));
+    ctx.sendToRecorder("start-recording", Object.assign(ctx.recorderStart(session), { live: streamed, pauseFlush: false, mode: "ask", ...(head && streamed ? { head: true } : {}) }));
     clearTimeout(listenTimer);
     listenTimer = soft(setTimeout(stopListening, typeof ceiling === "number" ? Math.max(0, ceiling) : num("desktop.agent.listenMaxMs", 15000)));
   }
@@ -1535,8 +1537,14 @@ function createAsk(ctx) {
     if (previewing) preview(streamText);
     return true;
   }
+  /** The words without the call that opened the question ("hey Blip, …"), when one did. */
+  function uncalled(text) {
+    if (!woken || typeof ctx.dropCall !== "function") return text;
+    try { return ctx.dropCall(text); } catch { return text; }
+  }
   function preview(text) {
-    if (typeof agent.preview !== "function" || !agent.active()) return;
+    text = uncalled(text);
+    if (!text || typeof agent.preview !== "function" || !agent.active()) return;
     try { agent.preview(text); } catch (e) { console.warn("[ask] preview failed:", (e && e.message) || e); }
   }
 
@@ -1742,7 +1750,7 @@ function createAsk(ctx) {
       convo = { turns: 1, kept: false, quietAt: 0, answered: false, spoke: false, wake: null, idleTimer: null, paused: false, resumeTimer: null, tok: 0, muted: false, hotkey: "" };
       muteKey(convo, true);
     }
-    return question(false);
+    return question(false, !!(opts && opts.called));
   }
   /**
    * A question: the microphone first, then the app in front named and the
@@ -1754,14 +1762,20 @@ function createAsk(ctx) {
    * a sensitive app brought to the front while it waited would not have been
    * refused.
    */
-  async function question(later) {
+  /** `called`: "hey Blip" opened it (dictation/wake). What they said in the same breath is the question; the call alone is
+   *  not one, so the microphone opens again for what they called him for. */
+  async function question(later, called) {
     const mine = ++asking;
+    woken = !!called;
+    let recalls = 0;
     // Where the pointer was at Alt twice, not wherever it has wandered by
     // the time the app is named.
     let pointer = later ? null : pointerNow();
     let begun = false, early = null;
     const answer = (audio, said) => {
-      const text = (said && said.text) || "";
+      const text = uncalled((said && said.text) || "");
+      if (woken && audio && !text && said && said.text && recalls++ < 2) { onAudio = take; record(true); previewing = begun; return; }
+      if (woken && (audio || text) && typeof ctx.calledAndAsked === "function") ctx.calledAndAsked();
       // The stream's words are a question too, when the clip itself is
       // missing (no recorder would start beside the stream).
       if (audio || text) { void agent.heard(audio, { text, final: !!(said && said.final) }); return; }
@@ -1774,11 +1788,12 @@ function createAsk(ctx) {
     // A clip back before the run has begun (a short "undo", or Alt twice
     // again while the app was still being named) is held for it. A
     // conversation's turn still waiting for its first words starts on it.
-    onAudio = (audio, said) => {
+    const take = (audio, said) => {
       if (begun) { answer(audio, said); return; }
       early = { audio, said };
       if (later) spoke();
     };
+    onAudio = take;
     if (later) {
       const c = convo;
       // Open until someone speaks; the idle timer (convoIdle) is what ends a
@@ -1793,7 +1808,7 @@ function createAsk(ctx) {
     } else {
       // The microphone first: what they say in the moment it takes to name
       // the app is not lost.
-      record(true);
+      record(true, undefined, woken);
     }
     // NOT KNOWING WHICH WINDOW IS NOT "FINE". A bank is refused before
     // anything is read (and a private window, while the server has them off;
