@@ -10,7 +10,12 @@ on:
   workflow_dispatch: {}
 jobs:
   windows:
-    runs-on: windows-latest
+    # The Windows 11 of today, and an older one (nearer to Windows 10).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -41,8 +46,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: login-check
+          name: login-check-${{ matrix.os }}
           path: |
-            ${{ runner.temp }}\login-check\**\*.png
-            ${{ runner.temp }}\login-check\**\*.log
+            ${{ runner.temp }}\login-check\*\*.png
+            ${{ runner.temp }}\login-check\*\*.log
           if-no-files-found: ignore

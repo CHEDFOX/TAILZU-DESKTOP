@@ -229,6 +229,7 @@ native/                 helpers built per OS (not JavaScript)
   tzkey.swift           macOS Fn key watcher (npm run tzkey)
   audiotap.swift        macOS system-audio capture for notes (npm run audiotap)
   uia-agent.ps1         Windows UI Automation, OCR and caret helper
+  TzStart.cs            the Store copy's start with the computer: what its startup task runs (npm run tzstore)
   ocr-test.png          the image CI reads with both OCR engines
 
 scripts/                run by hand or by CI, never shipped
@@ -353,6 +354,7 @@ holds checks of the repository as a whole.
 | Knobs | `knobs.js`; the bootstrap is fetched in `main.js` "Bootstrap" and by `sdui/backend.js` |
 | Runner (Xode jobs) | `src/runner/` (entry `index.js`); `main.js` "Tailzu Code on this computer" |
 | Updater | `src/main/updater.js`; `main.js` "Updates"; `sdui/paying.js` installUpdate |
+| Start with the computer | `src/main/loginStart.js`; `main.js` "Started with the computer"; `native/TzStart.cs`, `build/startup-task.xml` (the Store copy) |
 | Native helpers | `native/` (build: `npm run tzax|tzocr|tzkey|audiotap`, output in `build/`) |
 | Packaging and release | `package.json` `build`; `build/`; `.github/workflows/build.yml`; `RELEASE.md`; `docs/microsoft-store.md` |
 

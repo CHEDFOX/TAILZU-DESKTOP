@@ -1,10 +1,11 @@
 // Started with the computer (loginStart.js): once, unless the person said no, wherever they said it. Each computer's list is
 // played here as it was measured: Windows' registry through reg.exe and Electron 31.7.7's own calls, the Store's startup task
-// through TzStart.exe's answers, a Mac's login item.
+// through TzStart.exe's answers, a Mac's login item. Linux's is a real folder of the test's own.
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { createLoginStart, LOGIN_NAME } = require("./loginStart.js");
 
@@ -28,6 +29,7 @@ function computer(o = {}) {
     setLoginItemSettings(s) {
       assert.ok(!store, "a packaged app's Run key is its own copy: never written");
       c.writes.push(s);
+      if (c.blocked) return;
       if (o.platform === "darwin") { c.mac.status = s.openAtLogin ? (c.mac.status === "requires-approval" ? "requires-approval" : "enabled") : "not-registered"; return; }
       assert.ok(!("enabled" in s), "`enabled: undefined` counts as false");
       if (s.openAtLogin) c.run[LOGIN_NAME] = [s.path || EXE].concat(s.args || []).join(" "); else delete c.run[LOGIN_NAME];
@@ -62,7 +64,8 @@ function computer(o = {}) {
     Object.assign(c, { front: false }, more);
     c.writes = []; c.asked = []; c.logs = [];
     c.s = createLoginStart({
-      platform: o.platform, packaged: o.packaged !== false, store, exe: EXE, version: c.version, systemRoot: "C:\\WINDOWS", app, execFile,
+      platform: o.platform, packaged: o.packaged !== false, store, exe: c.exe || EXE, version: c.version, systemRoot: "C:\\WINDOWS", app, execFile,
+      autostart: c.autostart, argv: ["/tmp/.mount_TailzuXyZ/tailzu-desktop"].concat(c.argv || []),
       helper: store && o.helper !== "" ? "C:\\Program Files\\WindowsApps\\x\\app\\resources\\TzStart.exe" : "",
       choice: () => c.said, byDefault: () => c.byDefault, hidden: () => c.hidden, load: () => c.kept, save: (v) => { c.kept = v; },
       changed: () => { c.changes++; }, refused: () => { c.refusals++; }, log: (l) => c.logs.push(l),
@@ -78,6 +81,14 @@ const win = (o) => computer(Object.assign({ platform: "win32" }, o));
 const storeCopy = (o) => computer(Object.assign({ platform: "win32", store: true, task: "Disabled" }, o));
 const mac = (o) => computer(Object.assign({ platform: "darwin" }, o));
 const QUOTED = `"${EXE}" --hidden`;
+const linux = (t, o) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "tz-autostart-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const c = computer(Object.assign({ platform: "linux", exe: "/home/ann/My Apps/Tailzu.AppImage", autostart: path.join(home, ".config", "autostart") }, o));
+  c.file = path.join(c.autostart, LOGIN_NAME + ".desktop");
+  c.text = () => (fs.existsSync(c.file) ? fs.readFileSync(c.file, "utf8") : null);
+  return c;
+};
 
 // ---- Windows, the site's copy ---------------------------------------------------------------------------------------
 test("Windows: someone who never said starts with the computer from the first run on, written once and in quotes", async () => {
@@ -170,6 +181,28 @@ test("Windows: the server can say no for those who never said, and what cannot b
     await d.start({ regDead: false, regRefused: false });
     assert.strictEqual(d.run[LOGIN_NAME], QUOTED, "the next start that can");
   }
+});
+
+test("a computer that will not have it in its list is asked at three starts, not at every one", async () => {
+  for (const c of [win({ blocked: true }), mac({ blocked: true })]) {
+    let asked = 0;
+    for (let i = 0; i < 6; i++) { await c.start({ version: "0.4." + (10 + i) }); asked += c.writes.length; }
+    assert.strictEqual(asked, 3);
+    assert.strictEqual(c.s.shown(), false);
+    // The person's own switch still tries, and the next start keeps what came of it.
+    c.blocked = false;
+    await c.flip(true);
+    assert.strictEqual(c.s.shown(), true);
+    await c.start();
+    assert.strictEqual(c.s.shown(), true);
+  }
+  // The second time is the charm.
+  const d = win({ blocked: true });
+  await d.start(); await d.start({ blocked: false });
+  assert.strictEqual(d.run[LOGIN_NAME], QUOTED);
+  delete d.run[LOGIN_NAME];
+  await d.start();
+  assert.strictEqual(d.run[LOGIN_NAME], undefined, "taken out after that, it stays out");
 });
 
 test("Windows: the switch writes, takes Windows' off away when turned on, and shows what the list then says", async () => {
@@ -326,9 +359,71 @@ test("a Mac: an item lost with an update is put back, one the person took out be
   assert.strictEqual(c.mac.status, "not-found");
 });
 
+// ---- Linux --------------------------------------------------------------------------------------------------------------
+test("Linux: a file in the autostart folder, made once; switched off or deleted there, it is left so", async (t) => {
+  const c = linux(t);
+  await c.start();
+  assert.strictEqual(c.text(), "[Desktop Entry]\nType=Application\nName=X0 Bot\nExec=\"/home/ann/My Apps/Tailzu.AppImage\" --hidden\nTryExec=/home/ann/My Apps/Tailzu.AppImage\nTerminal=false\n");
+  assert.strictEqual(c.s.shown(), true);
+  // KDE's settings and Xfce's write the first, GNOME's the second; each writes the file again its own way.
+  for (const off of ["Hidden=true", "X-GNOME-Autostart-enabled=false", " \n[Desktop Action x]\nHidden=false\n"].map((l, i) => (i < 2 ? c.text() + l + "\n" : c.text().replace("Type=", "Hidden = true\r\nType=") + l))) {
+    for (const said of [undefined, true]) {
+      fs.writeFileSync(c.file, off);
+      await c.start({ said }); await c.start({ said, version: "0.4.11", exe: "/opt/other/Tailzu.AppImage" });
+      assert.strictEqual(c.text(), off, "still off");
+      assert.strictEqual(c.s.shown(), false);
+    }
+  }
+  fs.rmSync(c.file);
+  await c.start(); await c.start();
+  assert.strictEqual(c.text(), null, "and deleted later, still out");
+  await c.flip(true);
+  assert.match(c.text(), /^Exec=/m);
+  await c.flip(false);
+  assert.strictEqual(c.text(), null);
+  await c.start();
+  assert.strictEqual(c.text(), null);
+  assert.strictEqual(c.refusals, 0);
+  // A folder that cannot be written is no reason to stop.
+  const d = linux(t);
+  fs.mkdirSync(path.dirname(d.autostart), { recursive: true });
+  fs.writeFileSync(d.autostart, "");
+  await d.start();
+  assert.strictEqual(d.s.shown(), false);
+});
+
+test("Linux: an AppImage that was moved is found again, with what it needs to start; the person's own additions stay", async (t) => {
+  const c = linux(t);
+  await c.start();
+  await c.start({ exe: "/home/ann/Apps/Tailzu.AppImage", hidden: true });
+  assert.match(c.text(), /My Apps/, "not while the desktop is starting its list");
+  await c.start({ hidden: false, argv: ["--no-sandbox", "--hidden", "--ozone-platform=x11", "--inspect=9229", "tulmi://home"] });
+  assert.match(c.text(), /^Exec="\/home\/ann\/Apps\/Tailzu\.AppImage" --no-sandbox --ozone-platform=x11 --hidden$/m, "as this run was started, and nothing else of it");
+  assert.match(c.text(), /^TryExec=\/home\/ann\/Apps\/Tailzu\.AppImage$/m);
+  const mine = c.text().replace("Exec=\"", "Exec=env GDK_SCALE=2 \"") + "X-GNOME-Autostart-Delay=10\n";
+  fs.writeFileSync(c.file, mine);
+  await c.start({ argv: ["--no-sandbox"] }); await c.start({ argv: [] });
+  assert.strictEqual(c.text(), mine);
+  // Its program out of reach for a moment (an AppImage unpacked to run, and cleaned away) takes nothing out.
+  c.s.gone();
+  assert.strictEqual(c.text(), mine);
+});
+
+test("Linux: any path is written as the specification has it", async (t) => {
+  const c = linux(t, { exe: "/home/ann/100% \"$HOME\" `x`\\y/Tailzu.AppImage" });
+  await c.start();
+  const line = (k) => new RegExp(`^${k}=(.*)$`, "m").exec(c.text())[1];
+  // Read as a desktop reads it: the escapes of every value first, then Exec's quotes, then its percent signs.
+  const value = (k) => line(k).replace(/\\\\/g, "\\");
+  assert.strictEqual(value("TryExec"), c.exe);
+  assert.strictEqual(/^"((?:\\.|[^"\\])*)" --hidden$/.exec(value("Exec"))[1].replace(/\\(.)/g, "$1").replace(/%%/g, "%"), c.exe);
+  await c.start();
+  assert.strictEqual(c.s.shown(), true);
+});
+
 // ---- the rest ---------------------------------------------------------------------------------------------------------
-test("Linux and a run from source have no list: the switch keeps what was asked, and nothing is written", async () => {
-  for (const o of [{ platform: "linux" }, { platform: "win32", packaged: false }, { platform: "darwin", packaged: false }]) {
+test("a run from source has no list: the switch keeps what was asked, and nothing is written", async () => {
+  for (const o of [{ platform: "linux", packaged: false }, { platform: "win32", packaged: false }, { platform: "darwin", packaged: false }]) {
     const c = computer(o);
     await c.start();
     assert.strictEqual(c.s.shown(), false);

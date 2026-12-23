@@ -141,6 +141,20 @@ test("off in Settings, or the server's no, is a no at the start", async () => {
   }
 });
 
+test("on Linux the AppImage itself goes in the autostart folder, and the switch takes it out", async () => {
+  const file = "/home/ann/Tailzu.AppImage";
+  const p = mainProcess({ process: { platform: "linux", execPath: process.execPath, argv: [process.execPath, "--no-sandbox"], env: Object.assign({}, process.env, { APPIMAGE: file }) } });
+  const entry = path.join(p.dir, "autostart", LOGIN_NAME + ".desktop"), read = () => { try { return fs.readFileSync(entry, "utf8"); } catch { return ""; } };
+  try {
+    await p.ready();
+    assert.ok(await until(() => startsWithIt(p)));
+    assert.match(read(), /^Exec="\/home\/ann\/Tailzu\.AppImage" --no-sandbox --hidden$/m);
+    trayRow(p).click({ checked: false });
+    assert.ok(await until(() => !read()));
+    assert.strictEqual(startsWithIt(p), false);
+  } finally { p.close(); }
+});
+
 test("a Mac is asked whether it started the app, but never from a copy outside Applications", async () => {
   const start = async (inApps, config) => {
     let asked = 0;

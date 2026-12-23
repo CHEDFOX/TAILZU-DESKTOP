@@ -2599,7 +2599,10 @@ function loginStart() {
   if (loginStarter) return loginStarter;
   const helper = process.windowsStore && process.resourcesPath ? path.join(process.resourcesPath, "TzStart.exe") : "";
   return (loginStarter = createLoginStart({
-    platform: process.platform, packaged: app.isPackaged, store: !!process.windowsStore, exe: process.execPath,
+    platform: process.platform, packaged: app.isPackaged, store: !!process.windowsStore,
+    // (An AppImage's own program is in a folder that is gone when it closes: the AppImage is what starts.)
+    exe: (process.platform === "linux" && process.env.APPIMAGE) || process.execPath, argv: process.argv,
+    autostart: path.join(app.getPath("appData"), "autostart"),
     version: app.getVersion(), systemRoot: process.env.SystemRoot, app, execFile, helper: helper && fs.existsSync(helper) ? helper : "",
     // As config.json has it now; null while it is there and cannot be read.
     choice: () => {
@@ -4797,7 +4800,7 @@ app.whenReady().then(() => {
   if (first) { try { openAppWindow(screenFromLink(first) || undefined); } catch { /* tray only */ } }
 });
 
-/** Started with the computer rather than by a person clicking something. Windows' list says so with --hidden (loginStart.js);
+/** Started with the computer rather than by a person clicking something. Windows' and Linux's lists say so with --hidden (loginStart.js);
  *  a Mac is asked, and only from the Applications folder unless the person turned it on: macOS gives the login item to
  *  whichever copy looked at it last, and one opened from its disk image would take it along when it goes. */
 function startedHidden() {

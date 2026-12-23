@@ -21,6 +21,18 @@ and 8 a day (Microsoft's limit is 10). What happens is written to
 `store-update.log` in the app's data folder (`%APPDATA%\Tailzu Store`). Knobs: `desktop.storeUpdate.enabled`,
 `retryMinutes`, `periodicHours`, `maxChecksPerDay`, `productUrl` (the Store page the card falls back to).
 
+### It starts with the computer
+
+Blip is on the screen after the computer starts because the installed app starts with it, with no window
+(`src/main/loginStart.js`). The app puts itself in the computer's list of startup apps once, at its first start, for
+whoever never said (`desktop.autoStart.on`; false: new copies do not, those already in the list stay). A no holds
+wherever it was said: the switch in Settings or the tray, Windows' Settings > Apps > Startup or Task Manager, a Mac's
+Login Items, a Linux desktop's startup apps. The site's copy is in Windows' Run key; the Store copy has a startup task
+(`build/startup-task.xml`, whose `TaskId` must never change: Windows keeps the person's choice under it), which starts
+`TzStart.exe` (`native/TzStart.cs`), which starts the app hidden; on Linux it is a file in `~/.config/autostart`. How each
+run was started, and where Blip was 15 seconds in, is in `start.log` in the app's data folder. The `login-check` workflow
+proves it on a real Windows, both copies.
+
 ### The Microsoft Store copy, submitted by the same run
 
 A Store install does not update itself (the Store does), so the same run also submits each build to the Store with

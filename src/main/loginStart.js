@@ -18,27 +18,32 @@
 //     copy, which Windows never reads. A task passes no argument, so it starts TzStart.exe (native/TzStart.cs), which starts
 //     the app with --hidden; the same program, run by the app, says what the task is set to and turns it on or off.
 //   A MAC  its login item, through Electron (macOS 13 and later: SMAppService).
-//   LINUX  none: Electron has no login item there. The switch only keeps what was asked in config.json.
+//   LINUX  a .desktop file in the person's autostart folder, which every desktop starts at sign-in (freedesktop.org's
+//     autostart specification). Electron has no call for it.
 //
 // Every effect is a dependency (main.js passes its own), so all of it runs in the tests with fakes:
-//   d.platform, d.packaged, d.store, d.exe, d.version, d.systemRoot
+//   d.platform, d.packaged, d.store, d.exe (on Linux the AppImage itself), d.version, d.systemRoot
+//   d.autostart, d.argv  Linux: the person's autostart folder, and what this run was started with
 //   d.app            Electron's app (get/setLoginItemSettings, isInApplicationsFolder)
 //   d.execFile       child_process's
 //   d.helper         TzStart.exe's path (the Store copy), "" when it is not there
 //   d.choice()       the switch: true, false, undefined (never said), null (config.json cannot be read)
 //   d.byDefault()    whether it starts for someone who never said (the server's word)
 //   d.hidden()       this run was started with the computer
-//   d.load(), d.save(v)  what is remembered: { where, on, version }, or null
+//   d.load(), d.save(v)  what is remembered: { where, on, version }, and `tried` while it would not go in; or null
 //   d.changed()      optional: what the switch shows has changed
 //   d.refused()      optional: turned on here, but off in the computer's own settings, where only the person can turn it on
 //   d.log(line)      optional
 "use strict";
+const fs = require("fs");
 const path = require("path");
 const { readAnswer } = require("./storeUpdate.js");
 
 /** The Run value's name: the AppUserModelId main.js sets, which Electron names it after (build/installer.nsh removes it). */
 const LOGIN_NAME = "space.tailzu.desktop";
 const ARGS = ["--hidden"];
+/** A computer that will not have it in its list (an antivirus, a policy) is asked at this many starts, not at every one. */
+const TRIES = 3;
 const CV = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion";
 
 // Each place below answers read() with what the computer's list says of this app: "on"; "off", in the list and turned off
@@ -118,11 +123,43 @@ function macItem(d) {
   };
 }
 
+/** Linux: our own file in the autostart folder. */
+function autostartFile(d) {
+  const file = path.posix.join(d.autostart, LOGIN_NAME + ".desktop");
+  // A program's path in quotes, as Exec wants it: \ " ` $ behind a backslash (doubled, as every backslash in these files is),
+  // and a percent sign twice.
+  const quoted = `"${d.exe.replace(/["`$\\]/g, "\\$&").replace(/\\/g, "\\\\").replace(/%/g, "%%")}"`;
+  // What this run needed to start at all, the next one needs too: many computers run an AppImage only without the sandbox.
+  const needs = d.argv.filter((a) => /^--(no-sandbox|disable-gpu|ozone-platform[\w=-]*)$/.test(a));
+  // (TryExec: a computer the AppImage was deleted from skips the file.)
+  const text = ["[Desktop Entry]", "Type=Application", "Name=X0 Bot", `Exec=${[quoted, ...needs, ...ARGS].join(" ")}`,
+    `TryExec=${d.exe.replace(/\\/g, "\\\\")}`, "Terminal=false", ""].join("\n");
+  /** Its own group's keys. */
+  function keys() {
+    const all = fs.readFileSync(file, "utf8").split(/^\[/m).find((g) => g.startsWith("Desktop Entry]")) || "";
+    return Object.fromEntries([...all.matchAll(/^([\w-]+)[ \t]*=[ \t]*(.*?)\s*$/gm)].map((m) => [m[1], m[2]]));
+  }
+  function read() {
+    if (!fs.existsSync(file)) return "none";
+    const k = keys();
+    // Switched off in the desktop's own settings: KDE's and Xfce's write the first, GNOME's the second.
+    return k.Hidden === "true" || k["X-GNOME-Autostart-enabled"] === "false" ? "off" : "on";
+  }
+  return {
+    where: "autostart", read,
+    on: () => { fs.mkdirSync(d.autostart, { recursive: true }); fs.writeFileSync(file, text); return read(); },
+    off: () => { fs.rmSync(file, { force: true }); return read(); },
+    // Another AppImage's (this one was moved, or fetched again under another name), or without what this run needed.
+    stale: () => { const exec = keys().Exec || ""; return ![quoted, ...needs].every((x) => exec.includes(x)); },
+    onlyOurs: true,
+  };
+}
+
 function createLoginStart(d0) {
   const d = Object.assign({ changed() {}, refused() {}, log() {} }, d0);
   const place = !d.packaged ? null
     : d.platform === "win32" ? (d.store ? (d.helper ? startupTask(d) : null) : runKey(d))
-      : d.platform === "darwin" ? macItem(d) : null;
+      : d.platform === "darwin" ? macItem(d) : d.platform === "linux" ? autostartFile(d) : null;
   let last = null;                    // the list as last read
   let tail = Promise.resolve();
   const failed = (e) => { d.log("the login start: " + ((e && e.message) || e)); return null; };
@@ -170,7 +207,8 @@ function createLoginStart(d0) {
     // Not in the list.
     if (said === false || said === null) return d.log(said === null ? "config.json cannot be read; left as it is" : "off in Settings");
     const lost = place.updatesMayLose && before && before.on && before.version !== d.version;
-    if (before && !lost) { remember(false); return d.log("taken out of the computer's list; left so"); }
+    const tried = (before && before.tried) || 0;
+    if (before && !lost && !(tried > 0 && tried < TRIES)) { remember(false); return d.log(tried ? "would not go into the computer's list; left so" : "taken out of the computer's list; left so"); }
     if (d.hidden()) return d.log("started hidden, though not by the computer's list; left so");
     if (said === undefined) {
       if (!d.byDefault()) return d.log("does not start with the computer (the server's word)");
@@ -178,6 +216,7 @@ function createLoginStart(d0) {
     }
     const now = await write(true);
     if (now === "on" || now === "off") remember(now === "on");
+    else d.save({ where: place.where, on: false, version: d.version, tried: tried + 1 });
     d.log(now === "on" ? "starts with the computer from now on" : `could not be put in the computer's list (${now || "it cannot be told"})`);
   });
 
@@ -194,10 +233,10 @@ function createLoginStart(d0) {
   }
 
   /** The app itself is gone (a Mac's Trash): out of the list, and a yes forgotten, so a copy put back goes in again. (A no is
-   *  kept.) */
+   *  kept. A package takes its task along, and Linux's file is skipped without its program.) */
   function gone() {
     if ((note() || {}).on) d.save(null);
-    if (place && place.where !== "task") { try { place.off(); } catch { /* best effort */ } }
+    if (place && /^(run|mac)$/.test(place.where)) { try { place.off(); } catch { /* best effort */ } }
   }
 
   /** Read again: they may have been in the computer's own settings. An off or a removal seen now is remembered now (once this

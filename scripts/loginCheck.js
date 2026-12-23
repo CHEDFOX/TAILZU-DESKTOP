@@ -207,7 +207,8 @@ async function site(port) {
 
   spawnSync(path.join(dir, "Uninstall " + APP), ["/S"], { timeout: 120000 });
   check(await until(() => !fs.existsSync(exe), 60000), "uninstalled");
-  check(value(RUN, LOGIN_NAME) === null && value(APPROVED, LOGIN_NAME) === null, "and gone from Windows' list with it");
+  // (The files go first, the list a moment later: build/installer.nsh.)
+  check(await until(() => value(RUN, LOGIN_NAME) === null && value(APPROVED, LOGIN_NAME) === null, 30000), "and gone from Windows' list with it", `${value(RUN, LOGIN_NAME)}, ${value(APPROVED, LOGIN_NAME)}`);
 }
 
 // ---- the Microsoft Store's copy ----------------------------------------------------------------------------------------
