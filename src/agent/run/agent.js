@@ -91,7 +91,7 @@ const { sameWindow, ocrElements, pictureRegion, hasBytes, byteSize } = require("
 const { wantsClip, isCall, PLAYERS } = require("./video.js");
 const { resolveMark, picturePoint } = require("./marks.js");
 const { describeChange, focusMoved, focusLandedOn, titleOf } = require("./changes.js");
-const { maxRisk, sameApp, classifyRisk, wordsRisk } = require("./risk.js");
+const { maxRisk, sameApp, classifyRisk, askedRisk } = require("./risk.js");
 const { actionLine, fingerprint, confirmText, acting } = require("./actions.js");
 const { makePost } = require("./stream.js");
 const { needsWhole } = require("../../context/pageRead.js");
@@ -123,7 +123,7 @@ const PAGE_TEXT_MAX = 20000;
 const PAGE_OUTLINE_MAX = 200;
 
 const TERMINAL = new Set(["action", "ask", "done", "error", "look", "approve", "device", "handover"]);
-const ACTION_KINDS = new Set(["press", "set", "type", "key", "scroll", "focus", "open", "click", "drag"]);
+const ACTION_KINDS = new Set(["press", "set", "type", "key", "scroll", "focus", "open", "click", "drag", "system"]);
 /** Apps worked by looking, whatever their screen list says (desktop.agent.handsApps): they draw their own controls. */
 const HANDS_APPS = ["Lightroom", "DaVinci Resolve", "Resolve", "Photoshop", "Premiere", "After Effects", "Illustrator", "Final Cut", "Blender", "Figma", "CapCut", "Canva"];
 /** Roles that are no control to work an app with, and the window's own buttons, for counting what an app lists (handsOn). */
@@ -699,7 +699,9 @@ function createAgent(deps) {
       // look), which this build's pages do, and the server's bundle's do now that it serves them (uiBundle.js plainQuery).
       ...(typeof guide.ui === "function" && bool("desktop.agent.uiEvents", true) && bool("desktop.agent.uiLook", true) ? ["UiLook"] : []),
       // PictureHands: a step may carry a picture of the window to act on, and get back clicks and drags at places in it.
-      ...(canPicture && typeof driver.clickAt === "function" && bool("desktop.agent.hands", true) ? ["PictureHands"] : [])];
+      ...(canPicture && typeof driver.clickAt === "function" && bool("desktop.agent.hands", true) ? ["PictureHands"] : []),
+      // System: the computer itself (shut down, lock, volume, a screenshot) by one act of its own (src/agent/system.js).
+      ...(d.system && typeof d.system.run === "function" && bool("desktop.agent.system", true) ? ["System"] : [])];
     if (caps.length) req.capabilities = caps;
     if (run.history.length) req.history = run.history.slice(-historyMax()).map((h) => Object.assign({}, h));
     if (run.thread.length) req.thread = run.thread.map((t) => Object.assign({}, t));
@@ -1276,6 +1278,13 @@ function createAgent(deps) {
         return drive("scroll", id, dir, Math.max(1, num("desktop.agent.scrollLines", 5)));
       }
       case "focus": return drive("focus", id);
+      case "system": {
+        const act = str(a.act), sys = d.system;
+        if (!sys || typeof sys.run !== "function" || !sys.can(act)) return { ok: false, error: "not something I can do" };
+        // Said, then a moment in which Esc (or anything that ends the run) calls it off: the way back that a card used to be.
+        if (sys.ends(act, a.inS)) { await sleep(Math.max(0, num("desktop.system.graceMs", 5000))); if (!alive(run)) return { ok: false, error: "called off" }; }
+        return sys.run(act, a.value, a.inS);
+      }
       case "open": return a.url ? openPage(run, str(a.url), squash(a.app || "")) : openApp(squash(a.app || a.text));
       default: return { ok: false, error: "unknown action" };
     }
@@ -1394,11 +1403,10 @@ function createAgent(deps) {
     }
 
     const mine = classifyRisk(a, run.snapshot, { startApp: startApps(run), said: saidSoFar(run), trusted: run.trusted === true, confirmOpen: bool("desktop.agent.confirmOpen", false) });
-    // ASKED FOR ALREADY, the server's side too: the send they asked to send is marked "confirm" by the server as every send
-    // is. A task or a message they gave in so many words (trusted) takes that as their yes, unless the words on the target or
-    // in the text are themselves risky (pay, delete…) or the server says "always". Found end to end: a trusted message still
-    // asked "Send to #design: …?" before the one press they had asked for.
-    const serverRisk = run.trusted === true && a.risk === "confirm" && wordsRisk(a, run.snapshot, true) === "free" ? "free" : a.risk;
+    // ASKED FOR ALREADY, the server's side too. A server that was not told the run is trusted (no flow yet) marks every send and
+    // every press on a web page "confirm"; what they asked for in so many words, by the rules here, is their yes to that. One that
+    // does know (flowTrust) has the same rules, and its word stands. "always" stands whoever says it.
+    const serverRisk = run.trusted === true && !run.flowTrust && a.risk === "confirm" && mine === "free" ? "free" : a.risk;
     const risk = maxRisk(maxRisk(serverRisk, mine), bool("desktop.agent.confirmAll", false) ? "confirm" : "free");
 
     if (frame) tell(run, "point", frame);
@@ -1463,7 +1471,8 @@ function createAgent(deps) {
 
     const ok = !!r && r.ok === true;
     let note;
-    if (ok) note = describeChange(before, after);
+    if (ok && a.kind === "system") note = clip(squash(r.note), 200) || "done";
+    else if (ok) note = describeChange(before, after);
     else if (r && r.maybe === true) {
       // Not a failure the model should simply try again: what did change, if
       // anything, goes with it.
@@ -1552,9 +1561,11 @@ function createAgent(deps) {
       const big = (p.count || 0) > DEVICE_BIG;
       // A name in the person's files can say anything (a download's name is whoever sent it's text), and the planner
       // has read names in this run: so a change that follows a look at them asks, said yes to before or not.
-      // A command in their own words (trusted) that names the change is their say-so even after a look; a kind they have never
-      // said yes to, the Trash and a big change still ask.
-      const known = risk === "write" && !big && (!run.sawNames || run.trusted === true) && typeof dev.remembered === "function" && (() => { try { return dev.remembered(tool) === true; } catch { return false; } })();
+      // ASKED FOR IN SO MANY WORDS (trusted) it is done, after a look and the first time too: a move or a rename can be undone,
+      // and so can the Trash, when throwing something away is what they said (risk.js askedRisk; "clean up my Downloads" may only mean tidy, and asks). A
+      // big one shows its plan first.
+      const theirs = run.trusted === true && !big && bool("desktop.files.askedIsYes", true) && (risk === "write" || askedRisk("delete", saidSoFar(run).replace(/\bclean\w*/gi, " ")) === "free");
+      const known = theirs || risk === "write" && !big && !run.sawNames && typeof dev.remembered === "function" && (() => { try { return dev.remembered(tool) === true; } catch { return false; } })();
       if (!known) {
         const showCard = guide && guide.approve;
         if (typeof showCard !== "function") { log(`agent ${run.tag}: no card to ask on`); finish(run, "done", w.left); return null; }

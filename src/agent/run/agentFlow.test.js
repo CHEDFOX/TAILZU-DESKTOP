@@ -6,7 +6,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const { createAgent } = require("./agent.js");
-const { classifyRisk, floorRisk } = require("./risk.js");
+const { classifyRisk } = require("./risk.js");
 
 const WIN = [0, 0, 1280, 720];
 const els = (app) => app === "VLC"
@@ -48,6 +48,7 @@ function rig(o = {}) {
     crop: (_look, frame, opts) => { crops.push({ frame, maxSide: opts && opts.maxSide }); return STILL; },
     clip: async (lk, opts) => { clips.push(opts); return CLIP; },
     onEnd: (end) => { ends.push(end); return false; },
+    ...(o.system ? { system: o.system } : {}),
   });
   const ask = async (text) => {
     assert.strictEqual(agent.begin({ app }), true);
@@ -74,7 +75,7 @@ test("flow: every step asks for it, saying what it could show; serverFlow off as
 
 test("flow trusted: a command's ordinary step goes without a yes; trusted false takes back what heard gave", async () => {
   const yes = rig({ app: "Google Chrome", knobs: { "desktop.agent.trustCommands": false },
-    steps: [[{ t: "heard", text: "send it", mode: "do" }, FLOW({ trusted: true }), { t: "action", kind: "press", id: "e1", risk: "confirm" }], [{ t: "done" }]] });
+    steps: [[{ t: "heard", text: "send it", mode: "do" }, FLOW({ trusted: true }), { t: "action", kind: "press", id: "e1", risk: "free" }], [{ t: "done" }]] });
   await yes.ask("send it");
   assert.deepStrictEqual(yes.confirms, []);
 
@@ -84,19 +85,55 @@ test("flow trusted: a command's ordinary step goes without a yes; trusted false 
   assert.deepStrictEqual(no.confirms, ["confirm"]);
 });
 
-test("flow trusted: the floors still ask whatever the server says — delete, a chord that quits", async () => {
+test("flow trusted: what they did not ask for still asks, whatever the server says: delete, a chord that quits", async () => {
   for (const action of [{ t: "action", kind: "press", id: "e2", risk: "free" }, { t: "action", kind: "key", keys: "cmd+q", risk: "free" }]) {
     const r = rig({ app: "Google Chrome", steps: [[{ t: "heard", text: "do it", mode: "do" }, FLOW({ trusted: true }), action], [{ t: "done" }]] });
     await r.ask("do it");
     assert.strictEqual(r.confirms.length, 1, JSON.stringify(action));
   }
   const snap = snapOf("Google Chrome");
-  for (const a of [{ kind: "press", id: "e2" }, { kind: "key", keys: "cmd+w" }, { kind: "type", text: "x" }]) {
-    assert.notStrictEqual(floorRisk(a, snap, { trusted: true }), "free", JSON.stringify(a));
-    assert.strictEqual(classifyRisk(a, snap, { trusted: true }), floorRisk(a, snap, { trusted: true }));
-  }
+  for (const a of [{ kind: "press", id: "e2" }, { kind: "key", keys: "cmd+w" }]) assert.notStrictEqual(classifyRisk(a, snap, { trusted: true, said: "do it" }), "free", JSON.stringify(a));
+  assert.strictEqual(classifyRisk({ kind: "key", keys: "cmd+w" }, snap, { trusted: true, said: "close this tab" }), "free", "asked for: done");
   assert.strictEqual(classifyRisk({ kind: "press", id: "e1" }, snap, { trusted: true }), "free");
   assert.strictEqual(classifyRisk({ kind: "press", id: "e1" }, snap, {}), "confirm", "untrusted: as before");
+});
+
+/** A fake src/agent/system.js: what it was told to do. */
+function fakeSystem() {
+  const ran = [];
+  return { ran, can: (a) => a !== "format", ends: (a, inS) => a === "shutdown" && !inS, run: async (...a) => { ran.push(a); return { ok: true, note: "done" }; } };
+}
+
+test("system: the computer's own acts run with no card, are offered to the server, and go back as done", async () => {
+  const system = fakeSystem();
+  const r = rig({ system, knobs: { "desktop.system.graceMs": 1 }, steps: [[{ t: "heard", text: "volume 40", mode: "do" }, FLOW({ trusted: true }), { t: "action", kind: "system", act: "volume", value: 40, risk: "free" }], [{ t: "done" }]] });
+  await r.ask("volume 40");
+  assert.ok(r.requests[0].req.capabilities.includes("System"));
+  assert.deepStrictEqual(system.ran, [["volume", 40, undefined]]);
+  assert.deepStrictEqual(r.confirms, []);
+  const h = r.requests[1].req.history.at(-1);
+  assert.deepStrictEqual([h.did, h.result, h.note], ["SYSTEM volume 40", "ok", "done"]);
+  const none = rig({ steps: [[{ t: "done" }]] });
+  await none.ask("volume 40");
+  assert.ok(!none.requests[0].req.capabilities.includes("System"));
+});
+
+test("system: a shutdown they asked for has no card but a moment to call it off; one they did not ask for has the card", async () => {
+  const step = (said) => [[{ t: "heard", text: said, mode: "do" }, FLOW({ trusted: true }), { t: "action", kind: "system", act: "shutdown", risk: "free" }], [{ t: "done" }]];
+  const system = fakeSystem();
+  const r = rig({ system, knobs: { "desktop.system.graceMs": 80 }, steps: step("shut down the pc") });
+  const asked = r.ask("shut down the pc");
+  await sleep(40);
+  assert.deepStrictEqual(system.ran, []);
+  r.agent.cancel("esc");
+  await asked;
+  await sleep(80);
+  assert.deepStrictEqual(system.ran, [], "called off");
+  assert.deepStrictEqual(r.confirms, []);
+
+  const page = rig({ system: fakeSystem(), knobs: { "desktop.system.graceMs": 1 }, steps: step("summarise this page") });
+  await page.ask("summarise this page");
+  assert.deepStrictEqual(page.confirms, ["confirm"]);
 });
 
 test("flow media clip: once the server speaks flow, the words go first and the clip is recorded when it asks", async () => {

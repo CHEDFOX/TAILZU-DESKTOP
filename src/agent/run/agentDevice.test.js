@@ -76,6 +76,8 @@ function rig(o = {}) {
 }
 
 const heardDo = (text) => ({ t: "heard", text, mode: "do" });
+/** Heard in a run the server does not trust (its flow says so): changes to their files ask. */
+const notTrusted = { t: "flow", v: 1, trusted: false };
 const heardShow = (text) => ({ t: "heard", text, mode: "show" });
 const dev = (tool, args, extra) => Object.assign({ t: "device", id: `d-${tool}-${Math.random().toString(36).slice(2, 8)}`, tool, args: args || {}, risk: "write" }, extra);
 async function ask(r) { r.agent.begin({ app: "Finder" }); await r.agent.heard(AUDIO); }
@@ -152,7 +154,7 @@ test("a change shows its plan on the card, in the server's words, and does nothi
   const words = { organise: "Main {n} files ko {to} ke andar {m} folders mein daalunga.", ok: "Approve karo", later: "Abhi nahi", more: "…aur {n} aur", title: "Ye files badalne ki ijazat hai?" };
   const r = rig({
     device, guide,
-    scripts: [[heardDo("sort my downloads"), dev("organise_folder", { folder: "Downloads", by: "type" }, { words })], [{ t: "say", text: "Done, 34 files." }, { t: "done" }]],
+    scripts: [[heardDo("sort my downloads"), notTrusted, dev("organise_folder", { folder: "Downloads", by: "type" }, { words })], [{ t: "say", text: "Done, 34 files." }, { t: "done" }]],
   });
   await ask(r);
   const card = guide.of("approve")[0][1];
@@ -166,9 +168,27 @@ test("a change shows its plan on the card, in the server's words, and does nothi
   assert.strictEqual(r.post.requests[1].history.at(-1).result, "ok");
 });
 
+test("asked for in so many words, a change is done with no card, the first time too, and so is the Trash when they said it", async () => {
+  const trash = { risk: "destructive", count: 2, say: { key: "trash", vars: { n: 2 } } };
+  for (const [said, tool, plan, cards] of [
+    ["sort my downloads", "organise_folder", ORGANISE, 0],
+    ["delete the old installers", "trash_files", trash, 0],
+    ["throw away the old installers", "trash_files", trash, 0],
+    ["sort my downloads", "trash_files", trash, 1],
+    ["clean up my downloads", "trash_files", trash, 1],
+    ["delete the old installers", "trash_files", Object.assign({}, trash, { count: 101 }), 1],
+  ]) {
+    const device = fakeDevice({ [tool]: plan });
+    const r = rig({ device, scripts: [[heardDo(said), { t: "flow", v: 1, trusted: true }, dev(tool, {}, { risk: plan.risk })], [{ t: "done" }]] });
+    await ask(r);
+    assert.strictEqual(r.guide.of("approve").length, cards, `${said} / ${tool} / ${plan.count}`);
+    assert.deepStrictEqual(device.ran, [tool]);
+  }
+});
+
 test("without the server's words the card is in English", async () => {
   const device = fakeDevice({ organise_folder: ORGANISE });
-  const r = rig({ device, scripts: [[heardDo("sort"), dev("organise_folder")], [{ t: "done" }]] });
+  const r = rig({ device, scripts: [[heardDo("sort"), notTrusted, dev("organise_folder")], [{ t: "done" }]] });
   await ask(r);
   const card = r.guide.of("approve")[0][1];
   assert.match(card.preview, /^I’ll move 34 files into 5 folders inside Downloads\./);
@@ -190,7 +210,7 @@ test("a kind of change said yes to once is not asked again, until it is a big on
 
 test("no is no: nothing runs, the run ends with the card's own words, and the planner is not asked again", async () => {
   const device = fakeDevice({ organise_folder: ORGANISE });
-  const r = rig({ device, answer: "deny", scripts: [[heardDo("sort"), dev("organise_folder", {}, { words: { left: "Okay, I left your files alone." } })]] });
+  const r = rig({ device, answer: "deny", scripts: [[heardDo("sort"), notTrusted, dev("organise_folder", {}, { words: { left: "Okay, I left your files alone." } })]] });
   await ask(r);
   assert.deepStrictEqual(device.ran, []);
   assert.strictEqual(device.known.size, 0);
@@ -201,17 +221,17 @@ test("no is no: nothing runs, the run ends with the card's own words, and the pl
 
 test("silence on the card is no", async () => {
   const device = fakeDevice({ organise_folder: ORGANISE });
-  const r = rig({ device, answer: () => new Promise(() => {}), scripts: [[heardDo("sort"), dev("organise_folder")]] });
+  const r = rig({ device, answer: () => new Promise(() => {}), scripts: [[heardDo("sort"), notTrusted, dev("organise_folder")]] });
   await ask(r);
   assert.deepStrictEqual(device.ran, []);
   assert.strictEqual(r.agent.active(), false);
 });
 
-test("the Trash asks every time and is never remembered", async () => {
+test("the Trash they did not ask for in so many words asks every time and is never remembered", async () => {
   const device = fakeDevice({ trash_files: { risk: "destructive", count: 2, say: { key: "trash", vars: { n: 2 } }, lines: ["Downloads/a.dmg (80 MB)"] } }, { remembered: ["trash_files"] });
   const r = rig({
     device,
-    scripts: [[heardDo("trash my installers"), dev("trash_files", { kind: "installer" }, { risk: "destructive" })], [heardDo("again"), dev("trash_files", { kind: "installer" }, { risk: "destructive" })], [{ t: "done" }]],
+    scripts: [[heardDo("trash my installers"), notTrusted, dev("trash_files", { kind: "installer" }, { risk: "destructive" })], [heardDo("again"), dev("trash_files", { kind: "installer" }, { risk: "destructive" })], [{ t: "done" }]],
   });
   await ask(r);
   const cards = r.guide.of("approve").map((c) => c[1]);
@@ -283,7 +303,7 @@ test("a run cancelled while the card is up never runs the change", async () => {
   const device = fakeDevice({ organise_folder: ORGANISE });
   let release;
   const gate = new Promise((res) => { release = res; });
-  const r = rig({ device, answer: async () => { await gate; return "approve"; }, scripts: [[heardDo("sort"), dev("organise_folder")]] });
+  const r = rig({ device, answer: async () => { await gate; return "approve"; }, scripts: [[heardDo("sort"), notTrusted, dev("organise_folder")]] });
   r.agent.begin({ app: "Finder" });
   const done = r.agent.heard(AUDIO);
   await sleep(20);

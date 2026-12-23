@@ -23,12 +23,8 @@ const ALWAYS_WORDS = words([
   "order", "check-?out", "transfer", "subscribe", "cancel\\s+(?:my\\s+|your\\s+|the\\s+)?subscription",
 ]);
 
-/** The words of plain sending: what a message they asked for is sent with. Asked for in so many words (trusted), these are their
- *  yes already; reply-all, share, invite, publish and the rest still ask, and paying or deleting always does. */
-const SEND_WORDS = words(["send", "post", "submit"]);
-
-function keywordRisk(text, asked) {
-  const t = asked === true ? str(text).replace(new RegExp(SEND_WORDS.source, "giu"), " ") : str(text);
+function keywordRisk(text) {
+  const t = str(text);
   if (!t) return "free";
   if (ALWAYS_WORDS.test(t)) return "always";
   if (CONFIRM_WORDS.test(t)) return "confirm";
@@ -182,12 +178,118 @@ function carriesScreenSecret(text, snapshot, target, said) {
   return false;
 }
 
-/** The risk in an action's words alone: its target's label and its text (keywordRisk). */
-function wordsRisk(action, snapshot, asked) {
-  if (!action || typeof action !== "object") return "free";
-  const els = elementsOf(snapshot);
+// ---- a run they asked for (the server's agent/risk.ts has the same, word for word) ----------------------------------
+
+/** Each risky act by the words on a control, and the words of theirs that ask for it. Asked for: done. Not: the card. */
+const ACTS = [
+  { on: /\b(?:share|invite)\b/i, said: /\b(?:shar(?:e|ing)|invit\w*|access|collaborat\w*|add|send)\b/i, else: "confirm" },
+  { on: /\b(?:publish|merge|deploy)\b/i, said: /\b(?:publish\w*|merg\w*|deploy\w*|releas\w*|ship|live|launch|push|post)\b/i, else: "confirm" },
+  { on: /\b(?:sign[\s-]*out|log[\s-]*out)\b/i, said: /\b(?:sign|log)\w*\b.{0,24}\b(?:out|off)\b|\blog-?out\b|\b(?:switch|change|another|other)\b.{0,16}\b(?:user|account|profile)\b/i, else: "confirm" },
+  { on: /\buninstall\b/i, said: /\b(?:un-?install\w*|remov\w*|delet\w*|get rid|hata\w*)\b/i, else: "confirm" },
+  { on: /\bclose\s+without\s+saving\b|\bdon[’']?t\s+save\b/i, said: /\bwithout saving\b|\bdon[’']?t (?:need to )?save\b|\bdiscard\w*\b|\bno need to save\b/i, else: "confirm" },
+  { on: /\b(?:delete|remove|erase)\b/i, said: /\b(?:delet\w*|remov\w*|eras\w*|clear\w*|clean\w*|trash\w*|bin|get rid|throw\w* (?:\w+ ){0,3}(?:away|out)|toss\w*|discard\w*|unsubscrib\w*|un-?install\w*|wipe|take (?:it |that |this |them )?(?:off|out)|hata\w*|mita\w*|nikal\w*)\b|हटा|मिटा/iu, else: "always" },
+  { on: /\bcancel\s+(?:my\s+|your\s+|the\s+)?subscription\b/i, said: /\b(?:cancel\w*|unsubscrib\w*|stop|end)\b/i, else: "always" },
+];
+/** Money leaves, or a thing is bought: asked every time. "Order history" and "Checkout" buy nothing; the press after them does. */
+const MONEY = /\bpay\b|(?<!\bbest\s)\bbuy\b|\bpurchase\b(?!\s+(?:history|orders?|date|price))|(?<!\b(?:file|data|call)\s)\btransfer\b(?!\s+(?:files?|data|call|ownership|speed|history))|\b(?:place|confirm|complete|submit|send)\b.{0,16}\border\b|^\W*order(?:\s+(?:now|and\s+pay|it|online|food))?\W*$/i;
+/** The last press of buying something, whatever it is called: only with a price in sight and an errand that spends. */
+const LAST_PRESS = /^\W*(?:confirm|complete|finish|authori[sz]e|approve|place|book|reserve|donate|renew|upgrade|subscribe|add money|top up|recharge|proceed|start (?:trial|membership|plan))\b/i;
+const SPENDS = /\b(?:pay|buy|purchase|order|book|reserve|ticket|donat\w*|recharge|top[\s-]?up|renew|upgrade|subscri\w*|transfer|checkout|check out|kharid\w*|khareed\w*|mangwa\w*|mangao)\b/i;
+const PRICE = /(?:[$€£₹¥]|\b(?:rs\.?|inr|usd|eur|gbp)\s?)\s?\d|\d\s?(?:€|₹|\b(?:usd|eur|inr|rupees|dollars)\b)/i;
+/** Cannot be taken back, by the control's own words… */
+const FOR_GOOD = /\bempty\s+(?:the\s+|my\s+)?(?:trash|bin|recycl\w*\s+bin)\b|\b(?:delete|remove|erase|wipe)\b.{0,40}\b(?:permanently|forever|for good|account|workspace|organi[sz]ation|repository|database|everything|disk|drive|partition)\b|\bpermanently\s+(?:delete|remove|erase)\b|\bfactory\s+reset\b|\b(?:erase|format)\s+(?:this\s+|the\s+)?(?:disk|drive|mac|pc|partition|volume|all)\b|\breset\s+this\s+pc\b/i;
+/** …or by theirs, when what they asked to delete is an account, or everything of a kind. */
+const A_LOT = /\b(?:delet\w*|eras\w*|wip\w*|remov\w*)\b.{0,32}\b(?:permanently|forever|(?:my|the|this|our)\s+(?:\w+\s+)?account|everything|all\s+(?:of\s+)?(?:my\s+|the\s+|our\s+)?(?:\w+\s+)?(?:files?|e-?mails?|mails?|photos?|pictures?|videos?|messages?|chats?|data|contacts?|documents?|backups?|history|repos\w*|projects?|customers?|users?|records?))\b/i;
+/** A command that destroys, typed where commands run. */
+const TERMINAL = /\b(?:terminal|iterm2?|powershell|command prompt|cmd|console|konsole|xterm|warp|ghostty|alacritty|kitty|hyper)\b/i;
+const DESTROYS = /\brm\s+-\w*[rf]|\b(?:mkfs|fdisk|diskpart|dd\s+if=)|\bformat\s+[a-z]:|\b(?:del|rd|rmdir)\s+\/|\bremove-item\b.*-(?:recurse|force)|\bdrop\s+(?:table|database)\b|\bpush\b.*(?:--force|\s-f)\b|\breset\s+--hard\b|\bcurl\b.*\|\s*(?:ba)?sh\b|:\(\)\s*\{/i;
+/** What they said is about a code or a number / an address, so one typed from the screen is what they asked for. */
+const ABOUT_CODES = /\b(?:codes?|otp|pin|numbers?|digits|copy|paste|fill\w*|details|form|table|sheet|data|enter it|type it)\b/i;
+const ABOUT_ADDRESSES = /\b(?:copy|paste|fill\w*|address(?:es)?|contacts?|details|form|table|sheet|data|e-?mail (?:id|address))\b/i;
+/** Words that ask for something to be closed. */
+const CLOSE_WORDS = /\b(?:clos(?:e|ing)|quit|exit|shut|kill|end|get rid of|clear|clean)\b|\bband karo\b|बंद/i;
+
+/** The risk of the words on what is acted on, in a run they asked for. `said`: everything they said in it; `priced`: a price is on
+ *  the screen; `opening`: the words are an app's name, and opening "Google Pay" pays nothing. */
+function askedRisk(text, said, priced = false, opening = false) {
+  const t = squash(text), their = str(said);
+  if (!t) return "free";
+  if (FOR_GOOD.test(t) || (!opening && MONEY.test(t))) return "always";
+  if (priced && LAST_PRESS.test(t) && SPENDS.test(their)) return "always";
+  let risk = "free";
+  for (const a of ACTS) if (a.on.test(t)) risk = maxRisk(risk, a.said.test(their) ? "free" : a.else);
+  if (/\b(?:delete|remove|erase|confirm|yes)\b/i.test(t) && A_LOT.test(their)) risk = "always";
+  return risk;
+}
+
+/** A price anywhere on the screen. */
+function priceOn(snapshot) {
+  return PRICE.test(str(snapshot && snapshot.text)) || elementsOf(snapshot).some((e) => PRICE.test(str(e.label)) || (!e.secure && PRICE.test(str(e.value))));
+}
+
+/** A one-time code or an email address off the screen, typed somewhere, that nothing they said is about. */
+function carriesUnasked(text, snapshot, target, said) {
+  const typed = tokensIn(text);
+  if (!typed.size) return false;
+  const own = new Set();
+  for (const s of ownSources(snapshot, target)) tokensIn(s, own);
+  const spoken = tokensIn(said), heard = str(said).toLowerCase(), screen = new Set();
+  for (const s of screenSources(snapshot, target)) tokensIn(s, screen);
+  for (const t of typed) {
+    if (!screen.has(t) || own.has(t) || spoken.has(t)) continue;
+    if (!t.includes("@")) { if (!ABOUT_CODES.test(heard)) return true; continue; }
+    // An address with the name they said in it ("email rahul") is the one they mean.
+    if (!ABOUT_ADDRESSES.test(heard) && !t.split("@")[0].split(/[^\p{L}]+/u).some((w) => w.length > 2 && heard.includes(w))) return true;
+  }
+  return false;
+}
+
+/** What they said that asks for each act that ends their session (the server's agent/system.ts); emptying the trash always asks. */
+const POWER = {
+  shutdown: /\b(?:shut\w*|power(?:ed|ing)? ?(?:off|down)|turn\w* (?:\w+ ){0,3}off|switch\w* (?:\w+ ){0,3}off|band|good ?night|done for (?:the day|today))\b|बंद/i,
+  restart: /\b(?:restart\w*|re-?boot\w*|re-?start\w*|turn (?:it|the \w+) off and on|updates?)\b/i,
+  sleep: /\b(?:sleep|suspend|nap|good ?night)\b/i,
+  hibernate: /\b(?:hibernat\w*|sleep)\b/i,
+  signout: /\b(?:sign\w* (?:\w+ ){0,2}(?:out|off)|log\w* ?(?:\w+ ){0,2}(?:out|off)|switch user)\b/i,
+};
+function systemRisk(act, said) {
+  if (act === "emptytrash") return "always";
+  const re = Object.hasOwn(POWER, act) ? POWER[act] : null;
+  return !re || re.test(str(said)) ? "free" : "confirm";
+}
+
+/**
+ * THE CARD IS RARE. A run they asked for in so many words (ctx.trusted) does what they asked for: it closes what they said to
+ * close, deletes what they said to delete, signs out, shares, sends. It stops for money leaving, for what cannot be taken back,
+ * for a risky act they did not ask for (a page that talks the planner into "Delete"), for a code or an address off the screen
+ * typed where nothing they said is about one, and for a command that destroys, in a terminal.
+ */
+function trustedRisk(action, snapshot, said) {
+  const kind = action.kind;
+  const els = elementsOf(snapshot), focused = focusedOf(snapshot);
   const named = action.id != null ? els.find((e) => e.id === String(action.id)) || null : null;
-  return maxRisk(keywordRisk(named && named.label, asked), keywordRisk(action.text, asked));
+  const priced = priceOn(snapshot);
+  if (kind === "press") return askedRisk(named && named.label, said, priced);
+  if (kind === "click" || kind === "drag") return maxRisk(askedRisk(named && named.label, said, priced), askedRisk(action.label, said, priced));
+  if (kind === "open") return askedRisk(action.app || action.text, said, false, true);
+  if (kind === "type" || kind === "set") {
+    const app = squash(snapshot && snapshot.app && snapshot.app.name);
+    if (TERMINAL.test(app) && DESTROYS.test(str(action.text))) return "always";
+    return carriesUnasked(action.text, snapshot, kind === "set" ? named : focused, said) ? "confirm" : "free";
+  }
+  if (kind === "key") {
+    const c = parseChord(action.keys || action.text), writing = takesText(focused);
+    const mods = [...c.mods], cmd = c.mods.has("cmd") || c.mods.has("ctrl");
+    // Enter on a button that has the focus presses it.
+    if (c.key === "enter" || c.key === "space") return writing ? "free" : askedRisk(focused && focused.label, said, priced);
+    const theirs = askedRisk("delete", said) === "free";
+    if (c.key === "delete" && c.mods.has("shift") && !writing) return "always";
+    if ((c.key === "delete" || c.key === "backspace") && !writing) return theirs ? "free" : "confirm";
+    if ((c.key === "w" && cmd) || (c.key === "q" && cmd) || (c.key === "f4" && c.mods.has("alt"))) return CLOSE_WORDS.test(str(said)) ? "free" : "confirm";
+    // Gmail's "#" deletes and "!" reports as spam: a bare key outside a text box is one of the app's shortcuts.
+    if (!mods.length && !writing && (c.key === "#" || c.key === "!")) return theirs ? "free" : "confirm";
+  }
+  return "free";
 }
 
 /**
@@ -223,19 +325,17 @@ function classifyRisk(action, snapshot, ctx) {
   const c = ctx || {};
   const kind = action.kind;
   const focused = focusedOf(snapshot);
-  // ASKED FOR ALREADY: a task or a message the person gave in so many words
-  // (the one key's brain, a command the server heard, or the server's flow
-  // `trusted`), and nothing in it moves money or deletes. Its ordinary steps
-  // (the Enter that sends what they asked to send, a press on a web page,
-  // opening the app the task is in) are what they asked for, and are not
-  // asked about again. floorRisk still is, whatever anyone says.
-  const asked = c.trusted === true;
+  // The computer itself (shut down, volume): by whether they asked for it.
+  if (kind === "system") return systemRisk(str(action.act), c.said);
+  // ASKED FOR ALREADY: a task or a message the person gave in so many words (the one key's brain, a command the server heard, or
+  // the server's flow `trusted`). What they asked for is done; the card is for the few things trustedRisk stops at.
+  if (c.trusted === true) return trustedRisk(action, snapshot, c.said);
   let risk = floorRisk(action, snapshot, c);
-  if (kind === "key" && !asked) {
+  if (kind === "key") {
     const chord = parseChord(action.keys || action.text);
     if (chord.key === "enter" && looksLikeComposer(focused)) risk = maxRisk(risk, "confirm");
   }
-  if (kind === "press" && !asked && BROWSERS.test(squash(snapshot && snapshot.app && snapshot.app.name))) {
+  if (kind === "press" && BROWSERS.test(squash(snapshot && snapshot.app && snapshot.app.name))) {
     risk = maxRisk(risk, "confirm");
   }
   // OPEN asks for nothing by itself: launching an installed app, or bringing one forward, changes nothing in it. What the
@@ -243,12 +343,12 @@ function classifyRisk(action, snapshot, ctx) {
   // An app whose very name uninstalls, deletes or pays ("Uninstall Tool", "CleanMyMac Remove") still asks.
   if (kind === "open") risk = maxRisk(risk, keywordRisk(action.app || action.text));
   // A place in the picture has no control behind it to read: what the answer says it acts on is all there is, so its words
-  // are checked as a control's would be; and in a browser, as any press there is, unless they asked for it in so many words.
+  // are checked as a control's would be; and in a browser, as any press there is.
   if (kind === "click" || kind === "drag") {
-    risk = maxRisk(risk, keywordRisk(action.label, asked));
-    if (!asked && BROWSERS.test(squash(snapshot && snapshot.app && snapshot.app.name))) risk = maxRisk(risk, "confirm");
+    risk = maxRisk(risk, keywordRisk(action.label));
+    if (BROWSERS.test(squash(snapshot && snapshot.app && snapshot.app.name))) risk = maxRisk(risk, "confirm");
   }
-  if (kind === "open" && !asked && c.confirmOpen === true) {
+  if (kind === "open" && c.confirmOpen === true) {
     const given = c.startApp != null ? [].concat(c.startApp) : [snapshot && snapshot.app && snapshot.app.name];
     const starts = given.filter((s) => typeof s === "string" && s.trim());
     if (!sameApp(action.app || action.text, starts)) risk = maxRisk(risk, "confirm");
@@ -257,13 +357,10 @@ function classifyRisk(action, snapshot, ctx) {
 }
 
 /**
- * THE FLOOR: what asks however trusted the run is, whoever said so (the
- * server's flow included). The words that pay or delete ("always"), the rest
- * of the confirm words but plain sending (share, invite, sign out, uninstall,
- * close without saving), the chords that send, close, quit or delete, a key
- * or TYPE with no text box focused (it would fire a shortcut), and text
- * copied off the screen. A trusted message's own words typed into a message
- * box are theirs, and not read for risky words.
+ * What asks in a run nobody asked for in so many words, beside the browser and message-box rules of classifyRisk. The words that
+ * pay or delete ("always"), the rest of the confirm words (send, share, sign out, uninstall, close without saving), the chords
+ * that send, close, quit or delete, a key or TYPE with no text box focused (it would fire a shortcut), and text copied off the
+ * screen.
  */
 function floorRisk(action, snapshot, ctx) {
   if (!action || typeof action !== "object") return "free";
@@ -274,10 +371,7 @@ function floorRisk(action, snapshot, ctx) {
   const named = action.id != null ? els.find((e) => e.id === String(action.id)) || null : null;
   const target = named || (kind === "type" || kind === "key" ? focused : null);
   let risk = "free";
-  // A message they asked for, typed into a message box: its words are what they want said ("the checkout mockups are
-  // ready" pays for nothing); the press that sends it is checked on its own. A command typed anywhere else still is.
-  const messageWords = c.trusted === true && (kind === "type" || kind === "set") && looksLikeComposer(target);
-  for (const t of [target && target.label, messageWords ? "" : action.text]) risk = maxRisk(risk, keywordRisk(t, c.trusted === true));
+  for (const t of [target && target.label, action.text]) risk = maxRisk(risk, keywordRisk(t));
   if (kind === "key") {
     const chord = parseChord(action.keys || action.text);
     risk = maxRisk(risk, chordRisk(chord));
@@ -294,4 +388,4 @@ function floorRisk(action, snapshot, ctx) {
   return risk;
 }
 
-module.exports = { maxRisk, appWords, sameApp, classifyRisk, floorRisk, wordsRisk };
+module.exports = { maxRisk, appWords, sameApp, classifyRisk, floorRisk, askedRisk, trustedRisk, systemRisk };

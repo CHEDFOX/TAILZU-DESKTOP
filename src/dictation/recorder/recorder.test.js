@@ -59,7 +59,7 @@ function recorderPage(o = {}) {
     close() {}
   }
   // The main process's token (recorder:token): `opts.token` plays it.
-  const tz = { token: opts.token || (async () => "tok") };
+  const tz = { token: opts.token || (async () => "tok"), ...(opts.askHead ? { askHead: opts.askHead } : {}) };
   for (const k of ["onStart", "onTarget", "onField", "onAround", "onStop", "onCancel"]) tz[k] = (cb) => { on[k] = cb; };
   // Copied out of the page's realm, so they compare as plain objects here.
   for (const k of ["segment", "idle", "result", "askAudio", "askPause", "askText", "error", "partial"]) tz[k] = (p) => out.push([k, p && typeof p === "object" ? Object.assign({}, p) : p]);
@@ -82,7 +82,7 @@ function recorderPage(o = {}) {
     out, fetches, sockets,
     ws: () => sockets[sockets.length - 1],
     // A frame of the microphone's audio, as the audio graph hands it over.
-    audio: () => { const p = procs[procs.length - 1]; if (p && p.onaudioprocess) p.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096) } }); },
+    audio: (v = 0) => { const p = procs[procs.length - 1]; if (p && p.onaudioprocess) p.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096).fill(v) } }); },
     start: (p) => on.onStart(Object.assign({ baseUrl: "https://api.test", pauseFlush: false }, p)),
     stop: (session) => on.onStop({ session }),
     end: () => on.onCancel({}),
@@ -230,5 +230,57 @@ test("recorder: a batch dictation is as it was", async () => {
   assert.strictEqual(r.sockets.length, 0);
   assert.deepStrictEqual(r.fetches, ["https://api.test/v1/transcribe-clean"]);
   assert.ok(!r.kinds().some((k) => k === "askAudio" || k === "askText"));
+  r.end();
+});
+
+// ---- a question a spoken call opened ("hey Blip, draw a circle") --------------------------------------------------------
+
+const firstSample = (f) => new Int16Array(f)[0];
+test("recorder: after a call, what was said before this microphone opened goes first, in the stream and in the clip", async () => {
+  const pcm = new Int16Array(8192).fill(8192), asked = [];
+  let give;
+  const r = recorderPage({ finalText: "hey blip draw a circle", askHead: (p) => { asked.push(p); return new Promise((res) => { give = () => res({ pcm: pcm.buffer, rate: 16000, call: 0.1 }); }); } });
+  r.start({ session: 9, live: true, mode: "ask", head: true });
+  await sleep(15);
+  r.audio(0.5); r.audio(0.5);
+  await until(() => asked.length === 1);
+  assert.ok(Math.abs(asked[0].until - Date.now()) < 500, "until this microphone's own first sample");
+  const frames = () => r.ws().sent.filter((m) => typeof m !== "string");
+  assert.strictEqual(frames().length, 0, "nothing goes before the words that come first");
+  give();
+  await until(() => frames().length === 4);
+  assert.ok(firstSample(frames()[0]) < 9000 && firstSample(frames()[3]) > 15000, "the listener's two frames, then this microphone's two");
+  r.audio(0.5);
+  assert.strictEqual(frames().length, 5);
+  r.stop(9);
+  await until(() => r.get("askAudio").length === 1);
+  const clip = Buffer.from(r.get("askAudio")[0].data);
+  assert.strictEqual(r.get("askAudio")[0].mime, "audio/wav");
+  assert.strictEqual(clip.toString("latin1", 0, 4) + clip.toString("latin1", 8, 12), "RIFFWAVE");
+  assert.strictEqual(clip.readUInt32LE(40), clip.length - 44, "a whole clip, its size said right");
+  assert.strictEqual(clip.length - 44, frames().reduce((n, f) => n + f.byteLength, 0));
+  r.end();
+});
+
+test("recorder: a listener with nothing to give changes nothing: this microphone's words, and its own clip", async () => {
+  for (const askHead of [async () => null, async () => { throw new Error("gone"); }]) {
+    const r = recorderPage({ finalText: "draw a circle", askHead });
+    r.start({ session: 3, live: true, mode: "ask", head: true });
+    await sleep(15);
+    r.audio(0.5);
+    await until(() => r.ws().sent.some((m) => typeof m !== "string"));
+    r.stop(3);
+    await until(() => r.get("askText").length === 1);
+    assert.strictEqual(bytesOf(r.get("askAudio")[0].data), 3);
+    r.end();
+  }
+});
+
+test("recorder: words said while the stream is still connecting are kept for it", async () => {
+  const r = recorderPage({ token: async () => { await sleep(60); return "tok"; } });
+  r.start({ session: 4, live: true, mode: "ask" });
+  await sleep(30);
+  r.audio(0.5); r.audio(0.5);
+  await until(() => r.ws() && r.ws().sent.filter((m) => typeof m !== "string").length === 2);
   r.end();
 });

@@ -1597,6 +1597,8 @@ function createAsk(ctx) {
     // "This computer": the person's own files, done here by localfiles.js and
     // only inside the usual folders, Downloads, Desktop and Documents (main.js hands it in).
     device: ctx.device,
+    // The computer itself: shut down, volume, lock (src/agent/system.js, handed in by main.js).
+    ...(ctx.system ? { system: ctx.system } : {}),
     // Their part moved to X0 Bot's own browser, on a sign-in handover (main.js openPanel).
     ...(typeof ctx.openPanel === "function" ? { openPanel: ctx.openPanel } : {}),
     // The whole page in front for step 0 (src/context/pageRead.js, handed in by main.js).

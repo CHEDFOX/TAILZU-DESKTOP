@@ -113,7 +113,7 @@ function harness(opts = {}) {
   let seq = 100;
   // The real agent, watched: what it is told (begin, preview, heard), and the
   // dependencies it is handed (the guide, the picture path).
-  const calls = [];
+  const calls = [], asked = { n: 0 };
   let deps = null;
   const allowed = (opts.allowed || []).slice();
   ask = createAsk({
@@ -163,6 +163,8 @@ function harness(opts = {}) {
     recorderReady: () => true,
     nextSession: () => ++seq,
     recorderStart: (sid) => ({ session: sid, knobs: {} }),
+    ...(opts.dropCall ? { dropCall: opts.dropCall, calledAndAsked: () => { asked.n += 1; } } : {}),
+    system: opts.system,
     frontInfo: opts.frontInfo || (async () => opts.info || { label: "Keynote", pictureKey: "Keynote" }),
     dictating: () => !!opts.dictating,
     names: opts.names,
@@ -211,7 +213,7 @@ function harness(opts = {}) {
     // Electron's globalShortcut, when a test plays the mute key.
     globalShortcut: opts.globalShortcut,
   });
-  return { knobs, setPoint: (f) => { screenPoint = f; }, ask, sent, recorder, log, windows, requests, speakCalls, taskCalls, ipc, actions, calls, allowed, deps: () => deps,
+  return { asked, knobs, setPoint: (f) => { screenPoint = f; }, ask, sent, recorder, log, windows, requests, speakCalls, taskCalls, ipc, actions, calls, allowed, deps: () => deps,
     voiceState, textState,
     heardCalls: () => calls.filter((c) => c[0] === "heard"),
     previews: () => calls.filter((c) => c[0] === "preview").map((c) => c[1]),
@@ -236,6 +238,32 @@ test("Alt twice opens the microphone for a question: one clip, ask mode, streame
   assert.deepStrictEqual(h.sent.find((m) => m.type === "show").state, "listening");
   assert.deepStrictEqual(h.windows[0].o.focusable, false);
   assert.deepStrictEqual([h.windows[0].o.x, h.windows[0].o.y], [WORK.x, WORK.y]);
+});
+
+test("called by voice: the first words are the listener's, the call is not part of the question, and the call alone listens again", async () => {
+  const dropCall = (t) => t.replace(/^\s*hey blip\W*/i, "");
+  const h = harness({ dropCall });
+  await h.ask.tap({ called: true });
+  assert.strictEqual(h.recorder[0][1].head, true, "the recorder asks the listener for what was said meanwhile");
+  const clip = (text) => h.ask.audioIn({ session: h.lastSession(), mime: "audio/wav", data: new Uint8Array([1]).buffer, text, final: true });
+  clip("Hey Blip.");
+  await until(() => h.starts() === 2);
+  assert.strictEqual(h.heardCalls().length, 0, "the name alone is not a question");
+  assert.strictEqual(h.asked.n, 0);
+  h.ask.textIn({ session: h.lastSession(), text: "draw a circle", final: true });
+  clip("draw a circle");
+  await until(() => h.heardCalls().length === 1);
+  assert.strictEqual(h.asked.n, 1);
+  assert.ok(!h.recorder.filter(([c]) => c === "start-recording")[1][1].head);
+
+  const one = harness({ dropCall });
+  await one.ask.tap({ called: true });
+  one.ask.audioIn({ session: one.lastSession(), mime: "audio/wav", data: new Uint8Array([1]).buffer, text: "Hey Blip, draw a circle", final: true });
+  await until(() => one.heardCalls().length === 1);
+  assert.strictEqual(one.starts(), 1);
+  const plain = harness({ dropCall });
+  await plain.ask.tap();
+  assert.ok(!plain.recorder[0][1].head, "Alt twice asks the listener for nothing");
 });
 
 test("Alt twice again ends the question, as the pause would", async () => {

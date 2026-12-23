@@ -52,6 +52,7 @@ const { createPeekWatch } = require("../agent/peek.js");
 const { createAskSetup } = require("../agent/askSetup.js");
 const { createClipper } = require("../agent/watch/clipper.js");
 const { createLocalFiles } = require("../agent/localfiles.js");
+const { createSystem } = require("../agent/system.js");
 // Tailzu Code on this computer: the person's own computer as a runner for Xode (runner/).
 const { createRunner } = require("../runner/index.js");
 const { createSessionFile } = require("./sessionFile.js");
@@ -4010,6 +4011,25 @@ async function openInFront(open, hint) {
   return r;
 }
 
+/** The computer itself, for Ask: shut down, lock, volume, a screenshot (src/agent/system.js). */
+const computer = createSystem({
+  execFile, log: (m) => console.log(m),
+  // The whole of the screen the pointer is on, in full size: a file in Pictures, and on the clipboard to paste.
+  screenshot: async () => {
+    const at = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const size = { width: Math.round(at.size.width * at.scaleFactor), height: Math.round(at.size.height * at.scaleFactor) };
+    const all = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: size });
+    const src = all.find((x) => String(x.display_id) === String(at.id)) || all[0];
+    if (!src || src.thumbnail.isEmpty()) return "";
+    const d = new Date(), two = (n) => String(n).padStart(2, "0");
+    const name = `Screenshot ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}.png`;
+    const dir = path.join(app.getPath("pictures"), "Screenshots");
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.writeFile(path.join(dir, name), src.thumbnail.toPNG());
+    clipboard.writeImage(src.thumbnail);
+    return name;
+  },
+});
 const localFiles = createLocalFiles({
   shell, userData: app.getPath("userData"), home: app.getPath("home"),
   // A file opened from here comes to the front in its app (openInFront), by its name in the window's title.
@@ -4242,6 +4262,7 @@ function setupAsk() {
       pillSend({ blipAway: !!away, blipHeld: askHoldsBlip });
       updateRest();
     },
+    system: computer,
     // The person's own files (localfiles.js): planned here, shown on a card,
     // done here. A kind of change they approved once is not asked again.
     device: {

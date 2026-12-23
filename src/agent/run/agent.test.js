@@ -3579,15 +3579,18 @@ test("trusted or not, a server confirm on a risky word (pay, delete) still asks"
   assert.ok(!r.driver.acts().some((c) => c[0] === "press"));
 });
 
-test("classifyRisk, trusted: a message's own words in a message box are not risk words; a command elsewhere still is", () => {
+test("classifyRisk, trusted: words they are writing are not risk words; a command that destroys, in a terminal, is", () => {
   const els = [{ id: "e3", role: "area", label: "Message #design", value: "", frame: [1, 1, 9, 9] }, { id: "e9", role: "area", label: "Terminal", value: "", frame: [1, 1, 9, 9] }];
   const at = (f) => snap(els, { focused: f });
   assert.strictEqual(classifyRisk({ kind: "type", text: "The checkout mockups are ready" }, at("e3"), { trusted: true, said: "tell them" }), "free");
   assert.strictEqual(classifyRisk({ kind: "type", text: "The checkout mockups are ready" }, at("e3"), { said: "tell them" }), "always");
-  assert.strictEqual(classifyRisk({ kind: "type", text: "delete the build folder" }, at("e9"), { trusted: true, said: "x" }), "always");
+  assert.strictEqual(classifyRisk({ kind: "type", text: "delete the build folder" }, at("e9"), { trusted: true, said: "x" }), "free");
+  const term = Object.assign({}, at("e9"), { app: { name: "Terminal" } });
+  assert.strictEqual(classifyRisk({ kind: "type", text: "rm -rf build" }, term, { trusted: true, said: "clean the build" }), "always");
   const send = snap([{ id: "e4", role: "button", label: "Send", frame: [1, 1, 9, 9] }, { id: "e6", role: "button", label: "Share", frame: [1, 1, 9, 9] }]);
   assert.strictEqual(classifyRisk({ kind: "press", id: "e4" }, send, { trusted: true }), "free");
-  assert.strictEqual(classifyRisk({ kind: "press", id: "e6" }, send, { trusted: true }), "confirm", "share still asks");
+  assert.strictEqual(classifyRisk({ kind: "press", id: "e6" }, send, { trusted: true }), "confirm", "share, when nobody said share, still asks");
+  assert.strictEqual(classifyRisk({ kind: "press", id: "e6" }, send, { trusted: true, said: "share this with Priya" }), "free");
 });
 
 // ---- the whole page ----------------------------------------------------------------
