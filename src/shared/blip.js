@@ -1463,7 +1463,9 @@
         const at = numOf(p, f), a = turn[f] = k > 0 && k < 1 && turn[f] != null ? turn[f] + shortWay(at - turn[f]) : shortWay(at);
         if (k) o2[f] = lerp(k < 1 ? a : 0, LEASH[f] * Math.tanh(Math.sin(a) / LEASH[f]), k);
       }
-      if (!k) { for (const f of HEAD_MOVES) { soft[f] = numOf(p, f); softV[f] = 0; } return p; }
+      // (A turn as the angle just worked out: in the middle of a somersault its own number is whole turns away, and eased from
+      // there the ball swung round by itself as the card came up.)
+      if (!k) { for (const f of HEAD_MOVES) { soft[f] = TURNS.includes(f) ? turn[f] : numOf(p, f); softV[f] = 0; } return p; }
       o2.antLen = lerp(numOf(p, "antLen"), 1, k);
       const lift = numOf(p, "headLift"), hop = numOf(p, "hop"), up = Math.max(0, lift) + Math.max(0, hop), most = up > room ? lerp(1, room / up, k) : 1;
       if (most < 1) { o2.headLift = lift * most; o2.hop = hop * most; }
@@ -1472,7 +1474,8 @@
       for (const f of HEAD_MOVES) {
         const to = numOf(o2, f), d = (soft[f] == null ? to : soft[f]) - to, v0 = softV[f] || 0, go = (v0 + HEAD_SOFT * d) * dt;
         soft[f] = to + (d + go) * fade; softV[f] = (v0 - HEAD_SOFT * go) * fade;
-        o2[f] = lerp(to, soft[f], k);
+        // (All of it from the card's first frame, which takes a fifth of the way at once; let go of over its last.)
+        o2[f] = lerp(to, soft[f], Math.min(1, k * 5));
       }
       o2.held = k;
       return o2;

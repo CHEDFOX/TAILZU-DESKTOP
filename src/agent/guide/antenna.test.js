@@ -170,3 +170,20 @@ test("the bot told not to show: no antenna is cut out over nothing", () => {
   page.frames(30);
   assert.strictEqual(page.shapeAt(page.now()).length, 1, "the card alone");
 });
+
+test("the card opened while he is turning himself over: his ball does not jump, and the line goes up out of it", () => {
+  for (const move of ["ponder", "pace", "think", "propeller", "dizzy"]) for (const secs of [.5, 1.2, 2, 4]) {
+    const page = cardWindow({ "desktop.guide.bodyThinking": move, "desktop.guide.bodyHoldS": 60, "desktop.guide.bodyNeckFirstS": 999 });
+    page.tell({ type: "show", state: "thinking", app: "Notepad", bare: true });
+    page.frames(Math.round(secs * 60));
+    let prev = page.step(), lines = 0;
+    page.run("openCard()");
+    page.frames(40, (s) => {
+      const d = Math.hypot(s.ball[0] - prev.ball[0], s.ball[1] - prev.ball[1]);
+      assert.ok(d < 6, `${move}, ${secs} s in: the ball jumped ${d.toFixed(1)} px`);
+      if (s.line) { lines++; assert.ok(s.line[1][1] < s.line[0][1], `${move}, ${secs} s in: the line goes down out of the ball`); }
+      prev = s;
+    });
+    assert.ok(lines > 10, `${move}: the line was there`);
+  }
+});

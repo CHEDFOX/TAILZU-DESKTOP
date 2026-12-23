@@ -201,7 +201,10 @@ function drawBodyReach(from, card, H, k, dir) {
   const kk = clamp(k);
   if (kk < .02) return false;
   const to = [from[0] + (card[0] - from[0]) * kk, from[1] + (card[1] - from[1]) * kk];
-  const L = Math.hypot(to[0] - from[0], to[1] - from[1]), d = dir || [0, -1];
+  const L = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  // Always up out of the ball: caught as he is head over heels, the line set off down through his face until he had come round.
+  let d = dir || [0, -1];
+  if (d[1] > -.35) { const n = Math.hypot(d[0], .35) || 1; d = [d[0] / n, -.35 / n]; }
   const c1 = [from[0] + d[0] * L * .38, from[1] + d[1] * L * .38], c2 = [to[0], to[1] + L * .38];
   lineDrawn([from, c1, c2, to]);
   const bots = BOTS(), ink = "rgba(15,13,11,.94)", pale = "#F3E2C6";

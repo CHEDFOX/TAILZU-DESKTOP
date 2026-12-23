@@ -234,6 +234,8 @@ async function installStore(port) {
   reg("add", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock", "/t", "REG_DWORD", "/f", "/v", "AllowDevelopmentWithoutDevLicense", "/d", "1");
   for (const f of ["AppxBlockMap.xml", "AppxSignature.p7x", "[Content_Types].xml"]) fs.rmSync(path.join(dir, f), { force: true });
   const real = path.join(process.env.APPDATA, "Tailzu Store");
+  // New here: what the check before put beside the package, and the app wrote there, is not part of it and outlives it.
+  fs.rmSync(real, { recursive: true, force: true });
   fs.mkdirSync(real, { recursive: true });
   fs.writeFileSync(path.join(real, "config.json"), JSON.stringify({ baseUrl: "http://127.0.0.1:" + port }));
   const name = /<Identity[^>]*\sName="([^"]+)"/.exec(xml)[1];
@@ -242,11 +244,15 @@ async function installStore(port) {
   if (!check(!!pfn, "registered as a package", pfn)) return null;
   const kept = path.join(process.env.LOCALAPPDATA, "Packages", pfn, "LocalCache", "Roaming", "Tailzu Store", "start.log");
   const log = () => (fs.existsSync(kept) ? kept : path.join(real, "start.log"));
+  const left = path.join(process.env.LOCALAPPDATA, "Packages", pfn, "LocalCache");
+  check(!fs.existsSync(kept) && !fs.existsSync(path.join(real, "start.log")), "nothing is left of a Store copy removed before");
   const TASK = `HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\${pfn}\\${task ? task[1] : "?"}`;
   const state = () => ({ "0x0": "off (never turned on)", "0x1": "off (by the person)", "0x2": "on" })[value(TASK, "State")] || String(value(TASK, "State"));
   const open = () => spawn("explorer.exe", [`shell:AppsFolder\\${pfn}!Tailzu`], { detached: true, stdio: "ignore" }).unref();
   const startIt = () => psRun(`Invoke-CommandInDesktopPackage -PackageFamilyName '${pfn}' -AppId 'Tailzu' -Command '${path.join(dir, "app", "resources", "TzStart.exe")}'`);
-  const remove = () => { try { psRun(`Get-AppxPackage -Name '${name}' | Remove-AppxPackage`); } catch { /* the machine is thrown away */ } };
+  const remove = () => { try { psRun(`Get-AppxPackage -Name '${name}' | Remove-AppxPackage`); } catch { /* the machine is thrown away */ }
+    check(!fs.existsSync(left), "the package gone, its own data is gone with it: put back, it is new here", `its log was in ${log()}`);
+  };
   return { dir, log, TASK, state, open, startIt, remove };
 }
 async function store(port) {
