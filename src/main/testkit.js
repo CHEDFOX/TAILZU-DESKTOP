@@ -89,12 +89,14 @@ function mainProcess(o = {}) {
     getBounds() { return Object.assign({}, this.bounds); } setBounds(b) { this.bounds = Object.assign({}, b); }
   }
   const img = { resize: () => img, setTemplateImage() {}, isEmpty: () => false, getSize: () => ({ width: 1, height: 1 }) };
+  // Changes of the screens, for main to hear: p.screen.emit("display-metrics-changed").
+  const screenEvents = new EventEmitter();
   const app = Object.assign(new EventEmitter(), {
     isPackaged: true, isReady: () => true, getPath: () => dir, setPath() {}, getVersion: () => "0.4.0",
     requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(),
-    quit() {}, exit() {}, relaunch() {}, dock: { hide() {} }, setAppUserModelId() {},
+    quit() {}, exit() {}, relaunch() {}, dock: { hide() {} }, setAppUserModelId() {}, commandLine: { appendSwitch() {}, hasSwitch: () => false },
     getLoginItemSettings: () => ({ wasOpenedAtLogin: false }), setLoginItemSettings() {},
-  });
+  }, o.app);
   const electron = {
     app, BrowserWindow: BW, ipcMain: { on: (ch, f) => ipc.on(ch, f), handle: (ch, f) => handles.set(ch, f) },
     Tray: class { setImage() {} setToolTip() {} setContextMenu(m) { trayMenus.push(m); } setTitle() {} },
@@ -102,7 +104,7 @@ function mainProcess(o = {}) {
     globalShortcut: { register: (k, f) => { shortcuts.push(f); return true; }, unregisterAll() {} },
     screen: {
       getCursorScreenPoint: () => ({ x: 500, y: 400 }), getDisplayNearestPoint: () => ({ workArea: WORK, bounds: WORK }),
-      getDisplayMatching: () => ({ workArea: WORK, bounds: WORK }), on() {}, screenToDipRect: (_w, r) => r,
+      getDisplayMatching: () => ({ workArea: WORK, bounds: WORK }), on: (ev, f) => screenEvents.on(ev, f), screenToDipRect: (_w, r) => r,
       getPrimaryDisplay: () => ({ id: 1, workArea: WORK, bounds: WORK, scaleFactor: 1 }),
       getAllDisplays: () => [{ id: 1, workArea: WORK, bounds: WORK, scaleFactor: 1 }],
     },
@@ -122,7 +124,12 @@ function mainProcess(o = {}) {
     systemPreferences: { isTrustedAccessibilityClient: () => true, getMediaAccessStatus: () => "granted" },
   };
   const childProcess = {
-    execFile: (cmd, args, opts, cb) => { dictation.push(["keystroke", cmd, args]); setImmediate(() => cb && cb(null, "", "")); },
+    // (o.execFile answers a program main asks something of: true when it did. Windows' registry is not there otherwise.)
+    execFile: (cmd, args, opts, cb) => {
+      if (o.execFile && o.execFile(cmd, args, cb)) return;
+      if (/reg\.exe$/i.test(cmd)) { setImmediate(() => cb(new Error("no registry in tests"), "")); return; }
+      dictation.push(["keystroke", cmd, args]); setImmediate(() => cb && cb(null, "", ""));
+    },
     spawn: () => { throw new Error("nothing is spawned here"); },
   };
   const realFront = require("../context/frontApp.js");
@@ -165,6 +172,8 @@ function mainProcess(o = {}) {
     const file = require.resolve(path.join(path.dirname(MAIN_JS), id));
     return path.dirname(file) === path.dirname(MAIN_JS) ? load(file) : require(file);
   };
+  // The process as main sees it: this one, with what a test says of it (o.process: its platform, its arguments).
+  const proc = new Proxy(process, { get: (t, k) => (o.process && k in o.process ? o.process[k] : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
   // Its timers never keep the tests alive, and all of them go with it.
   const T = (set) => (f, ms, ...a) => { const t = set(f, ms, ...a); if (t && t.unref) t.unref(); timers.add(t); return t; };
   // Each file once per main process, with the fakes above, these timers and a fetch that never answers.
@@ -174,8 +183,8 @@ function mainProcess(o = {}) {
     const mod = { exports: {} };
     loaded.set(file, mod);
     const src = source || fs.readFileSync(file, "utf8");
-    const wrapped = vm.runInThisContext("(function (exports, require, module, __filename, __dirname, setTimeout, setInterval, fetch) {" + src + "\n})", { filename: file });
-    wrapped(mod.exports, req, mod, file, path.dirname(file), T(setTimeout), T(setInterval), async (url, init) => { fetches.push([String(url), init]); return new Response("{}", { status: 503 }); });
+    const wrapped = vm.runInThisContext("(function (exports, require, module, __filename, __dirname, setTimeout, setInterval, fetch, process) {" + src + "\n})", { filename: file });
+    wrapped(mod.exports, req, mod, file, path.dirname(file), T(setTimeout), T(setInterval), async (url, init) => { fetches.push([String(url), init]); return new Response("{}", { status: 503 }); }, proc);
     return mod.exports;
   }
   const quiet = { log: console.log, warn: console.warn };
@@ -186,7 +195,7 @@ function mainProcess(o = {}) {
   const win = (file) => windows.find((w) => w.file === file && !w.destroyed);
   const from = (file) => ({ sender: win(file).webContents });
   return {
-    dictation, guide, pills, carets, ipc, handles, windows, win, dir, app, notifications, sockets, fetches, opened, protocols,
+    dictation, guide, pills, carets, ipc, handles, windows, win, dir, app, notifications, sockets, fetches, opened, protocols, screen: screenEvents,
     /** The tray's menu as it is now: its template's items. */
     tray: () => (trayMenus.length ? trayMenus[trayMenus.length - 1].t : []),
     // Main is up: 20 ms, and every window's page loaded. The 20 ms alone were not enough on a slow or a cold machine, where the

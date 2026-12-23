@@ -98,6 +98,14 @@ async function render() {
       if (top && (/^bots\.(home|talk|activities|you)$/.test(top.screenId) || (DESK && /^desk_/.test(top.screenId)))) void paint(true);
     });
   } catch { /* an older main process */ }
+  // The app put itself in the computer's list of what starts with it, or was turned off there: a page with that switch shows it.
+  try {
+    window.tailzuApp.onConfig((c) => {
+      if (!c || typeof c !== "object") return;
+      LOCAL = c;
+      if (!gateUp()) keyShow();
+    });
+  } catch { /* an older main process */ }
   // A note was organised: the Notes pages redraw to show it (in the Bots app, Notes' pages and Home's Notes tile).
   try {
     window.tailzuApp.onNotes(() => {

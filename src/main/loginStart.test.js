@@ -1,0 +1,368 @@
+// Started with the computer (loginStart.js): once, unless the person said no, wherever they said it. Each computer's list is
+// played here as it was measured: Windows' registry through reg.exe and Electron 31.7.7's own calls, the Store's startup task
+// through TzStart.exe's answers, a Mac's login item.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const path = require("path");
+const { createLoginStart, LOGIN_NAME } = require("./loginStart.js");
+
+const EXE = "C:\\Users\\Ann Lee\\AppData\\Local\\Programs\\tailzu-desktop\\X0 Bot.exe";
+const OLD = EXE.replace("X0 Bot.exe", "Tailzu.exe");
+const RUN = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const APPROVED = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+const CV = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion";
+const OFF = "03000000112233445566D801";
+
+/** One computer: what its list holds, what the app remembers, and every write that was made. */
+function computer(o = {}) {
+  const c = Object.assign({ said: undefined, byDefault: true, hidden: false, kept: null, version: "0.4.10", logs: [], changes: 0, refusals: 0, writes: [], asked: [] }, o);
+  // Windows' registry: another program's values are always there too.
+  c.run = Object.assign({ OneDrive: "\"C:\\Users\\Ann Lee\\OneDrive.exe\" /background" }, o.run);
+  c.approved = Object.assign({ OneDrive: "020000000000000000000000" }, o.approved);
+  c.mac = Object.assign({ status: "not-registered", inApps: true, before13: false, looks: 0 }, o.mac);
+  const store = o.platform === "win32" && !!o.store;
+  const app = {
+    // Electron 31.7.7 (browser_win.cc, and seen in the real build): the text as given, no quotes added; "off" deleted unless enabled is false.
+    setLoginItemSettings(s) {
+      assert.ok(!store, "a packaged app's Run key is its own copy: never written");
+      c.writes.push(s);
+      if (o.platform === "darwin") { c.mac.status = s.openAtLogin ? (c.mac.status === "requires-approval" ? "requires-approval" : "enabled") : "not-registered"; return; }
+      assert.ok(!("enabled" in s), "`enabled: undefined` counts as false");
+      if (s.openAtLogin) c.run[LOGIN_NAME] = [s.path || EXE].concat(s.args || []).join(" "); else delete c.run[LOGIN_NAME];
+      delete c.approved[LOGIN_NAME];
+    },
+    getLoginItemSettings(s = {}) {
+      assert.ok(!store, "and says nothing of the start");
+      if (o.platform === "darwin") { c.mac.looks++; return Object.assign({ openAtLogin: c.mac.status === "enabled" }, c.mac.before13 ? {} : { status: c.mac.status }); }
+      return { openAtLogin: c.run[LOGIN_NAME] === [s.path || EXE].concat(s.args || []).join(" ") };
+    },
+    isInApplicationsFolder: () => c.mac.inApps,
+  };
+  const execFile = (exe, args, opts, cb) => setImmediate(() => {
+    if (/TzStart\.exe$/.test(exe)) {
+      const step = args[0];
+      c.asked.push(step);
+      if (c.task === undefined) return cb(null, "{\"ok\":false,\"action\":\"state\",\"state\":\"\",\"error\":\"no package identity\"}");
+      if (step === "on" && c.task === "Disabled") c.task = "Enabled";
+      if (step === "off" && c.task === "Enabled") c.task = "Disabled";
+      return cb(null, JSON.stringify({ ok: true, action: step, state: c.task, error: "" }) + "\r\n");
+    }
+    assert.match(exe, /^C:\\WINDOWS\\System32\\reg\.exe$/, "Windows' own, by its whole path");
+    assert.strictEqual(args[0], "query");
+    if (c.regDead) return cb(Object.assign(new Error("spawn EPERM"), { code: "EPERM" }), "");
+    const has = { [RUN]: c.run, [APPROVED]: c.approved, [CV]: { SM_GamesName: "Games" } }[args[1]];
+    if (c.regRefused || !has || (c.noKeys && args[1] !== CV)) return cb(Object.assign(new Error("ERROR"), { code: 1 }), "", "ERROR: The system was unable to find the specified registry key or value.");
+    const kind = has === c.approved ? "REG_BINARY" : "REG_SZ";
+    cb(null, `\r\n${args[1].replace("HKCU", "HKEY_CURRENT_USER")}\r\n${Object.entries(has).map(([k, v]) => `    ${k}    ${kind}    ${v}`).join("\r\n")}\r\n\r\n`);
+  });
+  /** A run of the app: a new start, on what the last one left. (`front`: its window came to the front before the server answered.) */
+  c.start = (more = {}) => {
+    Object.assign(c, { front: false }, more);
+    c.writes = []; c.asked = []; c.logs = [];
+    c.s = createLoginStart({
+      platform: o.platform, packaged: o.packaged !== false, store, exe: EXE, version: c.version, systemRoot: "C:\\WINDOWS", app, execFile,
+      helper: store && o.helper !== "" ? "C:\\Program Files\\WindowsApps\\x\\app\\resources\\TzStart.exe" : "",
+      choice: () => c.said, byDefault: () => c.byDefault, hidden: () => c.hidden, load: () => c.kept, save: (v) => { c.kept = v; },
+      changed: () => { c.changes++; }, refused: () => { c.refusals++; }, log: (l) => c.logs.push(l),
+    });
+    if (c.front) void c.s.refresh();
+    return c.s.atStart();
+  };
+  /** The switch, as main.js does it: saved first. */
+  c.flip = (on) => { c.said = on; return c.s.set(on); };
+  return c;
+}
+const win = (o) => computer(Object.assign({ platform: "win32" }, o));
+const storeCopy = (o) => computer(Object.assign({ platform: "win32", store: true, task: "Disabled" }, o));
+const mac = (o) => computer(Object.assign({ platform: "darwin" }, o));
+const QUOTED = `"${EXE}" --hidden`;
+
+// ---- Windows, the site's copy ---------------------------------------------------------------------------------------
+test("Windows: someone who never said starts with the computer from the first run on, written once and in quotes", async () => {
+  const c = win();
+  await c.start();
+  assert.strictEqual(c.run[LOGIN_NAME], QUOTED);
+  assert.strictEqual(c.s.shown(), true);
+  for (let i = 0; i < 3; i++) { await c.start({ hidden: i > 0 }); assert.deepStrictEqual(c.writes, [], "not written again"); }
+  assert.strictEqual(c.s.shown(), true);
+  // Before Windows has made either key, too.
+  const d = win({ noKeys: true });
+  await d.start();
+  assert.strictEqual(d.run[LOGIN_NAME], QUOTED);
+});
+
+test("Windows: turned off in Windows' own list, it is never written again, whatever the value holds", async () => {
+  for (const [what, value, mark] of [
+    ["ours", QUOTED, OFF], ["an older build's, no quotes", `${EXE} --hidden`, OFF], ["an older program name", `${OLD} --hidden`, OFF],
+    ["another folder", "\"D:\\Apps\\X0 Bot.exe\" --hidden", OFF], ["only the off is left", undefined, OFF], ["the other odd byte", QUOTED, "07000000112233445566D801"],
+  ]) {
+    for (const said of [undefined, true]) {
+      const c = win({ said, run: value ? { [LOGIN_NAME]: value } : {}, approved: { [LOGIN_NAME]: mark } });
+      await c.start(); await c.start(); await c.start({ version: "0.4.11" });
+      assert.deepStrictEqual(c.writes, [], what);
+      assert.strictEqual(c.approved[LOGIN_NAME], mark, what + ": still off");
+      assert.strictEqual(c.s.shown(), false, what + ": the switch shows off");
+      // And wiped out of the registry later: it said no once.
+      delete c.approved[LOGIN_NAME]; delete c.run[LOGIN_NAME];
+      await c.start();
+      assert.strictEqual(c.run[LOGIN_NAME], undefined, what + ": left out");
+    }
+  }
+});
+
+test("Windows: off in Settings, or a config.json that cannot be read, writes nothing", async () => {
+  for (const said of [false, null]) {
+    const c = win({ said });
+    await c.start(); await c.start();
+    assert.deepStrictEqual(c.writes, []);
+    assert.strictEqual(c.run[LOGIN_NAME], undefined);
+    assert.strictEqual(c.s.shown(), false);
+  }
+  // `"autoStart": false` written into config.json by hand while it was in the list: taken out, once Windows is not starting its list.
+  const c = win({ said: false, run: { [LOGIN_NAME]: QUOTED }, hidden: true });
+  await c.start();
+  assert.deepStrictEqual(c.writes, []);
+  await c.start({ hidden: false });
+  assert.strictEqual(c.run[LOGIN_NAME], undefined);
+});
+
+test("Windows: taken out by hand after it was put in, it stays out", async () => {
+  for (const said of [undefined, true]) {
+    const c = win({ said });
+    await c.start();
+    delete c.run[LOGIN_NAME];
+    await c.start(); await c.start({ version: "0.4.99" });
+    assert.strictEqual(c.run[LOGIN_NAME], undefined);
+    assert.strictEqual(c.s.shown(), false);
+  }
+});
+
+test("Windows: an older build's value, on, is written again once in quotes and stays on", async () => {
+  for (const was of [`${EXE} --hidden`, `${OLD} --hidden`]) {
+    const c = win({ said: true, run: { [LOGIN_NAME]: was }, approved: { [LOGIN_NAME]: "060000000000000000000000" }, hidden: true });
+    await c.start();
+    assert.deepStrictEqual(c.writes, [], "not while Windows is starting its list");
+    assert.strictEqual(c.s.shown(), true, "06 is on");
+    await c.start({ hidden: false });
+    assert.strictEqual(c.run[LOGIN_NAME], QUOTED);
+    await c.start();
+    assert.deepStrictEqual(c.writes, []);
+  }
+  // Said yes, and it is not in the list (it never took): put in.
+  const c = win({ said: true, byDefault: false });
+  await c.start();
+  assert.strictEqual(c.run[LOGIN_NAME], QUOTED);
+});
+
+test("Windows: the server can say no for those who never said, and what cannot be read is left alone", async () => {
+  const c = win({ byDefault: false });
+  await c.start();
+  assert.strictEqual(c.run[LOGIN_NAME], undefined);
+  await c.start({ byDefault: true });
+  assert.strictEqual(c.run[LOGIN_NAME], QUOTED, "and yes later");
+  for (const o of [{ regDead: true }, { regRefused: true }]) {
+    const d = win(o);
+    await d.start();
+    assert.deepStrictEqual(d.writes, []);
+    assert.strictEqual(d.kept, null, "nothing is taken for done");
+    await d.start({ regDead: false, regRefused: false });
+    assert.strictEqual(d.run[LOGIN_NAME], QUOTED, "the next start that can");
+  }
+});
+
+test("Windows: the switch writes, takes Windows' off away when turned on, and shows what the list then says", async () => {
+  const c = win({ run: { [LOGIN_NAME]: QUOTED }, approved: { [LOGIN_NAME]: OFF } });
+  await c.start();
+  assert.strictEqual(c.s.shown(), false);
+  const on = c.flip(true);
+  assert.strictEqual(c.s.shown(), true, "at once");
+  await on;
+  assert.strictEqual(c.approved[LOGIN_NAME], undefined);
+  assert.strictEqual(c.s.shown(), true);
+  // Off, on, off, without waiting: in that order.
+  c.flip(false); c.flip(true); await c.flip(false);
+  assert.strictEqual(c.run[LOGIN_NAME], undefined);
+  assert.strictEqual(c.s.shown(), false);
+  await c.start(); await c.start({ version: "0.4.12" });
+  assert.strictEqual(c.run[LOGIN_NAME], undefined, "and off it stays");
+  await c.flip(true);
+  assert.strictEqual(c.run[LOGIN_NAME], QUOTED);
+  // Turned off in Windows while the app runs: seen the next time it looks, and the tray is told.
+  const before = c.changes;
+  c.approved[LOGIN_NAME] = OFF;
+  await c.s.refresh();
+  assert.strictEqual(c.s.shown(), false);
+  assert.strictEqual(c.changes, before + 1);
+  // The app's files gone: out of the list. A copy put back goes in again, unless it had been turned off.
+  c.s.gone();
+  assert.strictEqual(c.run[LOGIN_NAME], undefined);
+  c.said = undefined;
+  await c.start(); await c.start();
+  assert.strictEqual(c.run[LOGIN_NAME], undefined, "it was off");
+  await c.flip(true);
+  c.s.gone(); c.said = undefined;
+  assert.strictEqual(c.run[LOGIN_NAME], undefined);
+  await c.start();
+  assert.strictEqual(c.run[LOGIN_NAME], QUOTED);
+});
+
+// ---- Windows, the Microsoft Store's copy ------------------------------------------------------------------------------
+test("the Store: the package's task is turned on once for someone who never said, or who had said yes in an older copy", async () => {
+  for (const said of [undefined, true]) {
+    const c = storeCopy({ said });
+    await c.start();
+    assert.strictEqual(c.task, "Enabled");
+    assert.strictEqual(c.s.shown(), true);
+    await c.start({ hidden: true });
+    assert.deepStrictEqual(c.asked, ["state"], "only read from then on");
+    c.task = "Disabled";
+    await c.start({ hidden: false, version: "0.4.11" });
+    assert.strictEqual(c.task, "Disabled", "and not a second time");
+  }
+});
+
+test("the Store: a no is left alone, and the switch says where only the person can turn it on", async () => {
+  for (const [task, said, shows] of [["DisabledByUser", undefined, false], ["DisabledByPolicy", true, false], ["EnabledByPolicy", undefined, true], ["Disabled", false, false], ["Enabled", false, true]]) {
+    const c = storeCopy({ task, said });
+    await c.start(); await c.start();
+    assert.deepStrictEqual(c.asked, ["state"], task);
+    assert.strictEqual(c.task, task);
+    assert.strictEqual(c.s.shown(), shows, task + ": as Windows has it");
+  }
+  const c = storeCopy({ task: "DisabledByUser" });
+  await c.start();
+  await c.flip(true);
+  assert.strictEqual(c.task, "DisabledByUser");
+  assert.strictEqual(c.s.shown(), false, "not shown as on");
+  assert.strictEqual(c.refusals, 1);
+  const d = storeCopy();
+  await d.start(); await d.flip(false);
+  assert.strictEqual(d.task, "Disabled");
+  await d.start();
+  assert.strictEqual(d.task, "Disabled");
+  assert.strictEqual(d.refusals, 0);
+});
+
+test("the Store: with the site's copy starting too, one Blip is enough; its note is not the Store copy's", async () => {
+  const c = storeCopy({ run: { [LOGIN_NAME]: QUOTED } });
+  await c.start();
+  assert.strictEqual(c.task, "Disabled");
+  // The site's copy no longer starts (turned off, or uninstalled): this one does.
+  await c.start({ approved: { [LOGIN_NAME]: OFF } });
+  assert.strictEqual(c.task, "Enabled");
+  // Asked for: both, then.
+  const d = storeCopy({ said: true, run: { [LOGIN_NAME]: QUOTED } });
+  await d.start();
+  assert.strictEqual(d.task, "Enabled");
+  // The first launch brings over the site's copy's desktop-state.json, what it remembers of the Run key with it.
+  const e = storeCopy({ kept: { where: "run", on: true, version: "0.4.9" } });
+  await e.start();
+  assert.strictEqual(e.task, "Enabled");
+});
+
+test("the Store: no answer from the helper changes nothing and is not taken for off", async () => {
+  const c = storeCopy({ task: undefined, said: true });
+  await c.start();
+  assert.strictEqual(c.s.shown(), true, "what was asked");
+  assert.strictEqual(c.kept, null);
+  await c.start({ task: "Disabled" });
+  assert.strictEqual(c.task, "Enabled", "the next start that can");
+  const d = storeCopy({ helper: "", said: true });
+  await d.start();
+  await d.flip(false);
+  assert.strictEqual(d.s.shown(), false);
+  assert.deepStrictEqual(d.asked, []);
+});
+
+// ---- a Mac ------------------------------------------------------------------------------------------------------------
+test("a Mac: a login item made once; switched off or taken out in System Settings, it is left so", async () => {
+  for (const before13 of [false, true]) {
+    const c = mac({ mac: { before13 } });
+    await c.start();
+    assert.strictEqual(c.mac.status, "enabled");
+    assert.strictEqual(c.s.shown(), true);
+    await c.start({ hidden: true });
+    assert.deepStrictEqual(c.writes, []);
+    c.mac.status = "not-found";      // the minus button
+    await c.start({ hidden: false }); await c.start({ version: "0.4.11" }); await c.start({ version: "0.4.12" });
+    assert.strictEqual(c.mac.status, "not-found");
+    assert.strictEqual(c.s.shown(), false);
+  }
+  const c = mac({ mac: { status: "requires-approval" }, said: true });
+  await c.start();
+  assert.deepStrictEqual(c.writes, []);
+  assert.strictEqual(c.s.shown(), false);
+  await c.flip(true);
+  assert.strictEqual(c.refusals, 1, "only System Settings can");
+});
+
+test("a Mac: a copy outside Applications does not even look, and goes in once it is moved there", async () => {
+  const c = mac({ mac: { inApps: false } });
+  await c.start();
+  assert.strictEqual(c.mac.looks, 0);
+  assert.deepStrictEqual(c.writes, []);
+  assert.strictEqual(c.kept, null);
+  c.mac.inApps = true;
+  await c.start();
+  assert.strictEqual(c.mac.status, "enabled");
+  // Turned on by the person, it may be anywhere.
+  const d = mac({ mac: { inApps: false } });
+  await d.start(); await d.flip(true);
+  assert.strictEqual(d.mac.status, "enabled");
+  assert.strictEqual(d.s.shown(), true);
+});
+
+test("a Mac: an item lost with an update is put back, one the person took out before it is not", async () => {
+  const c = mac();
+  await c.start();
+  c.mac.status = "not-found";
+  await c.start({ version: "0.4.11", front: true });
+  assert.strictEqual(c.mac.status, "enabled");
+  c.mac.status = "not-found";
+  await c.start();                    // seen gone by the version that made it
+  await c.start({ version: "0.4.12" });
+  assert.strictEqual(c.mac.status, "not-found");
+});
+
+// ---- the rest ---------------------------------------------------------------------------------------------------------
+test("Linux and a run from source have no list: the switch keeps what was asked, and nothing is written", async () => {
+  for (const o of [{ platform: "linux" }, { platform: "win32", packaged: false }, { platform: "darwin", packaged: false }]) {
+    const c = computer(o);
+    await c.start();
+    assert.strictEqual(c.s.shown(), false);
+    await c.flip(true);
+    assert.strictEqual(c.s.shown(), true);
+    assert.deepStrictEqual(c.writes, []);
+    assert.strictEqual(c.kept, null);
+    assert.strictEqual(c.refusals, 0);
+  }
+});
+
+test("a list that throws is no reason to stop, and the switch still answers", async () => {
+  const c = win();
+  await c.start();
+  c.s = createLoginStart({
+    platform: "win32", packaged: true, store: false, exe: EXE, version: "1", app: { setLoginItemSettings() { throw new Error("locked down"); }, getLoginItemSettings() { throw new Error("locked down"); } },
+    execFile: () => { throw new Error("no processes here"); }, choice: () => c.said, byDefault: () => true, hidden: () => false, load: () => null, save() { throw new Error("read-only"); },
+  });
+  await c.s.atStart(); await c.flip(true); await c.s.refresh();
+  assert.strictEqual(c.s.shown(), true);
+});
+
+test("the names agree: the app, its installer, the package's task and the program it starts", () => {
+  const root = path.join(__dirname, "..", "..");
+  const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
+  const build = JSON.parse(read("package.json")).build;
+  assert.strictEqual(LOGIN_NAME, build.appId);
+  assert.match(read("build/installer.nsh"), /DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "\$\{APP_ID\}"/);
+  const task = read(build.appx.customExtensionsPath), cs = read("native/TzStart.cs");
+  assert.strictEqual(build.appx.addAutoLaunchExtension, false, "electron-builder's own task would be a second one");
+  assert.match(task, /Category="windows\.startupTask" Executable="app\\resources\\TzStart\.exe" EntryPoint="Windows\.FullTrustApplication"/);
+  assert.ok(build.win.extraResources.some((r) => r.to === "TzStart.exe" && r.from === "build/TzStart.exe"));
+  assert.match(task, /Enabled="false"/, "turned on by the app, so a no said in an older copy holds");
+  assert.strictEqual(/TaskId = "([^"]+)"/.exec(cs)[1], /TaskId="([^"]+)"/.exec(task)[1]);
+  assert.strictEqual(/App = "([^"]+)"/.exec(cs)[1], build.productName + ".exe");
+  assert.match(cs, /ProcessStartInfo\(app, "--hidden"\)/);
+});

@@ -100,6 +100,10 @@
         {
           "from": "build/TzStore.exe",
           "to": "TzStore.exe"
+        },
+        {
+          "from": "build/TzStart.exe",
+          "to": "TzStart.exe"
         }
       ]
     },
@@ -111,6 +115,7 @@
         "en-US"
       ],
       "addAutoLaunchExtension": false,
+      "customExtensionsPath": "build/startup-task.xml",
       "artifactName": "Tailzu.${ext}"
     },
     "nsis": {

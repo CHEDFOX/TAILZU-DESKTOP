@@ -1,0 +1,3 @@
+<desktop:Extension Category="windows.startupTask" Executable="app\resources\TzStart.exe" EntryPoint="Windows.FullTrustApplication">
+  <desktop:StartupTask TaskId="X0BotStart" Enabled="false" DisplayName="X0 Bot" />
+</desktop:Extension>

@@ -1,23 +1,156 @@
-// Blip on the screen after the computer starts (main.js keepBlipInSight, replaceRest): read from main.js itself, as
-// signInKept.test.js reads the sign-in's steps.
+// Blip on the screen once the computer has started, and kept there (main.js: the login start, keepBlipInSight, replaceRest;
+// loginStart.js has its own tests). main.js run whole, on a Windows computer (testkit.js).
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("fs");
 const path = require("path");
-const MAIN = fs.readFileSync(path.join(__dirname, "main.js"), "utf8");
+const { mainProcess } = require("./testkit.js");
+const { LOGIN_NAME } = require("./loginStart.js");
 
-test("a login start places Blip again as Windows settles, and he is kept in sight for the rest of the run", () => {
-  // Placed again a few times after a login start (the taskbar and the screens are still coming).
-  assert.match(MAIN, /if \(startedHidden\(\)\) \{\s*for \(const ms of String\(str\("desktop\.pill\.settleMs"/);
-  // Looked at now and then: hidden, misplaced or his resting window lost, he is put back.
-  assert.match(MAIN, /setInterval\(keepBlipInSight, Math\.max\(5000, sightEvery\)\)/);
-  assert.match(MAIN, /function keepBlipInSight\(\) \{[\s\S]*?if \(!pillWin\.isVisible\(\) \|\| misplaced \|\| restLost\) replaceFloating\(\);/);
+const PILL = "src/dictation/pill/pill.html", REST = "src/dictation/rest/rest.html", APP = "src/app/app.html";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Until it is so, or 2 s. */
+const until = async (f) => { for (let i = 0; i < 400 && !f(); i++) await sleep(5); return f(); };
+const crash = (w) => w.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+
+/** A Windows computer: `reg`, what its registry says of the app ({ run, approved }), and main started on it. */
+function onWindows(o = {}) {
+  const reg = Object.assign({ run: "", approved: "" }, o.reg);
+  const exe = process.execPath;     // (a file that is there: an app whose own file is gone has been uninstalled, and quits)
+  const p = mainProcess(Object.assign({}, o, {
+    process: { platform: "win32", execPath: exe, argv: [exe].concat(o.args || []) },
+    app: Object.assign({
+      setLoginItemSettings: (s) => { reg.writes = (reg.writes || 0) + 1; reg.run = s.openAtLogin ? [s.path || exe].concat(s.args || []).join(" ") : ""; reg.approved = ""; },
+      getLoginItemSettings: (s = {}) => ({ openAtLogin: !!reg.run && reg.run === [s.path || exe].concat(s.args || []).join(" "), wasOpenedAtLogin: false }),
+    }, o.app),
+    execFile: (cmd, args, cb) => {
+      if (!/reg\.exe$/.test(cmd)) return false;
+      const v = /StartupApproved/.test(args[1]) ? reg.approved && "REG_BINARY    " + reg.approved : reg.run && "REG_SZ    " + reg.run;
+      setImmediate(() => cb(null, `\r\n${args[1]}\r\n${v ? `    ${LOGIN_NAME}    ${v}\r\n` : ""}\r\n`));
+      return true;
+    },
+  }));
+  return Object.assign(p, { reg, log: () => { try { return fs.readFileSync(path.join(p.dir, "start.log"), "utf8"); } catch { return ""; } } });
+}
+const trayRow = (p) => p.tray().find((i) => i.label === "Start at login");
+const startsWithIt = (p) => trayRow(p).checked;
+
+test("started with the computer: Blip on the screen, no window, and placed again as Windows settles", async () => {
+  const p = onWindows({ args: ["--hidden"], flags: { "desktop.pill.settleMs": "60,120", "desktop.pill.replaceMs": 1 } });
+  try {
+    await p.ready();
+    const pill = p.win(PILL);
+    assert.ok(pill && pill.isVisible(), "he is there");
+    assert.strictEqual(p.win(APP), undefined, "nobody asked for the window");
+    // The taskbar and the screens come after he was placed: off the screen, or hidden, he is back a moment later.
+    const at = pill.getBounds();
+    pill.setBounds(Object.assign({}, at, { y: at.y + 900 })); pill.hide();
+    await until(() => pill.isVisible() && pill.getBounds().y === at.y);
+    assert.deepStrictEqual(pill.getBounds(), at);
+    assert.ok(pill.isVisible());
+    assert.match(p.log(), /started with the computer/);
+    // Clicked now, the app opens its window, as always; the computer's own start of it, come late, does not.
+    p.app.emit("second-instance", {}, ["X0 Bot.exe", "--hidden"]);
+    assert.strictEqual(p.win(APP), undefined);
+    p.app.emit("second-instance", {}, ["X0 Bot.exe"]);
+    assert.ok(p.win(APP));
+  } finally { p.close(); }
 });
 
-test("a change of the screens places his resting window too, and shows a pill that should be shown", () => {
-  const body = MAIN.slice(MAIN.indexOf("function replaceFloating()"), MAIN.indexOf("function replaceFloating()") + 1400);
-  assert.match(body, /replaceRest\(\);/);
-  assert.match(body, /if \(pillOn\(\) && !pillWin\.isVisible\(\) && !pillWin\.webContents\.isLoading\(\)\) showPill\(pillWin\);/);
-  assert.match(MAIN, /function replaceRest\(\) \{[\s\S]*?restSpot\.restBounds\(display\.workArea/);
+test("his page crashing again and again, he is made again; at the edge too, and never twice on the screen", async () => {
+  const p = onWindows({ args: ["--hidden"], flags: { "bots.app": true, "desktop.pill.replaceMs": 1, "desktop.rest.afterMs": 0, "desktop.rest.walkMs": 0 } });
+  try {
+    await p.ready();
+    const first = p.win(PILL);
+    crash(first);
+    assert.ok(p.win(PILL) && p.win(PILL) !== first, "at once");
+    await p.ready();
+    crash(p.win(PILL));
+    assert.strictEqual(p.win(PILL), undefined, "not in a loop");
+    p.screen.emit("display-metrics-changed");      // as the settle times and the look every 30 s do
+    assert.ok(await until(() => p.win(PILL) && p.win(PILL).isVisible()), "and he is back");
+    // Resting at the edge, in a window of his own.
+    p.fromPill("pill:action", "start"); p.fromPill("pill:action", "cancel");
+    assert.ok(await until(() => p.win(REST) && p.win(REST).isVisible()), "at the edge");
+    const rest = p.win(REST);
+    crash(rest);
+    assert.strictEqual(p.win(REST), undefined, "no empty window left where he stood");
+    p.pills.length = 0;
+    crash(p.win(PILL)); crash(p.win(PILL) || { webContents: { emit() {} } });
+    p.screen.emit("display-metrics-changed");
+    assert.ok(await until(() => p.win(REST) && p.win(REST).isVisible()), "he is back at the edge");
+    assert.ok(await until(() => p.pills.some(([ch, m]) => ch === "pill" && m.state === "rest")));
+    assert.ok(p.pills.filter(([ch, m]) => ch === "pill" && m.state === "rest").every(([, m]) => m.restAway === true), "the strip made again stays without him");
+  } finally { p.close(); }
+});
+
+test("the first start puts the app in Windows' list once, and the tray and the window show it", async () => {
+  const p = onWindows();
+  try {
+    await p.ready();
+    assert.ok(p.win(APP), "opened by hand");
+    assert.ok(await until(() => startsWithIt(p)));
+    assert.strictEqual(p.reg.run, `"${process.execPath}" --hidden`);
+    assert.strictEqual(p.reg.writes, 1);
+    assert.strictEqual((await p.invoke("app:config", p.win(APP).webContents)).autoStart, true);
+    assert.strictEqual(p.appSent("app:config").pop().autoStart, true, "a window already open is told");
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(p.dir, "desktop-state.json"), "utf8")).loginStart.on, true);
+    assert.match(p.log(), /opened\n.*starts with the computer from now on/);
+    // Turned off in Windows' own list meanwhile: seen as they come back to the window.
+    p.reg.approved = "03000000112233445566D801";
+    p.win(APP).emit("focus");
+    assert.ok(await until(() => !startsWithIt(p)));
+    assert.strictEqual(p.appSent("app:config").pop().autoStart, false);
+  } finally { p.close(); }
+});
+
+test("the switch, in the window and in the tray, is what Windows' list says; an off is never undone", async () => {
+  const p = onWindows({ reg: { run: "C:\\Users\\Ann Lee\\Tailzu.exe --hidden", approved: "03000000112233445566D801" } });
+  try {
+    await p.ready();
+    assert.ok(await until(() => /off in the computer's own settings/.test(p.log())));
+    assert.strictEqual(startsWithIt(p), false);
+    assert.strictEqual(p.reg.writes, undefined);
+    const set = (v) => p.invoke("app:setConfig", p.win(APP).webContents, "autoStart", v);
+    assert.strictEqual((await set(true)).autoStart, true);
+    assert.strictEqual(p.reg.approved, "", "asked for: Windows' off is taken away");
+    assert.strictEqual(startsWithIt(p), true);
+    assert.strictEqual((await set(false)).autoStart, false);
+    assert.strictEqual(p.reg.run, "");
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(p.dir, "config.json"), "utf8")).autoStart, false);
+    await trayRow(p).click({ checked: true });
+    assert.match(p.reg.run, /^"/);
+    assert.strictEqual((await p.invoke("app:config", p.win(APP).webContents)).autoStart, true);
+    // Not a yes or a no: nothing.
+    const n = p.reg.writes;
+    await set("yes");
+    assert.strictEqual(p.reg.writes, n);
+  } finally { p.close(); }
+});
+
+test("off in Settings, or the server's no, is a no at the start", async () => {
+  for (const o of [{ config: { autoStart: false } }, { flags: { "desktop.autoStart.on": false } }]) {
+    const p = onWindows(o);
+    try {
+      await p.ready();
+      assert.ok(await until(() => /off in Settings|the server's word/.test(p.log())));
+      assert.strictEqual(p.reg.writes, undefined);
+      assert.strictEqual(startsWithIt(p), false);
+    } finally { p.close(); }
+  }
+});
+
+test("a Mac is asked whether it started the app, but never from a copy outside Applications", async () => {
+  const start = async (inApps, config) => {
+    let asked = 0;
+    const p = mainProcess({ config, process: { platform: "darwin", argv: ["X0 Bot"] }, app: {
+      isInApplicationsFolder: () => inApps, getLoginItemSettings: () => { asked++; return { wasOpenedAtLogin: true, openAtLogin: true, status: "enabled" }; }, setLoginItemSettings() {},
+    } });
+    try { await p.ready(); return { asked, window: !!p.win(APP) }; } finally { p.close(); }
+  };
+  const a = await start(true);
+  assert.ok(a.asked > 0); assert.strictEqual(a.window, false);
+  assert.deepStrictEqual(await start(false), { asked: 0, window: true });
+  assert.strictEqual((await start(false, { autoStart: true })).window, false, "unless they turned it on themselves");
 });

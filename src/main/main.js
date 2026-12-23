@@ -40,6 +40,7 @@ const updater = require("./updater.js");
 const { createSilentUpdate } = require("./silentUpdate.js");
 const { compareVersions } = require("./updateRules.js");
 const { createStoreUpdate, scriptFor: storeUpdateScript, readAnswer: readStoreAnswer } = require("./storeUpdate.js");
+const { createLoginStart, LOGIN_NAME } = require("./loginStart.js");
 const frontApp = require("../context/frontApp.js");
 const screenRead = require("../context/screenRead.js");
 const driver = require("../agent/driver/driver.js");
@@ -937,8 +938,9 @@ function loadConfig() {
     tapKeys: (Array.isArray(file.tapKeys) ? file.tapKeys
       : file.tapKey ? [file.tapKey]
       : list("desktop.tap.keys", ["Ctrl", "Alt"])).map(String),
-    // Launch Tailzu when you log in (applies to the installed app).
-    autoStart: flag(file.autoStart, bool("desktop.autoStart.default", false)),
+    // Started with the computer (the installed app, loginStart.js): the person's yes or no, or nothing said. What the switch
+    // shows is what the computer's own list says (loginStart().shown).
+    autoStart: typeof file.autoStart === "boolean" ? file.autoStart : undefined,
     // The pill at the foot of the screen: dictation's state, where you are
     // looking, instead of a tray icon you cannot see.
     pill: flag(file.pill, bool("desktop.pill.default", true)),
@@ -1502,7 +1504,8 @@ function openAppWindow(screenId) {
   // Ask's setup card re-reads what is allowed whenever the window comes
   // back to the front: the person is coming back from System Settings, and
   // a row they just turned on turns to "On" without a restart.
-  appWin.on("focus", () => { if (askOn()) askSetup.push(); retryOneKey(); });
+  // (The start with the computer the same: its switch shows what the computer's own list says.)
+  appWin.on("focus", () => { if (askOn()) askSetup.push(); retryOneKey(); void loginStart().refresh(); });
   // X0 left the front, or was put away: the bot on its screen stops listening (a voice chat never goes on behind
   // another app). A hold ends at the key's release anyway.
   appWin.on("blur", () => winVoice.end("blur"));
@@ -1655,7 +1658,8 @@ function createPillWindow() {
     // while this event runs, and its check dropped the message. The pill
     // started with no hint (hovering it opened nothing until a first
     // dictation), and one rebuilt mid-dictation came back looking idle.
-    win.webContents.send("pill", Object.assign({ state: pillState }, pillData, { hint: pillHint(), rest: bool("desktop.pill.rest", true) }));
+    // (Made again while he rests at the edge: this one stays without him, or there would be two.)
+    win.webContents.send("pill", Object.assign({ state: pillState }, pillData, { hint: pillHint(), rest: bool("desktop.pill.rest", true) }, restShown ? { restAway: true } : {}));
     if (pillOn()) showPill(win);
   });
   // A pill whose page crashed stayed on screen as an empty window, drawing
@@ -1745,6 +1749,9 @@ function createRestWindow(bounds) {
   win.setIgnoreMouseEvents(true);
   hardenWindow(win);
   win.webContents.on("did-finish-load", () => { if (restShown) restSend({ shown: true, duck: restDuck }); });
+  // Its page crashed: what is left is an empty window where he stood, for the rest of the run. Gone, and keepBlipInSight
+  // puts him back.
+  win.webContents.on("render-process-gone", () => { try { win.destroy(); } catch { /* already gone */ } });
   win.on("closed", () => { if (restWin === win) restWin = null; });
   uiBundle().load(win, "rest");
   return win;
@@ -1773,7 +1780,8 @@ function updateRest() {
 }
 /** Blip at his resting spot again: on the pill's display, at the edge of its work area as it is now, shown and on top. */
 function replaceRest() {
-  if (!restShown || !restWin || restWin.isDestroyed()) return;
+  if (!restShown || restWalk) return;   // (still walking off the strip, he is not due at the edge yet: showRest puts him there)
+  if (!restWin || restWin.isDestroyed()) { showRest(); return; }
   const display = pillWin && !pillWin.isDestroyed() ? screen.getDisplayMatching(pillWin.getBounds()) : screen.getPrimaryDisplay();
   setBoundsExactly(restWin, restSpot.restBounds(display.workArea, { h: num("desktop.rest.windowHeight", restSpot.REST_H) }));
   if (!restWin.isVisible() && !restWin.webContents.isLoading()) restWin.showInactive();
@@ -1899,18 +1907,22 @@ function raiseGuide(w) {
  *  sleep can have dropped it from the topmost band. It stays on the display
  *  it was on, or the nearest one if that one is gone. */
 let replaceTimer = null;
-/** Blip should be on the screen and is not (the pill hidden or not where it belongs, his resting window hidden): put back. */
+/** Blip should be on the screen and is not (the pill or his resting window gone, hidden or not where it belongs): put back. */
 function keepBlipInSight() {
-  if (!pillOn() || !pillWin || pillWin.isDestroyed() || pillWin.webContents.isLoading()) return;
+  if (!pillOn()) return;
+  if (!pillWin || pillWin.isDestroyed()) { replaceFloating(); return; }
+  if (pillWin.webContents.isLoading()) return;
   const want = pillBounds(screen.getDisplayMatching(pillWin.getBounds())), b = pillWin.getBounds();
   const misplaced = Math.abs(b.x - want.x) > 2 || Math.abs(b.y - want.y) > 2 || Math.abs(b.width - want.width) > 2 || Math.abs(b.height - want.height) > 2;
-  const restLost = restShown && restWin && !restWin.isDestroyed() && !restWin.isVisible();
+  const restLost = restShown && !restWalk && (!restWin || restWin.isDestroyed() || !restWin.isVisible());
   if (!pillWin.isVisible() || misplaced || restLost) replaceFloating();
 }
 function replaceFloating() {
   clearTimeout(replaceTimer);
   // The events come in bursts (a dock unplugged is several): once, after.
   replaceTimer = setTimeout(() => {
+    // The pill gone (its page crashed twice running, as it can while a graphics driver is still starting): made again.
+    if (pillOn() && !quitting) createPillWindow();
     if (pillWin && !pillWin.isDestroyed()) {
       setBoundsExactly(pillWin, pillBounds(screen.getDisplayMatching(pillWin.getBounds())));
       // Shown again if it should be and is not (made while Windows was still starting, it could be left hidden).
@@ -2478,7 +2490,7 @@ function buildMenu() {
     },
     {
       label: t("tray.startAtLogin"),
-      type: "checkbox", checked: cfg.autoStart,
+      type: "checkbox", checked: loginStart().shown(),
       click: (item) => setLocal("autoStart", item.checked), row: "startAtLogin",
     },
     ...(bool("desktop.wake.allowed", true) ? [{
@@ -2570,15 +2582,61 @@ function openConfig() {
   void shell.openPath(configPath);
 }
 
-/** Change one of this computer's settings, from the tray or the window. */
+// ---- Started with the computer (loginStart.js) ------------------------------------------------------------------
+const startLogPath = path.join(app.getPath("userData"), "start.log");
+/** One line to start.log, the last 200 kept: how each run was started, whether the app starts with the computer, and where
+ *  Blip was a few seconds in. What a computer that comes up without Blip says about why. */
+function startLog(line) {
+  const row = `${new Date().toISOString()} ${app.getVersion()}${process.windowsStore ? " store" : ""} ${String(line).replace(/[\r\n]+/g, " ").slice(0, 400)}`;
+  try {
+    let old = [];
+    try { old = fs.readFileSync(startLogPath, "utf8").split("\n").filter(Boolean); } catch { old = []; }
+    fs.writeFileSync(startLogPath, old.slice(-199).concat(row).join("\n") + "\n");
+  } catch { /* the log is no reason to stop */ }
+}
+let loginStarter = null;
+function loginStart() {
+  if (loginStarter) return loginStarter;
+  const helper = process.windowsStore && process.resourcesPath ? path.join(process.resourcesPath, "TzStart.exe") : "";
+  return (loginStarter = createLoginStart({
+    platform: process.platform, packaged: app.isPackaged, store: !!process.windowsStore, exe: process.execPath,
+    version: app.getVersion(), systemRoot: process.env.SystemRoot, app, execFile, helper: helper && fs.existsSync(helper) ? helper : "",
+    // As config.json has it now; null while it is there and cannot be read.
+    choice: () => {
+      try { const v = JSON.parse(fs.readFileSync(configPath, "utf8")).autoStart; return typeof v === "boolean" ? v : undefined; }
+      catch { return fs.existsSync(configPath) ? null : undefined; }
+    },
+    byDefault: () => bool("desktop.autoStart.on", true),
+    hidden: startedHidden,
+    load: () => (localState.loginStart && typeof localState.loginStart === "object" ? localState.loginStart : null),
+    save: (v) => { if (v) localState.loginStart = v; else delete localState.loginStart; saveLocalState(); },
+    // What the switch shows has changed: the tray's and the window's.
+    changed: () => {
+      refreshTray();
+      try { if (appWin && !appWin.isDestroyed() && !appWin.webContents.isLoading()) appWin.webContents.send("app:config", localSettings()); } catch { /* window gone */ }
+    },
+    // Turned off in Windows' own list (or a Mac's): only the person can turn it on again, there.
+    refused: () => {
+      notify(txt("desktop.notify.autoStartOff", "Your computer has X0 Bot switched off in its startup apps. Switch it on there."));
+      void shell.openExternal(process.platform === "darwin" ? "x-apple.systempreferences:com.apple.LoginItems-Settings.extension" : "ms-settings:startupapps").catch(() => {});
+    },
+    log: startLog,
+  }));
+}
+/** Where Blip is, for start.log: his window (resting, or the pill's) as the system has it. */
+function blipSeen() {
+  if (!pillOn()) return "the pill is switched off";
+  const w = restShown && restWin && !restWin.isDestroyed() ? restWin : pillWin;
+  if (!w || w.isDestroyed()) return "no window";
+  const b = w.getBounds();
+  return `${w === restWin ? "resting, " : ""}${w.isVisible() ? "shown" : "hidden"}${w.webContents.isLoading() ? ", still loading" : ""} at ${b.x},${b.y} ${b.width}x${b.height}`;
+}
+
+/** Change one of this computer's settings, from the tray or the window. The start with the computer is the computer's to take:
+ *  a promise, for the window to wait on, though not for longer than a few seconds (what comes later is told it: `changed`). */
 function setLocal(key, value) {
   saveConfig({ [key]: value });
-  // Registering the dev electron binary as a login item is useless noise;
-  // only meaningful for the installed app. Registry writes fail on
-  // locked-down machines, which is a setting not taking, not a crash.
-  if (key === "autoStart" && app.isPackaged) {
-    try { app.setLoginItemSettings({ openAtLogin: value, args: ["--hidden"] }); } catch { /* locked-down machine */ }
-  }
+  if (key === "autoStart") return Promise.race([loginStart().set(value), new Promise((r) => setTimeout(r, 5000))]);
   if (key === "pill") {
     // Back in the state dictation is in. A "done" or an error from before it
     // was hidden is over; shown again, it read as news.
@@ -2866,7 +2924,7 @@ function localSettings() {
   // asked for, also when it could not be bound and the chord stood in.
   const one = oneKeyShown();
   return {
-    pill: cfg.pill !== false, pauseFlush: cfg.pauseFlush !== false, autoStart: !!cfg.autoStart,
+    pill: cfg.pill !== false, pauseFlush: cfg.pauseFlush !== false, autoStart: loginStart().shown(),
     // Call Blip by voice (dictation/wake): the switch, and whether this build has it and the server allows it.
     wake: cfg.wake === true, wakeReady: bool("desktop.wake.allowed", true),
     live: !!cfg.live, tap: one ? cfg.tap !== false : !!cfg.tap && tapActive, tapKeys: one ? [] : cfg.tapKeys.slice(),
@@ -2908,11 +2966,11 @@ ipcMain.handle("app:readClipboardImage", (e) => {
   const bytes = img.toPNG();
   return bytes && bytes.length > 0 && bytes.length <= 50 * 1024 * 1024 ? { bytes, name: "Pasted picture.png" } : null;
 });
-ipcMain.handle("app:setConfig", (e, key, value) => {
+ipcMain.handle("app:setConfig", async (e, key, value) => {
   if (!fromApp(e)) return null;
-  if (Object.prototype.hasOwnProperty.call(SETTABLE, key) && typeof value === SETTABLE[key]) setLocal(key, value);
+  if (Object.prototype.hasOwnProperty.call(SETTABLE, key) && typeof value === SETTABLE[key]) await setLocal(key, value);
   // The one key: only one of this system's own choices (oneKey.js).
-  else if (key === "oneKey" && typeof value === "string" && oneKey.choices(process.platform).some((c) => c.id === value)) setLocal(key, value);
+  else if (key === "oneKey" && typeof value === "string" && oneKey.choices(process.platform).some((c) => c.id === value)) await setLocal(key, value);
   return localSettings();
 });
 ipcMain.handle("app:setSession", (e, v) => {
@@ -4708,7 +4766,11 @@ if (primaryInstance) {
   // A tulmi:// link opened while the app runs (Windows, Linux) arrives here,
   // in the second launch's arguments.
   app.on("second-instance", (_e, argv) => {
-    const link = (Array.isArray(argv) ? argv : []).find((a) => /^tulmi:/i.test(String(a)));
+    const said = Array.isArray(argv) ? argv.map(String) : [];
+    const link = said.find((a) => /^tulmi:/i.test(a));
+    // The computer's own start, come after someone opened the app by hand (Windows takes its time over that list): they have
+    // it already, and nobody asked for the window.
+    if (!link && said.includes("--hidden")) return;
     try { if (link) openFromLink(link); else openAppWindow(); } catch { /* the tray is still there either way */ }
   });
 }
@@ -4735,10 +4797,13 @@ app.whenReady().then(() => {
   if (first) { try { openAppWindow(screenFromLink(first) || undefined); } catch { /* tray only */ } }
 });
 
-/** Started by Windows at login rather than by a person clicking something. */
+/** Started with the computer rather than by a person clicking something. Windows' list says so with --hidden (loginStart.js);
+ *  a Mac is asked, and only from the Applications folder unless the person turned it on: macOS gives the login item to
+ *  whichever copy looked at it last, and one opened from its disk image would take it along when it goes. */
 function startedHidden() {
   if (process.argv.includes("--hidden")) return true;
-  try { return app.getLoginItemSettings().wasOpenedAtLogin === true; } catch { return false; }
+  if (process.platform !== "darwin") return false;
+  try { return (app.isInApplicationsFolder() || cfg.autoStart === true) && app.getLoginItemSettings().wasOpenedAtLogin === true; } catch { return false; }
 }
 
 /**
@@ -4763,7 +4828,7 @@ function watchForUninstall() {
   };
   const check = () => {
     if (!gone()) return false;
-    try { app.setLoginItemSettings({ openAtLogin: false }); } catch { /* best effort */ }
+    loginStart().gone();
     try { globalShortcut.unregisterAll(); } catch { /* quitting anyway */ }
     app.quit();
     return true;
@@ -4789,7 +4854,7 @@ app.whenReady().then(() => {
   // which reads as a developer's leftover rather than as the product. Packaged
   // builds get this from the installer; saying it here covers the unpackaged
   // run too, and costs nothing when it is already right.
-  if (process.platform === "win32") app.setAppUserModelId("space.tailzu.desktop");
+  if (process.platform === "win32") app.setAppUserModelId(LOGIN_NAME);
   // Menu-bar / tray-only app — no dock icon on macOS.
   if (process.platform === "darwin" && app.dock) app.dock.hide();
 
@@ -4876,11 +4941,14 @@ app.whenReady().then(() => {
   // its taskbar and screens together: Blip, placed then, was under the taskbar or nowhere to be seen until the app was opened.
   // So he is placed again as it settles (desktop.pill.settleMs: after these many ms), and then, for the rest of the run, looked
   // at now and then (desktop.pill.sightEveryMs) and put back if he is not where he should be.
-  if (startedHidden()) {
+  const hidden = startedHidden();
+  startLog(hidden ? "started with the computer" : "opened");
+  if (hidden) {
     for (const ms of String(str("desktop.pill.settleMs", "3000,10000,30000,90000")).split(",").map(Number).filter((n) => n > 0).slice(0, 8)) {
       setTimeout(replaceFloating, ms);
     }
   }
+  setTimeout(() => startLog("Blip: " + blipSeen()), 15000);
   const sightEvery = num("desktop.pill.sightEveryMs", 30000);
   if (sightEvery > 0) setInterval(keepBlipInSight, Math.max(5000, sightEvery));
 
@@ -4899,7 +4967,11 @@ app.whenReady().then(() => {
   // only if it was up (silentUpdate.js). Before checkForUpdate, which it informs.
   powerMonitor.on("shutdown", () => { systemEnding = true; });   // macOS, Linux
   const updatedNow = afterUpdateLaunch();
-  void refreshBoot().then(scheduleBootRefresh);
+  const heard = refreshBoot();
+  void heard.then(scheduleBootRefresh);
+  // INTO THE COMPUTER'S LIST OF WHAT TO START, once, unless they said no (loginStart.js): after the server's first answer, which
+  // has a say in it for someone who never did, or without it when that is slow to come.
+  void Promise.race([heard, new Promise((r) => setTimeout(r, 15000))]).then(() => loginStart().atStart());
   scheduleLatestCheck();
   try { checkForUpdate(); } catch { /* a notice the OS refuses is not a failed launch */ }
 
@@ -4917,7 +4989,7 @@ app.whenReady().then(() => {
   //
   // A login start still opens nothing — nobody asked for it then; that is what
   // the --hidden argument is for.
-  if (updatedNow.open || (!startedHidden() && !updatedNow.hidden)) {
+  if (updatedNow.open || (!hidden && !updatedNow.hidden)) {
     try { openAppWindow(); } catch { /* the tray is still a way in */ }
   }
 
@@ -4948,14 +5020,6 @@ app.whenReady().then(() => {
   void resumeIfSignedOut();
   try { powerMonitor.on("resume", () => { void resumeIfSignedOut(); }); } catch { /* an event this platform lacks */ }
   app.on("will-quit", () => { clearInterval(keepFresh); clearTimeout(bootTimer); clearTimeout(latestTimer); frontApp.shutDown(); });
-
-  if (app.isPackaged && cfg.autoStart) {
-    // Registry writes fail on locked-down machines. That is a setting not
-    // taking effect, not a reason for the app to be missing.
-    try {
-      app.setLoginItemSettings({ openAtLogin: true, args: ["--hidden"] });
-    } catch { /* autostart is a convenience; the app is not */ }
-  }
 });
 
 // ===================================================================== "hey X0"

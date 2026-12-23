@@ -12,9 +12,9 @@
 //   node scripts/nativeCheck.js winstore  the Store copy's self-update script (and the update
 //                                         card's Store request) parses, loads
 //                                         the Store's WinRT types and answers in JSON
-//   node scripts/nativeCheck.js winstorehelper  the same steps' helper from inside the package
-//                                         (native/TzStore.cs, after npm run tzstore) runs, loads
-//                                         the Store's types and answers in JSON
+//   node scripts/nativeCheck.js winstorehelper  the package's two helpers (native/TzStore.cs and
+//                                         TzStart.cs, after npm run tzstore) run, load
+//                                         Windows' types and answer in JSON
 //   node scripts/nativeCheck.js winopen   what Ask opens on Windows comes to the front
 //   node scripts/nativeCheck.js winagent  Ask's Windows UIA helper answers a ping
 //                                         (its look, OCR, pool and caret all
@@ -204,6 +204,12 @@ if (which === "mac") {
   const odd = run("nonsense");
   if (!odd || odd.ok !== false || !/no such step/.test(odd.error || "")) { console.error("an unknown step should be a reason, not a crash"); process.exit(1); }
   console.log("TzStore.exe runs, loads the Store's types and says why it stopped");
+  // The other one (native/TzStart.cs): what the package's startup task is set to. No package here, so again a reason.
+  const start = su.readAnswer(execFileSync(path.join(__dirname, "..", "build", "TzStart.exe"), ["state"], { encoding: "utf8", timeout: 60000 }));
+  console.log("TzStart state answered:", JSON.stringify(start));
+  if (!start || start.action !== "state" || start.ok !== false || !start.error) { console.error("no reason from TzStart.exe outside a package"); process.exit(1); }
+  if (/could not load|TypeLoad|not find/i.test(start.error) || start.hresult === "0x80131522") { console.error("TzStart.exe did not find Windows' StartupTask"); process.exit(1); }
+  console.log("TzStart.exe runs, loads Windows' types and says why it stopped");
 } else if (which === "winagent") {
   // Ask's Windows accessibility/action helper (native/uia-agent.ps1,
   // uiaDriver.js), run for real on the Windows runner: it must answer a ping,

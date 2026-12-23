@@ -8,7 +8,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { pageFiles } = require("./testkit.js");
+const { pageFiles, fakePage } = require("./testkit.js");
 
 const PROPS = {
   eyebrow: "Ask · one-time setup",
@@ -1080,6 +1080,23 @@ test("a row's button says Allow until the system has had its turn, then what the
   q.run("run(__a)");
   q.ctx.__n = { type: "DeskAskSetup", props: { ...PROPS, place: "settings", allow: "Allow", rows: [{ key: "read", title: "Typing for you" }] } };
   assert.match(q.run("node(__n)"), />Allow</);
+});
+
+test("the start with the computer, changed with nobody pressing its switch here: the page's switch follows", () => {
+  let tell;
+  const p = fakePage({ bridge: { onConfig: (cb) => { tell = cb; } } });
+  p.run("LOCAL = { autoStart: false, pill: true }; STATE = { desktop: desktopState() }; globalThis.__painted = 0; repaint = () => { globalThis.__painted++; };");
+  tell({ autoStart: true, pill: true });
+  assert.strictEqual(p.run("STATE.desktop.autoStart"), true);
+  assert.strictEqual(p.run("LOCAL.autoStart"), true, "and the next page has it");
+  assert.strictEqual(p.g.__painted, 1);
+  // On the sign-in page nothing is drawn over what is being typed.
+  p.run("gateUp = () => true;");
+  tell({ autoStart: false });
+  assert.strictEqual(p.run("LOCAL.autoStart"), false);
+  assert.strictEqual(p.g.__painted, 1);
+  tell(null);
+  assert.strictEqual(p.run("LOCAL.autoStart"), false);
 });
 
 test("the notes keys: the notes chord as keycaps; with the one key there is none, so it says to say it with that key", () => {

@@ -1,6 +1,7 @@
-// Builds resources\TzStore.exe (native/TzStore.cs): the Microsoft Store copy's update steps, run from inside the package so
-// the Store answers them (src/main/storeUpdate.js). With the C# compiler every Windows has (.NET Framework 4): no SDK, no
-// toolchain to install. Not on Windows: nothing to build, said so.
+// Builds the Microsoft Store copy's two small programs, which run from inside its package: resources\TzStore.exe
+// (native/TzStore.cs), its update steps, so the Store answers them (src/main/storeUpdate.js), and resources\TzStart.exe
+// (native/TzStart.cs), which Windows starts at sign-in and which starts the app hidden (src/main/loginStart.js). With the C#
+// compiler every Windows has (.NET Framework 4): no SDK, no toolchain to install. Not on Windows: nothing to build, said so.
 //
 //   npm run tzstore
 const fs = require("fs");
@@ -13,7 +14,9 @@ const csc = ["Framework64", "Framework"].map((d) => path.join(win, "Microsoft.NE
 if (!csc) { console.error("tzstore: no .NET Framework 4 C# compiler on this Windows"); process.exit(1); }
 const root = path.join(__dirname, "..");
 fs.mkdirSync(path.join(root, "build"), { recursive: true });
-const out = path.join(root, "build", "TzStore.exe");
-execFileSync(csc, ["/nologo", "/target:exe", "/platform:anycpu", "/optimize+", "/r:System.Management.dll", "/r:System.Core.dll",
-  "/out:" + out, path.join(root, "native", "TzStore.cs")], { stdio: "inherit" });
-console.log("tzstore: built " + out);
+for (const [name, target, ...refs] of [["TzStore", "exe", "System.Management.dll"], ["TzStart", "winexe"]]) {
+  const out = path.join(root, "build", name + ".exe");
+  execFileSync(csc, ["/nologo", "/target:" + target, "/platform:anycpu", "/optimize+", ...refs.concat("System.Core.dll").map((r) => "/r:" + r),
+    "/out:" + out, path.join(root, "native", name + ".cs")], { stdio: "inherit" });
+  console.log("tzstore: built " + out);
+}

@@ -75,6 +75,8 @@ contextBridge.exposeInMainWorld("tailzuApp", {
   // bound keys), and a request to change one. The main process checks both.
   config: () => ipcRenderer.invoke("app:config"),
   setConfig: (key, value) => ipcRenderer.invoke("app:setConfig", key, value),
+  // Those settings again, when the start with the computer changed with nobody pressing its switch in the window (loginStart.js).
+  onConfig: (cb) => ipcRenderer.on("app:config", (_e, c) => cb(c)),
   // A key of the person's own for "notes" or "ask" (a chord as shared/keyChoice.js makes it; "" for none). The main process
   // checks it and binds it, and answers { ok, why?, config }.
   setKey: (feature, accel) => ipcRenderer.invoke("app:setKey", String(feature || ""), typeof accel === "string" ? accel : ""),
