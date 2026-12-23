@@ -77,9 +77,11 @@ function mainProcess(o = {}) {
       windows.push(this);
     }
     static getFocusedWindow() { return focused && !focused.destroyed ? focused : null; }
-    loadFile(f) { this.file = f; this.url = null; setImmediate(() => this.webContents.emit("did-finish-load")); }
+    loadFile(f) { this.file = f; this.url = null; this.load(); }
     // A page from the UI bundle (x0ui://<v>/<page>): known by its page's path, as a built-in one is, and by its url.
-    loadURL(u) { this.url = u; this.file = String(u).replace(/^x0ui:\/\/[^/]+\//, ""); setImmediate(() => this.webContents.emit("did-finish-load")); return Promise.resolve(); }
+    loadURL(u) { this.url = u; this.file = String(u).replace(/^x0ui:\/\/[^/]+\//, ""); this.load(); return Promise.resolve(); }
+    // The page is there a turn later, as a real one is some time after it was asked for (ready() waits for them all).
+    load() { this.loading = true; setImmediate(() => { this.loading = false; this.webContents.emit("did-finish-load"); }); }
     setVisibleOnAllWorkspaces() {} setIgnoreMouseEvents() {} setContentProtection() {} setAlwaysOnTop() {} moveTop() {}
     isVisible() { return this.visible; } isDestroyed() { return this.destroyed; }
     show() { this.visible = true; } showInactive() { this.visible = true; } hide() { this.visible = false; } focus() {}
@@ -187,7 +189,12 @@ function mainProcess(o = {}) {
     dictation, guide, pills, carets, ipc, handles, windows, win, dir, app, notifications, sockets, fetches, opened, protocols,
     /** The tray's menu as it is now: its template's items. */
     tray: () => (trayMenus.length ? trayMenus[trayMenus.length - 1].t : []),
-    ready: () => sleep(20),
+    // Main is up: 20 ms, and every window's page loaded. The 20 ms alone were not enough on a slow or a cold machine, where the
+    // start itself takes longer: a page's load then came after what the test had said to main (app:talkTo) and cleared it.
+    ready: async () => {
+      await sleep(20);
+      for (let i = 0; windows.some((w) => w.loading) && i < 200; i++) await sleep(5);
+    },
     // The hotkey (the first accelerator main registers is dictation's).
     hotkey: () => shortcuts[0](),
     fromRecorder: (ch, p) => ipc.emit(ch, from("src/dictation/recorder/recorder.html"), p),
