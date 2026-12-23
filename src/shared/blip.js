@@ -850,7 +850,9 @@
    * The figure, in greys, in a box W wide and H tall with his feet on the
    * bottom edge. `st` is the pose he is in this frame (arms, brows, head tilt,
    * legs mid-step, how far he has dropped); `t` is seconds, for the blink and
-   * the antenna. Returns where his hand and the antenna's ball ended up.
+   * the antenna. Returns where his hand and the antenna's ball ended up, and
+   * `dir`, the way the curled antenna runs at its ball (a line drawn on from
+   * there goes on that way, so the two are one).
    */
   function walkerFigure(g, W, H, st, t) {
     // SITTING (sit 0..1): down on his crossed legs, like a monk: the body lowered by a leg's length and the legs folded,
@@ -934,11 +936,12 @@
     const hx = cx, hy = .3 * H + bob + drop - headLift, R = .16 * H, rot = st.tilt + sway + (st.headSpin || 0);
     g.save(); g.translate(hx, hy + R); g.rotate(rot); g.translate(-hx, -(hy + R));
     // The two antennae: one curled with a ball, one bent at a knee.
-    const wob = Math.sin(t * TAU * 1.6) * .025 * H + st.antWob;
+    // `held` (0..1): something hangs from the curled one (Ask's card), and pulls the curl up nearly straight and stiller.
+    const hold = clamp(st.held || 0), wob = (Math.sin(t * TAU * 1.6) * .025 * H + st.antWob) * (1 - .6 * hold);
     g.strokeStyle = grey(.55); g.lineWidth = .012 * H;
     const aL = st.antLen == null ? 1 : st.antLen, aS = st.antSpin || 0, ac = Math.cos(aS), as = Math.sin(aS);
     const aT = (dx, dy) => [hx - .05 * H + (dx * ac - dy * as) * aL, hy - R * .9 + (dx * as + dy * ac) * aL];
-    const [acx, acy] = aT(-.06 * H, -R * .45), [abx, aby] = aT(-.015 * H + wob, -R * .65);
+    const [acx, acy] = aT(lerp(-.06 * H, -.012 * H + wob, hold), -R * .45), [abx, aby] = aT(lerp(-.015 * H, -.012 * H, hold) + wob, -R * lerp(.65, .78, hold));
     g.beginPath(); g.moveTo(hx - .05 * H, hy - R * .9); g.quadraticCurveTo(acx, acy, abx, aby); g.stroke();
     g.fillStyle = grey(.96); g.beginPath(); g.arc(abx, aby, .024 * H, 0, TAU); g.fill();
     g.beginPath(); g.moveTo(hx + .055 * H, hy - R * .88); g.lineTo(hx + .09 * H, hy - R * 1.22); g.lineTo(hx + .135 * H, hy - R * 1.16); g.stroke();
@@ -995,10 +998,12 @@
       arm(g, H, cx - .1 * H, top + .035 * H, -1, st.la[0], st.la[1]);
     }
     // Where the antenna's ball is on the page, once the head's tilt has moved it.
-    const bx = abx - hx, by = aby - (hy + R), c = Math.cos(rot), sn = Math.sin(rot);
-    const ball = placed([hx + bx * c - by * sn, hy + R + bx * sn + by * c]), handAt = placed(hand);
+    const c = Math.cos(rot), sn = Math.sin(rot);
+    const onPage = (px, py) => { const bx = px - hx, by = py - (hy + R); return placed([hx + bx * c - by * sn, hy + R + bx * sn + by * c]); };
+    const ball = onPage(abx, aby), bend = onPage(acx, acy), handAt = placed(hand);
     g.restore();
-    return { hand: handAt, ball };
+    const dx = ball[0] - bend[0], dy = ball[1] - bend[1], dl = Math.hypot(dx, dy);
+    return { hand: handAt, ball, dir: dl > 1e-6 ? [dx / dl, dy / dl] : [0, -1] };
   }
 
   const hexRgb = (hex, fallback) => {
@@ -1074,7 +1079,8 @@
         gd.addColorStop(1, `rgba(${gr},${gg},${gb},0)`);
         g.fillStyle = gd; g.beginPath(); g.arc(x, y, r * 2.4, 0, TAU); g.fill();
       }
-      return { hand, ball };
+      const dl = Math.hypot(f.dir[0] * sx, f.dir[1]) || 1;
+      return { hand, ball, dir: [f.dir[0] * sx / dl, f.dir[1] / dl] };
     };
   }
 
@@ -1362,9 +1368,16 @@
   const NUM = ["tilt", "brows", "headLift", "headSpin", "antSpin", "antLen", "lid", "sqx", "sqy", "spin", "hop", "bob", "glow", "mouthOpen", "antWob", "thumb", "point", "sit"];
   const DEF = { tilt: -.03, brows: .45, headLift: 0, headSpin: 0, antSpin: 0, antLen: 1, lid: .18, sqx: 1, sqy: 1, spin: 0, hop: 0, bob: 0, glow: 0, mouthOpen: 0, antWob: 0, thumb: 0, point: 0, sit: 0 };
   function gesturePose(name, t, v) { return Object.assign({ ra: [.28, .2], la: [.22, .16], look: [.6, -.1], mouth: "smile", legs: [{ th: 0, lift: 0 }, { th: 0, lift: 0 }] }, DEF, (BLIP_GESTURES[name] || BLIP_GESTURES.rest)(t, v || 0)); }
+  /** The numbers that are turns (a flip, the antenna whirled round), and the shortest way there is from one to another. */
+  const TURNS = ["spin", "headSpin", "antSpin"];
+  const shortWay = (d) => d - TAU * Math.round(d / TAU);
+  const numOf = (p, f) => (p[f] == null ? DEF[f] : p[f]);
   function blendPose(a, b, k) {
     if (k >= 1) return b; const o = Object.assign({}, k < .5 ? a : b);
-    for (const f of NUM) o[f] = lerp(a[f] == null ? DEF[f] : a[f], b[f] == null ? DEF[f] : b[f], k);
+    for (const f of NUM) o[f] = lerp(numOf(a, f), numOf(b, f), k);
+    // A turn goes the short way: a flip just over, or an antenna several times round, is where it began. Wound back all
+    // the way in a fifth of a second it was a blur, and what hangs from his antenna was thrown about with it.
+    for (const f of TURNS) o[f] = numOf(b, f) - shortWay(numOf(b, f) - numOf(a, f)) * (1 - k);
     for (const f of ["ra", "la", "look"]) o[f] = [lerp(a[f][0], b[f][0], k), lerp(a[f][1], b[f][1], k)];
     o.legs = [0, 1].map((i) => ({ th: lerp(a.legs[i].th, b.legs[i].th, k), lift: lerp(a.legs[i].lift, b.legs[i].lift, k) }));
     return o;
@@ -1408,23 +1421,61 @@
   const STARTER = (typeof root !== "undefined" && root && root.TailzuBlipStarter) || (typeof require === "function" ? require("./blipStarter.js") : null);
   useCatalog(STARTER);
 
+  /** How far each turn may still go with something hanging from his antenna (radians, either side). */
+  const LEASH = { spin: .2, headSpin: .3, antSpin: .3 };
+  /** What takes his antenna's ball somewhere else, and how soon it gets there with something hanging from it (a second's
+   *  worth of e-folds): a sneeze or a "boo!" is a jerk of the head from one frame to the next. */
+  const HEAD_MOVES = ["tilt", "headLift", "hop", "sqx", "sqy", "spin", "headSpin", "antSpin"], HEAD_SOFT = 20;
   /**
    * A Blip that plays gestures: play(name, { speed, then }) switches to one (blended in over 220 ms; `then` follows
    * when it is over), draw(g, x, y, H, nowMs, v) paints him with his feet at (x, y), H tall, in CSS pixels of a
    * context already scaled for the display. Reduced motion: every gesture is a still of itself, no hops, no flips.
+   *
+   * hold(k, room): SOMETHING HANGS FROM HIS ANTENNA (Ask's card, guide/body.js), k 0 (nothing) to 1 (it hangs there). He
+   * does every move he did, but the antenna stays up and pointing at it: no whirling it round or turning himself over
+   * (each turn becomes a small sway, LEASH), its curl pulled nearly straight, and his head no higher than `room` (of his
+   * height) over where it is when he stands, so he never goes up into what hangs there.
    */
   function createPerformer(opts) {
     const o = Object.assign({ dpr: 1, reduced: false, dot: "#F3E2C6", sticker: "#151311", glow: "#E8A23C" }, opts || {});
     const render = walkerDots({ dot: o.dot, sticker: o.sticker, glowRgb: hexRgb(o.glow, [232, 162, 60]) });
     let cur = { name: "rest", at: -1e9, speed: 1, then: null }, prev = null;
+    let seen = null;                       // the pose last drawn, and when: the next move starts from it
+    let held = 0, room = 0;                // what hangs from his antenna (hold)
+    const turn = {};                       // each turn as it was last drawn, followed round from frame to frame
+    const soft = {}, softV = {};           // his head's moves as they are eased while it does (HEAD_MOVES)
     const localT = (s, now) => Math.max(0, (now - s.at) / 1000 * s.speed);
     function play(name, p) {
       const q = p || {};
       if (!BLIP_GESTURES[name]) name = "rest";
       if (cur.name === name && !q.again) { cur.then = q.then || null; return; }
       const now = typeof q.now === "number" ? q.now : nowMs();
-      prev = { name: cur.name, speed: cur.speed, at: cur.at, frozen: localT(cur, now), switched: now };
+      // From how he is on the screen, even part way into the last move: from that move's own pose he would jump to it.
+      const on = seen && now - seen.at < 250 ? seen.pose : null;
+      prev = { name: cur.name, frozen: localT(cur, now), pose: on, switched: now };
       cur = { name, at: now, speed: q.speed || 1, then: q.then || null };
+    }
+    /** The pose as it is with something hanging from his antenna (hold), `dt` seconds on: `p` itself with nothing there. */
+    function leashed(p, dt) {
+      const k = held, o2 = k ? Object.assign({}, p) : p;
+      for (const f of TURNS) {
+        // Its angle within half a turn of straight up when it is first held, then followed the short way from frame to frame.
+        const at = numOf(p, f), a = turn[f] = k > 0 && k < 1 && turn[f] != null ? turn[f] + shortWay(at - turn[f]) : shortWay(at);
+        if (k) o2[f] = lerp(k < 1 ? a : 0, LEASH[f] * Math.tanh(Math.sin(a) / LEASH[f]), k);
+      }
+      if (!k) { for (const f of HEAD_MOVES) { soft[f] = numOf(p, f); softV[f] = 0; } return p; }
+      o2.antLen = lerp(numOf(p, "antLen"), 1, k);
+      const lift = numOf(p, "headLift"), hop = numOf(p, "hop"), up = Math.max(0, lift) + Math.max(0, hop), most = up > room ? lerp(1, room / up, k) : 1;
+      if (most < 1) { o2.headLift = lift * most; o2.hop = hop * most; }
+      // On a spring that does not swing past (its exact step, at any frame rate).
+      const fade = Math.exp(-HEAD_SOFT * dt);
+      for (const f of HEAD_MOVES) {
+        const to = numOf(o2, f), d = (soft[f] == null ? to : soft[f]) - to, v0 = softV[f] || 0, go = (v0 + HEAD_SOFT * d) * dt;
+        soft[f] = to + (d + go) * fade; softV[f] = (v0 - HEAD_SOFT * go) * fade;
+        o2[f] = lerp(to, soft[f], k);
+      }
+      o2.held = k;
+      return o2;
     }
     function draw(g, x, y, H, now, v) {
       const len = GESTURE_LENGTH[cur.name];
@@ -1433,16 +1484,21 @@
       const lt = still ? Math.min(.6, (len || 1) * .5) : localT(cur, now);
       let p = gesturePose(cur.name, lt, v || 0);
       const since = now - (prev ? prev.switched : -1e9);
-      if (prev && since < 220 && !still) p = blendPose(gesturePose(prev.name, prev.frozen, v || 0), p, io2(since / 220));
+      if (prev && since < 220 && !still) p = blendPose(prev.pose || gesturePose(prev.name, prev.frozen, v || 0), p, io2(since / 220));
       if (still) { p.hop = 0; p.spin = 0; }
+      const dt = seen ? Math.max(0, Math.min(.1, (now - seen.at) / 1000)) : 0;
+      seen = { pose: p, at: now };
+      p = leashed(p, still ? 9 : dt);
       // Its dots: a 46th of his height (the pill's look, the same at any size), or o.cellPx CSS px as the card's own
       // window has them, so that big he is drawn finer, not coarser.
       const cell = o.cellPx ? Math.max(2, Math.round(o.cellPx * o.dpr)) / o.dpr : Math.max(1, Math.round(H / 46 * o.dpr) / o.dpr);
-      return render(g, { H, cell, x, y, st: poseState(p, H), t: (now - cur.at) / 1000, glow: p.glow || 0, padX: H * .5,
+      // One clock for his blink and his antenna's sway, whatever he is doing: begun again with each move, the antenna jumped.
+      return render(g, { H, cell, x, y, st: poseState(p, H), t: now / 1000, glow: p.glow || 0, padX: H * .5,
         // Room over him for his head however far his neck has taken it (the periscope: well over his own height).
         padY: H * (.55 + Math.max(0, (p.headLift || 0) - .3)), lift: (p.hop || 0) * H });
     }
     return { play, draw, get name() { return cur.name; }, quirk: () => QUIRKS[Math.floor(Math.random() * QUIRKS.length)],
+      hold(k, most) { held = clamp(Number(k) || 0); room = Math.max(0, Number(most) || 0); },
       /** His dots' size from now on, CSS px (0: a 46th of his height, the pill's look). */
       cell(px) { o.cellPx = Number.isFinite(px) && px > 0 ? px : 0; } };
   }

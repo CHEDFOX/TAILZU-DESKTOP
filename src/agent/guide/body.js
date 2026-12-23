@@ -25,6 +25,8 @@ const BODY = {
   travelUntil: 0,      // ask.js is moving the window: he walks with it
   lift: 0, liftV: 0,   // up in the air (dropping in from the screen's edge), and falling
   ball: null,          // his antenna's ball on the page, this frame
+  plug: null, plugV: 0, // how far along the card's bottom edge his antenna is plugged in (x on the page), and its speed
+  lines: [],           // the antenna's line up to the card as drawn in the last moment, for the window's shape (bodyLineBox)
   lastT: 0,
   hidden: false,       // his window is on its way to where Blip is: nothing of him drawn yet
   neckAt: 0,           // when he next stretches his neck
@@ -146,9 +148,13 @@ function drawBody(t, ms, dt, rc, o) {
   stepBody(t, ms, dt);
   // "Remove the bot, just talk" (messages.js look): nothing of him drawn while a question is up, only his voice; the pill
   // still lets go of him, so there is no Blip anywhere until the question is over.
-  if (S.shown && typeof lookBlipHidden === "function" && lookBlipHidden()) { BODY.ball = null; bodyAfterFrame(t); return; }
+  if (S.shown && typeof lookBlipHidden === "function" && lookBlipHidden()) { BODY.ball = null; BODY.plug = null; BODY.lines.length = 0; bodyAfterFrame(t); return; }
   const p = bodyPerformer(), sp = companionSpot();
   const x = sp.x + BODY.x, y = sp.y - BODY.lift, H = BODY.H;
+  // The card hangs from his antenna: it stays up and pointing at the card through every move (shared/blip.js hold), and
+  // his head stays clear of the card (bodyLiftRoom).
+  const hangs = rc && S.cur ? clamp(o.tether) : 0;
+  if (typeof p.hold === "function") p.hold(hangs, hangs ? bodyLiftRoom(y, H) : 0);
   const v = S.state === "listening" ? S.levelTo : typeof blipSpeaking !== "undefined" && blipSpeaking ? speechLevel() : 0;
   // A turn squeezes him through nothing, as the walker does; never quite to nothing.
   const fk = Math.abs(BODY.faceK) < .06 ? (BODY.faceK < 0 ? -.06 : .06) : BODY.faceK;
@@ -157,17 +163,45 @@ function drawBody(t, ms, dt, rc, o) {
   const r = p.draw(ctx, x, y, H, ms, v);
   ctx.restore();
   BODY.ball = r && r.ball ? [x + (r.ball[0] - x) * fk, r.ball[1]] : null;
-  if (rc && S.cur && BODY.ball) drawBodyReach(BODY.ball, [attachX(S.cur), S.cur.y + S.cur.h - K.num("desktop.guide.antennaPlugIn", 10)], H, o.tether);
+  stepPlug(dt, hangs > .02);
+  if (rc && S.cur && BODY.ball) {
+    // Which way his antenna runs at its ball, turned with him.
+    const d = r.dir || [0, -1], dl = Math.hypot(d[0] * fk, d[1]) || 1;
+    drawBodyReach(BODY.ball, [attachX(S.cur), S.cur.y + S.cur.h - K.num("desktop.guide.antennaPlugIn", 10)], H, o.tether, [d[0] * fk / dl, d[1] / dl]);
+  }
   bodyAfterFrame(t);
 }
 
-/** His antenna, on from its ball up into the card: one line, the ball a joint in it, the card plugged onto its end. */
-function drawBodyReach(from, card, H, k) {
+/** How far his head may go up (of his height) before it is in the card, which hangs just over it. */
+function bodyLiftRoom(y, H) {
+  const clear = y - H - (S.cur.y + S.cur.h);          // from where his antenna's ball is as he stands, up to the card
+  return Math.max(0, Math.min(.5, (clear - K.num("desktop.guide.antennaMinPx", 18)) / Math.max(1, H)));
+}
+/**
+ * WHERE THE ANTENNA IS PLUGGED INTO THE CARD: over his antenna's ball, wherever he has walked to, following it on a spring
+ * (desktop.guide.antennaFollow, how fast) so the line leans back after him as he goes and stands up again as he stops. The
+ * card itself stays where it is, to be read. Tied to one place, the line stretched away aside as he walked and he stood
+ * at the far end of it.
+ */
+function stepPlug(dt, up) {
+  if (!BODY.ball || !S.cur) { BODY.plug = null; return; }
+  const to = clamp(BODY.ball[0], S.cur.x + 40, S.cur.x + S.cur.w - 40);
+  if (!up || BODY.plug === null || reduced) { BODY.plug = to; BODY.plugV = 0; return; }
+  // A spring that does not swing past: its exact step, so a slow frame does not throw it.
+  const w = Math.max(2, K.num("desktop.guide.antennaFollow", 11)), d = BODY.plug - to, go = (BODY.plugV + w * d) * dt, fade = Math.exp(-w * dt);
+  BODY.plug = to + (d + go) * fade; BODY.plugV = (BODY.plugV - w * go) * fade;
+}
+
+/** His antenna, on from its ball up into the card: one line, the ball a joint in it, the card plugged onto its end. It
+ *  goes on the way the antenna runs into the ball (`dir`) and comes into the card from straight below: no corner. */
+function drawBodyReach(from, card, H, k, dir) {
   const kk = clamp(k);
   if (kk < .02) return;
   const to = [from[0] + (card[0] - from[0]) * kk, from[1] + (card[1] - from[1]) * kk];
-  const L = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  const c1 = [from[0], from[1] - L * .35], c2 = [to[0], to[1] + L * .38];
+  const L = Math.hypot(to[0] - from[0], to[1] - from[1]), d = dir || [0, -1];
+  const c1 = [from[0] + d[0] * L * .38, from[1] + d[1] * L * .38], c2 = [to[0], to[1] + L * .38];
+  BODY.lines.push({ at: now(), p: [from, c1, c2, to] });
+  if (BODY.lines.length > 60) BODY.lines.shift();
   const bots = BOTS(), ink = "rgba(15,13,11,.94)", pale = "#F3E2C6";
   const line = () => { ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], to[0], to[1]); ctx.stroke(); };
   ctx.save();
@@ -189,13 +223,28 @@ function drawBodyReach(from, card, H, k) {
   ctx.restore();
 }
 
+/**
+ * THE ANTENNA'S LINE, FOR HIS WINDOW'S SHAPE (messages.js companionParts): the box round all of it as it was drawn in the last
+ * tenth of a second, with room to spare. Null with no line. Windows shows nothing outside the shape, and what is on the
+ * screen is a frame or two behind it: cut to a strip in one place, the line was sliced off beside it wherever he walked.
+ */
+const LINE_SEEN_MS = 100, LINE_ROOM = 12;
+function bodyLineBox() {
+  const since = now() - LINE_SEEN_MS;
+  while (BODY.lines.length && BODY.lines[0].at < since) BODY.lines.shift();
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  for (const { p } of BODY.lines) for (const [x, y] of p) { l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
+  // (A curve of this kind is never outside the four points it is drawn from.)
+  return l <= r ? { x: l - LINE_ROOM, y: t - LINE_ROOM, w: r - l + 2 * LINE_ROOM, h: b - t + 2 * LINE_ROOM } : null;
+}
+
 /** Where he is, for his window's shape and a press on him: his box as he stands (or walks) now. */
 function bodyBox() {
   const sp = companionSpot(), H = BODY.H || bodyTargetH();
   // His head up on a long neck: all of it is him, to press on.
   const tall = bodyPerf && /^(periscope|float)$/.test(bodyPerf.name) ? 1.25 : 0;
-  const top = sp.y - BODY.lift - H * (1.18 + tall);
-  return { x: sp.x + BODY.x - H * .58, y: top, w: H * 1.16, h: sp.y + COMPANION_FOOT - top };
+  const up = sp.y - BODY.lift - H * (1.18 + tall), top = BODY.ball ? Math.min(up, BODY.ball[1] - H * .08) : up;
+  return { x: sp.x + BODY.x - H * .62, y: top, w: H * 1.24, h: sp.y + COMPANION_FOOT - top };
 }
 /** Where the card hangs from: his antenna's ball as he stands at full size (not where a move takes it this frame). */
 function bodyTie() {
@@ -321,6 +370,7 @@ function bodyAfterFrame(t) {
 // He is home: the pill has him; nothing more of him here (the app may say so too, when it gave up waiting).
 handlers.home = () => {
   PLAN.gen++; PLAN.phase = ""; BODY.out = false; BODY.hidden = false; BODY.neckAt = 0; BODY.kind = ""; BODY.base = ""; BODY.x = 0; BODY.H = 0; BODY.ball = null;
+  BODY.plug = null; BODY.lines.length = 0;
   wake();
 };
 const showBeforeBody = handlers.show;

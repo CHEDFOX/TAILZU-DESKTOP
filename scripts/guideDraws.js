@@ -251,27 +251,95 @@ async function main() {
     await putAway();
     await sleep(2500);
   }
-  await wholeBlip("whole Blip, after a while idle", Number(process.env.GUIDE_DRAWS_IDLE_MS) || 60000);
+  // GUIDE_DRAWS_ONLY=antenna: that one case, for working on it.
+  const wanted = (label) => !process.env.GUIDE_DRAWS_ONLY || label.includes(process.env.GUIDE_DRAWS_ONLY);
+  if (wanted("whole Blip")) await wholeBlip("whole Blip, after a while idle", Number(process.env.GUIDE_DRAWS_IDLE_MS) || 60000);
 
-  await cases("as shipped");
+  /**
+   * HIS ANTENNA AND THE CARD WHILE HE WALKS. With the card open he walks up and down as he answers, and the antenna has to be
+   * on the screen all the way from the card to his head wherever he is: the window is cut to a shape, and cut to a strip in
+   * one place it sliced the antenna off as soon as he stepped aside. Read from the screen alone (he has moved on by the time
+   * a second picture is taken): from the card's lower edge down, every line of pixels has to have some of it, and next to
+   * where the line above had it. Looked at over and over as he goes; he must have been well aside in some of them.
+   */
+  async function antenna(label, looks) {
+    say(`-- ${label}`);
+    for (const w of guideWins()) { try { w.destroy(); } catch { /* gone */ } }
+    await sleep(300);
+    const flags = { "desktop.guide.body": true, "desktop.agent.speak": false, "desktop.guide.bodySpeaking": "walkTalk" };
+    setFlags(flags);
+    ask.knobs({ labels: {}, flags: Object.assign({}, BASE, flags) });
+    active = true;
+    deps.guide.show("thinking", { app: "Notepad", anchor });
+    void deps.guide.confirm("Send to #design: “The mockups are ready!”");
+    await sleep(3500);
+    const w = cardWin();
+    if (!w) { results.push(false); say(`FAIL  ${label} (no window to look at)`); return; }
+    const page = (code) => w.webContents.executeJavaScript(code);
+    // Answering out loud, as speech.js has it while a voice plays: he walks up and down.
+    await page("setState('showing'); blipSpeaking = true; wake(); true");
+    await sleep(1200);
+    let broken = 0, aside = 0, unread = 0;
+    // (More looks when he happens not to have gone far in the first ones: they would prove nothing.)
+    let seen = 0;
+    for (let i = 0; i < looks * 2 && (i < looks || aside <= 25); i++) {
+      seen++;
+      await sleep(600);
+      const at = await page("({ x: BODY.x, ball: BODY.ball, bottom: card.getBoundingClientRect().bottom })");
+      const wb = w.getBounds();
+      // From just under the card to just over his antenna's ball (as high as it is all the while he walks), across all the
+      // floor he walks.
+      const top = Math.round(at.bottom) + 3, strip = { x: wb.x, y: wb.y + top, width: wb.width, height: Math.max(12, Math.round(at.ball[1]) - 12 - top) };
+      const img = grabScreen(strip, `antenna-${String(i + 1).padStart(2, "0")}-screen`);
+      if (!img) { unread++; continue; }
+      const { width, height } = img.getSize(), px = img.toBitmap(), k = width / strip.width;
+      let last = null, missing = 0, apart = 0, covered = 0;
+      for (let y = 0; y < height; y++) {
+        let sum = 0, n = 0;
+        for (let x = 0; x < width; x++) { const o = (y * width + x) * 4; if (!(px[o + 1] > 200 && px[o + 2] < 60 && px[o] < 60)) { sum += x; n++; } }
+        if (!n) { missing++; continue; }
+        // Far more than a line's width of it: what is clear in the window is not (no compositor here), so this says nothing.
+        if (n > 24 * k) covered++;
+        const mid = sum / n;
+        if (last !== null && Math.abs(mid - last) > 6 * k) apart++;
+        last = mid;
+      }
+      if (covered > height / 2) { unread++; continue; }
+      // Where the line is on the screen, against the middle of his window: how far aside he had walked.
+      if (last !== null) aside = Math.max(aside, Math.abs(last / k - wb.width / 2));
+      if (missing > 1 || apart) { broken++; say(`      look ${i + 1}: ${missing} of ${height} lines have none of it, ${apart} step aside; he is at ${Math.round(at.x)}`); }
+    }
+    const ok = !broken && aside > 25;
+    if (unread === seen) say(`warn  ${label} (the screen could not be read here, or shows no window's clear parts as clear)`);
+    else { results.push(ok); say(`${ok ? "ok  " : "FAIL"}  ${label}: whole in ${seen - broken - unread} of ${seen - unread} looks, up to ${Math.round(aside)} px aside`); }
+    await look(`${label}: him and the card`, w, { min: 2500 });
+    await page("blipSpeaking = false; true");
+    await putAway();
+  }
+  if (wanted("antenna")) await antenna("the antenna to the card as he walks", Number(process.env.GUIDE_DRAWS_LOOKS) || 10);
+
+  if (wanted("as shipped")) await cases("as shipped");
   // The same with the card's window not shaped (clicks then go by the pointer instead): is the shape what hides him?
-  await cases("no window shape", { "desktop.guide.companionShape": false });
+  if (wanted("no window shape")) await cases("no window shape", { "desktop.guide.companionShape": false });
 
   // D: the dictation's peek, over a text box in the middle of the screen.
-  say("-- the dictation's peek");
-  for (const w of guideWins()) { try { w.destroy(); } catch { /* gone */ } }
-  await sleep(300);
-  setFlags();
-  const sf = d.scaleFactor || 1;
-  // The driver's frames: [x, y, w, h], in physical pixels on Windows.
-  const fx = (work.x + work.width / 2 - 200) * sf, fy = (work.y + work.height / 2) * sf;
-  const field = [fx, fy, 400 * sf, 40 * sf];
-  const caret = [fx + 120 * sf, fy + 8 * sf, 2 * sf, 24 * sf];
-  const peeked = ask.peek ? ask.peek(caret, field, "listening") : false;
-  await sleep(1500);
-  const overlay = guideWins().find((w) => !/layer=card/.test(w.webContents.getURL()));
-  if (peeked) await look("the dictation's peek", overlay, { min: 300 });
-  else say("warn  the dictation's peek (ask.peek is not offered or said no)");
+  async function dictationPeek() {
+    say("-- the dictation's peek");
+    for (const w of guideWins()) { try { w.destroy(); } catch { /* gone */ } }
+    await sleep(300);
+    setFlags();
+    const sf = d.scaleFactor || 1;
+    // The driver's frames: [x, y, w, h], in physical pixels on Windows.
+    const fx = (work.x + work.width / 2 - 200) * sf, fy = (work.y + work.height / 2) * sf;
+    const field = [fx, fy, 400 * sf, 40 * sf];
+    const caret = [fx + 120 * sf, fy + 8 * sf, 2 * sf, 24 * sf];
+    const peeked = ask.peek ? ask.peek(caret, field, "listening") : false;
+    await sleep(1500);
+    const overlay = guideWins().find((w) => !/layer=card/.test(w.webContents.getURL()));
+    if (peeked) await look("the dictation's peek", overlay, { min: 300 });
+    else say("warn  the dictation's peek (ask.peek is not offered or said no)");
+  }
+  if (wanted("peek")) await dictationPeek();
 
   say(`the pill gave Blip away ${away} time(s)`);
   const failed = results.filter((ok) => !ok).length;

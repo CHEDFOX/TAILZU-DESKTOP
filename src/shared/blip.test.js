@@ -470,3 +470,56 @@ test("blending two poses lands on each end, and the numbers between are between"
   const m = blendPose(a, b, .5);
   assert.ok(m.headLift > Math.min(a.headLift, b.headLift) - 1e-9 && m.headLift < Math.max(a.headLift, b.headLift) + 1e-9);
 });
+
+// ---- something hanging from his antenna (Ask's card, guide/body.js) ------------------------------------------------
+test("a whirl of the antenna or a flip that ends is not wound back: the next move starts from where it is", () => {
+  const over = Object.assign(gesturePose("ponder", 5.9, 0)), rest = gesturePose("rest", 0, 0);
+  assert.ok(over.antSpin > 2 * Math.PI, "more than once round");
+  const from = blendPose(over, rest, 0).antSpin;
+  // The same angle, and no more than half a turn from there to the next move's.
+  assert.ok(Math.abs(Math.sin(from) - Math.sin(over.antSpin)) < 1e-9 && Math.abs(Math.cos(from) - Math.cos(over.antSpin)) < 1e-9);
+  assert.ok(Math.abs(from - rest.antSpin) <= Math.PI + 1e-9);
+  assert.ok(Math.abs(blendPose(gesturePose("send", 1.149, 0), rest, .5).spin) < .1, "a flip just over is where it began");
+});
+
+test("a move changed half way into the last one goes on from how he is on the screen", () => {
+  const p = createPerformer();
+  const ball = (ms) => p.draw(recorder(), 200, 300, 120, ms, 0).ball;
+  p.play("look", { now: 1000 });
+  for (let ms = 1000; ms < 3000; ms += 16) ball(ms);
+  p.play("listen", { now: 3000 });
+  let last;
+  for (let ms = 3000; ms <= 3096; ms += 16) last = ball(ms);
+  p.play("pace", { now: 3100 });
+  const next = ball(3100);
+  assert.ok(Math.hypot(next[0] - last[0], next[1] - last[1]) < 4, `${last} to ${next}`);
+});
+
+test("with something hanging from his antenna it stays up, in every move he has, and never jerks what hangs there", () => {
+  const H = 120, room = .25;
+  for (const name of Object.keys(BLIP_GESTURES)) {
+    const p = createPerformer();
+    p.cell(12);
+    p.hold(1, room);
+    let ms = 1000, last = null;
+    const next = (to) => { p.play(to, { now: ms }); for (const end = ms + (GESTURE_LENGTH[to] || 4) * 1000; ms < end; ms += 1000 / 60) {
+      const f = p.draw(recorder(), 200, 300, H, ms, .5);
+      if (last) assert.ok(Math.hypot(f.ball[0] - last[0], f.ball[1] - last[1]) < 7, `${name}: its ball jumps from ${last} to ${f.ball}`);
+      last = f.ball;
+      assert.ok(f.dir[1] < -.7 && Math.abs(Math.hypot(...f.dir) - 1) < 1e-6, `${name}: it runs ${f.dir} at its ball`);
+      assert.ok(300 - f.ball[1] < H * (1 + room), `${name}: his head goes up into what hangs there (${300 - f.ball[1]})`);
+    } };
+    next("rest"); next(name); next("rest");
+  }
+});
+
+test("with nothing hanging from it, he is as he always was", () => {
+  const a = createPerformer(), b = createPerformer();
+  b.hold(1, .2); b.hold(0, 0);
+  for (const p of [a, b]) p.play("ponder", { now: 0 });
+  for (const ms of [0, 400, 2100, 5000]) {
+    const one = recorder(), two = recorder();
+    a.draw(one, 200, 300, 60, ms, .4); b.draw(two, 200, 300, 60, ms, .4);
+    assert.deepStrictEqual(two.log, one.log);
+  }
+});

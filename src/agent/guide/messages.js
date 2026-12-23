@@ -494,6 +494,9 @@ document.addEventListener("mousemove", (e) => { PTR.x = e.clientX; PTR.y = e.cli
  */
 let shapeSent = "";
 const rectOf = (x, y, w, h) => ({ x: Math.floor(x), y: Math.floor(y), w: Math.ceil(w), h: Math.ceil(h) });
+/** A part that moves as he does, out to the next 8 px: the window is cut anew as he comes to a new step of it, not on
+ *  every frame he moves in. */
+const stepped = (b) => { const s = 8, x = Math.floor(b.x / s) * s, y = Math.floor(b.y / s) * s; return { x, y, w: Math.ceil((b.x + b.w) / s) * s - x, h: Math.ceil((b.y + b.h) / s) * s - y }; };
 function companionParts() {
   const parts = [];
   const bh = companionBlipH();
@@ -501,10 +504,11 @@ function companionParts() {
   if (bodyUp() && S.shown && typeof lookBlipHidden === "function" && lookBlipHidden()) {
     // Not drawn ("just talk"): nothing of him to see or press.
   } else if (bodyUp()) {
-    // The whole of him (body.js), wherever he has walked to; not up into the card's shadow.
-    const b = bodyBox(), cardR0 = card.classList.contains("on") && S.shown ? card.getBoundingClientRect() : null;
-    const top = cardR0 && cardR0.height > 0 ? Math.max(b.y, Math.min(b.y + b.h * .4, cardR0.bottom + 52)) : b.y;
-    parts.push(rectOf(b.x, top, b.w, b.y + b.h - top));
+    // The whole of him (body.js), wherever he has walked to; with the card over him, no higher than his head and his
+    // antenna's ball are now.
+    const b = bodyBox(), head = BODY.ball ? BODY.ball[1] - BODY.H * .08 : Infinity;
+    const top = cardR && cardR.height > 0 ? Math.max(b.y, Math.min(b.y + b.h * .4, cardR.bottom + 52, head)) : b.y;
+    parts.push(stepped({ x: b.x, y: top, w: b.w, h: b.y + b.h - top }));
   } else if (S.shown || blip.shown()) {
     const sp = companionSpot();
     // Him, head, hands and antenna, with room for his gestures; never up into the card's shadow (grown, he reached it,
@@ -513,12 +517,20 @@ function companionParts() {
     const top = cardR && cardR.height > 0 ? Math.max(sp.y - up, Math.min(sp.y - bh * .6, cardR.bottom + 52)) : sp.y - up;
     parts.push(rectOf(sp.x - bh * .8, top, bh * 1.6, sp.y + COMPANION_FOOT - top));
   }
-  if (card.classList.contains("on") && S.shown) {
+  // The whole Blip's card is still there to be seen while it folds away, and his antenna with it. Taken out of the shape at
+  // once, the card was gone between two frames and a stub of the antenna was left over his head. (It takes no clicks by
+  // then where the page says what does, companionHits. The speck before it: the second part is read as the card's height,
+  // ask.js, and this one is shrinking.)
+  const folding = !S.shown && bodyUp();
+  if (card.classList.contains("on") && (S.shown || folding)) {
     const r = card.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) {
+      if (folding) parts.push(rectOf(r.left, r.bottom, 1, 1));
       parts.push(rectOf(r.left - 6, r.top - 6, r.width + 12, r.height + 12));
-      // The antenna between him and the card: what is there to see is there to click.
-      if (S.cur) { const ax = attachX(S.cur); parts.push(rectOf(ax - 14, r.bottom, 28, Math.max(0, companionSpot().y - r.bottom))); }
+      // The antenna between him and the card, all of it: the whole Blip's wherever he has walked to (body.js), the peeking
+      // one's in its one place.
+      if (bodyUp()) { const l = bodyLineBox(); if (l) parts.push(stepped(l)); }
+      else if (S.cur) { const ax = attachX(S.cur); parts.push(rectOf(ax - 14, r.bottom, 28, Math.max(0, companionSpot().y - r.bottom))); }
     }
   }
   return parts;
@@ -527,7 +539,8 @@ function companionHits() {
   const parts = companionParts();
   const key = JSON.stringify(parts);
   if (key !== shapeSent && bridge.companionShape) { shapeSent = key; bridge.companionShape(parts); }
-  const inside = parts.some((p) => PTR.x >= p.x && PTR.x <= p.x + p.w && PTR.y >= p.y && PTR.y <= p.y + p.h);
+  // Folding away, only Blip himself is still something to press.
+  const inside = (S.shown ? parts : parts.slice(0, 1)).some((p) => PTR.x >= p.x && PTR.x <= p.x + p.w && PTR.y >= p.y && PTR.y <= p.y + p.h);
   if (inside !== PTR.inside) { PTR.inside = inside; bridge.mouse(inside); }
 }
 if (CARD_LAYER) setInterval(companionHits, 60);

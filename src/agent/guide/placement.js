@@ -230,8 +230,10 @@ function moveCard(dt) {
   else { c.y = near(c.y + (b.y - c.y) * kp, b.y); c.bottom = c.y + c.h; }
 }
 /** Where the thread meets the card: under the pill, as far along the
- *  card's bottom edge as it reaches, 40 px short of its corners. */
+ *  card's bottom edge as it reaches, 40 px short of its corners. The whole
+ *  Blip's antenna goes along it with him as he walks (body.js stepPlug). */
 function attachX(c) {
+  if (bodyUp() && BODY.plug !== null) return clamp(BODY.plug, c.x + 40, c.x + c.w - 40);
   const P = S.P;
   const px = P ? P.x + P.w / 2 : c.x + c.w / 2;
   return clamp(px, c.x + 40, c.x + c.w - 40);
