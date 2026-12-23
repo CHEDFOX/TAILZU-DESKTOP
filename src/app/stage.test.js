@@ -428,6 +428,21 @@ test("startAtEnd: a feed opens at its end, stays there as things come in near it
   assert.notStrictEqual(kept.scrollTop, 2200, "not pulled down");
 });
 
+test("holdEndWhile: asking from further up brings the end into sight, once; what is read while the answer comes is left alone", () => {
+  const p = fakePage();
+  const feed = { type: "Scroll", props: { startAtEnd: true, holdEndWhile: "asking" }, children: [{ type: "Text", props: { content: "Dinner at 8?" } }] };
+  screen(p, feed, { asking: false }, "bots.talk");
+  const size = () => { const b = p.view.querySelector("[data-end]"); b.scrollHeight = 2000; b.rect = { left: 0, top: 0, width: 700, height: 500 }; return b; };
+  const up = () => { const b = size(); b.scrollTop = 300; b.dispatchEvent(new p.dom.Ev("scroll")); };
+  size(); p.tick(20); up();
+  p.run("STATE.asking = true"); repaint(p); size(); p.tick(20);
+  assert.strictEqual(size().scrollTop, 2000, "what was asked is in sight");
+  up(); repaint(p); size(); p.tick(20);
+  assert.notStrictEqual(size().scrollTop, 2000, "drawn again while the answer comes: their place");
+  p.run("STATE.asking = false"); repaint(p); size(); p.tick(20);
+  assert.notStrictEqual(size().scrollTop, 2000, "the answer in: still their place");
+});
+
 test("Reduce Motion: he stands still, no roam and no walk; the box is where it goes at once", needsEngine, () => {
   const p = fakePage({ reduced: true });
   const top = homeStage({ outWhen: { truthy: "creating" } });

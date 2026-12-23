@@ -405,21 +405,41 @@ function findEvent(n, name) {
  * KitExtras' startAtEnd: a box marked data-end (a Stack or a Scroll; a space's feed) opens at its end, and stays there as things come
  * in while the person is within desktop.screen.endSlackPx of it; scrolled further up, their place is kept. `near`: for each box of the
  * last paint of this screen, whether it was at its end (null: a new screen, every box starts at its end).
+ * A chat over its type box hangs from its end (column-reverse): there its end is 0 and up is below it.
+ * `holdEndWhile` (data-hold: the state path that holds while an answer is on its way): asking from further up brings the end, and what
+ * was asked with it, into sight, as sending a message does anywhere.
  */
+const endBox = (p) => (p.startAtEnd === true ? " data-end" + (typeof p.holdEndWhile === "string" && p.holdEndWhile ? ' data-hold="' + esc(p.holdEndWhile) + '"' : "") : "");
+const hangs = (el) => getComputedStyle(el).flexDirection === "column-reverse";
+const fromEnd = (el) => (hangs(el) ? -el.scrollTop : el.scrollHeight - el.scrollTop - el.clientHeight);
+/** For each of them at the last paint: an answer was on its way. */
+let END_BUSY = [];
 function nearEnds(view) {
   const slack = K.num("desktop.screen.endSlackPx", 80);
-  return Array.from(view.querySelectorAll("[data-end]")).map((el) => el.scrollHeight - el.scrollTop - el.clientHeight <= slack);
+  return Array.from(view.querySelectorAll("[data-end]")).map((el) => fromEnd(el) <= slack);
 }
 function keepEnds(view, near) {
-  const slack = K.num("desktop.screen.endSlackPx", 80);
+  const slack = K.num("desktop.screen.endSlackPx", 80), was = near ? END_BUSY : [];
+  END_BUSY = [];
   view.querySelectorAll("[data-end]").forEach((el, i) => {
-    let pinned = !near || near[i] !== false;
-    const toEnd = () => { if (pinned && el.isConnected) el.scrollTop = el.scrollHeight; };
+    const hold = el.getAttribute("data-hold"), busy = END_BUSY[i] = !!hold && truthy(stateAt(hold));
+    let pinned = !near || near[i] !== false || (busy && !was[i]);
+    const toEnd = () => { if (pinned && el.isConnected) el.scrollTop = hangs(el) ? 0 : el.scrollHeight; };
     toEnd();
     // Once laid out (a first paint measures late), and as pictures in it load.
     requestAnimationFrame(toEnd);
-    el.addEventListener("scroll", () => { pinned = el.scrollHeight - el.scrollTop - el.clientHeight <= slack; }, { passive: true });
+    let sees = null;
+    el.addEventListener("scroll", () => { pinned = fromEnd(el) <= slack; sees = null; }, { passive: true });
     el.addEventListener("load", toEnd, true);
+    // Hanging from its end, what is read further up moved with every line the answer took from under it (the type box's part grows).
+    // (The browser holds it only some of the time. Seen again once it is still: a scroll of theirs says so.)
+    const live = window.TailzuLive;
+    if (!hangs(el) || typeof ResizeObserver !== "function" || !live || !live.backTo) return;
+    let still = 0;
+    const look = () => { clearTimeout(still); still = setTimeout(() => { if (el.isConnected && !pinned) sees = live.inSight(el); }, 60); };
+    el.addEventListener("scroll", look, { passive: true });
+    look();
+    new ResizeObserver(() => { if (sees && !pinned && el.isConnected) { const kept = sees; live.backTo(el, kept); requestAnimationFrame(() => { sees = kept; }); } }).observe(el);
   });
 }
 

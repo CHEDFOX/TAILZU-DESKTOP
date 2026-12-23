@@ -257,6 +257,21 @@
   }
 
   /** What a repaint would lose: the scroll of the view and of anything scrolled in it, and the field being typed in. */
+  /** A box that hangs from its end (column-reverse) counts its scroll from there: with a turn come in at the end, the same number is
+   *  another place. So: the first few words in sight there, and how far down each is; put back by the first still there, once. */
+  const words = (el) => Array.from(el.querySelectorAll("*")).filter((e) => !e.firstElementChild && (e.textContent || "").trim());
+  const downIn = (el, e) => e.getBoundingClientRect().top - el.getBoundingClientRect().top;
+  function inSight(el) {
+    return words(el).map((e) => ({ text: e.textContent, at: downIn(el, e) })).filter((w) => w.at >= 0 && w.at < el.clientHeight).slice(0, 12);
+  }
+  function backTo(el, sees) {
+    const now = words(el);
+    for (const w of sees) {
+      const same = now.filter((e) => e.textContent === w.text);
+      if (same.length === 1) { el.scrollTop += downIn(el, same[0]) - w.at; return; }
+    }
+  }
+
   function holdView(doc) {
     const view = doc.getElementById("view");
     if (!view) return null;
@@ -265,7 +280,7 @@
     if (main && (main.scrollTop || main.scrollLeft)) scrolls.push({ el: main, top: main.scrollTop, left: main.scrollLeft });
     scrolls.push({ path: [], top: view.scrollTop || 0, left: view.scrollLeft || 0 });
     for (const el of Array.from(view.querySelectorAll("*"))) {
-      if (el.scrollTop || el.scrollLeft) { const p = pathOf(el, view); if (p) scrolls.push({ path: p, top: el.scrollTop, left: el.scrollLeft }); }
+      if (el.scrollTop || el.scrollLeft) { const p = pathOf(el, view); if (p) scrolls.push({ path: p, top: el.scrollTop, left: el.scrollLeft, sees: el.scrollTop < 0 ? inSight(el) : null }); }
     }
     let focus = null;
     const a = doc.activeElement;
@@ -291,7 +306,7 @@
     }
     for (const s of held.scrolls) {
       const el = s.el || atPath(view, s.path);
-      if (el) { el.scrollTop = s.top; el.scrollLeft = s.left; }
+      if (el) { el.scrollTop = s.top; el.scrollLeft = s.left; if (s.sees) backTo(el, s.sees); }
     }
   }
 
@@ -355,7 +370,7 @@
     return { host, client, scheduler, reloadQuietly, stop: () => { clearInterval(tick); client.stop(); scheduler.cancel(); } };
   }
 
-  return { parseLiveMessage, wsUrlOf, hears, backoffMs, mergeLiveState, ReloadScheduler, LiveClient, holdView, restoreView, install };
+  return { parseLiveMessage, wsUrlOf, hears, backoffMs, mergeLiveState, ReloadScheduler, LiveClient, holdView, restoreView, inSight, backTo, install };
 });
 
 // In the window: wire it to the app (sdui/, loaded first, holds the session, the stack, the state and the painting).

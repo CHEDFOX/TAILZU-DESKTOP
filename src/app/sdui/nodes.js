@@ -290,7 +290,7 @@ function nodeDraw(n) {
       if (n.type === "Scroll" && p.horizontal === true && typeof scrollXNode === "function") return scrollXNode(p, s, kids);
       // A box that scrolls on its own inside a card (the terms and privacy card): its height is the node's style (maxHeight).
       // startAtEnd (KitExtras): it opens at its end and stays there as things come in (a space's feed; navigation.js keepEnds).
-      return '<div' + cls(p) + (p.startAtEnd === true ? " data-end" : "") + ' style="position:relative;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;' + s + '">' + kids + "</div>";
+      return '<div' + cls(p) + endBox(p) + ' style="position:relative;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;' + s + '">' + kids + "</div>";
     case "Stack": case "SafeArea": case "MorphOut": case "PullToRefresh": case "Grid":
       // A Grid with columns is a grid. It was a column of its children, which
       // is a long way from three apps across.
@@ -317,7 +317,7 @@ function nodeDraw(n) {
       // rounded corners (BoxFiles), and in a short window it folded to its border. So a clipping box with no height of its own
       // is never shorter than what is in it. A box given a height (a picture's square) is left as it is.
       const keeps = IN_KIT && st.overflow === "hidden" && st.height == null && st.maxHeight == null && st.minHeight == null && st.flex == null;
-      return '<div' + bind(press) + rolePress(press) + cls(p) + hintHost(p) + (p.startAtEnd === true ? " data-end" : "") +
+      return '<div' + bind(press) + rolePress(press) + cls(p) + hintHost(p) + endBox(p) +
         (p.accessibilityLabel ? ' aria-label="' + esc(label(p.accessibilityLabel)) + '"' : "") + ' style="' +
         (st.position ? "" : "position:relative;") + (keeps ? "min-height:min-content;" : "") + "display:flex;flex-direction:" +
         (st.direction === "row" || n.type === "Row" ? "row" : "column") +

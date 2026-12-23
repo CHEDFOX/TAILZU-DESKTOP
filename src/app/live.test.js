@@ -350,3 +350,23 @@ test("in the window: wired to sdui.js's own session, stack, state and painting",
     run("TailzuLiveWindow.stop()");
   }
 });
+
+test("a box that hangs from its end: what is being read is put back where it was, whatever came in at either end", () => {
+  const box = (rows, scrollTop, tall = 300) => {
+    const el = { scrollTop, clientHeight: tall, getBoundingClientRect: () => ({ top: 100 }) };
+    const total = rows.length * 100;
+    const kids = rows.map((text, i) => ({ textContent: text, firstElementChild: null, getBoundingClientRect: () => ({ top: 100 + i * 100 - (total - el.clientHeight + el.scrollTop) }) }));
+    el.querySelectorAll = () => kids;
+    return el;
+  };
+  const down = (el, text) => el.querySelectorAll().find((e) => e.textContent === text).getBoundingClientRect().top - 100;
+  const rows = ["a", "ok", "b", "c", "ok", "d", "e", "f"], was = box(rows, -350), seen = L.inSight(was), at = down(was, "c");
+  for (const [now, tall] of [[[...rows, "g", "h"], 300], [["x", "y", ...rows], 300], [rows, 220]]) {
+    const el = box(now, -350, tall);
+    L.backTo(el, seen);
+    assert.strictEqual(down(el, "c"), at);
+  }
+  const other = box(["1", "2", "3", "4", "5", "6"], -200);
+  L.backTo(other, seen);
+  assert.strictEqual(other.scrollTop, -200, "nothing of it there any more: left as it is");
+});
