@@ -388,6 +388,9 @@ handlers.home = () => {
 };
 const showBeforeBody = handlers.show;
 handlers.show = (m) => {
+  // Here already (a conversation's next question, a new one on his way home): the pill is told again that he is. An app
+  // from before ask.js blipWith gave him back to the pill at every question, and had to be told, or there were two of him.
+  if (bodyOn() && BODY.out && !BODY.hidden) PLAN.drawn = Math.min(PLAN.drawn, 1);
   if (bodyOn() && !BODY.out) arrive();
   // A new question while he was on his way home: he stays, and goes over to his spot again.
   else if (bodyOn() && PLAN.phase === "leaving") { PLAN.gen++; PLAN.phase = "here"; if (PLAN.goWait) { const w = PLAN.goWait; PLAN.goWait = null; w.resolve(false); } walkToSpot(); }

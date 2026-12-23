@@ -166,12 +166,29 @@ function createAsk(ctx) {
   // THE PEEK, while a dictation records: Blip is up (or ducking) over a text
   // box in the guide's window, and the window's going once it has ducked.
   let peeking = false;
-  // The pill's Blip is the one over the text box: he left the pill for it (ctx.blipAway) and is given back when the peek is over.
-  let blipOut = false;
-  function blipHome() {
-    if (!blipOut) return;
-    blipOut = false;
-    try { if (typeof ctx.blipAway === "function") ctx.blipAway(false); } catch { /* the pill shows him again on its own */ }
+  /**
+   * WHO HAS BLIP. There is one of him, and three windows that draw him: the pill's (and his resting window at the screen's
+   * edge, main.js), the peek's over a text box, and the card's. `blipWith` is where he is out of the pill: "peek", "card"
+   * (from its page having drawn him until it says he is home), or "" when the pill has him. Whoever is done with him gives
+   * back only its own (blipHome): a question's show used to give him back whoever had him, meaning the peek, so a
+   * conversation's second question, and the "didn't catch that" card, put a second Blip at the foot of the screen beside
+   * the one talking, for as long as the conversation lasted.
+   */
+  let blipWith = "";
+  let lentAt = 0;          // when the pill last heard that the peek has him
+  function takeBlip(who) {
+    if (typeof ctx.blipAway !== "function") return;
+    // The pill draws him again by itself after a while (desktop.pill.blipAwayMaxMs), in case a peek's end is never told: in a
+    // dictation longer than that he was in both places. Told again, now and then, while the peek is up.
+    if (blipWith === who && !(who === "peek" && Date.now() - lentAt > num("desktop.pill.blipAwayMaxMs", 90000) / 3)) return;
+    // Held: Ask always gives him back, and a conversation can run on far past the time a peek's Blip is lent for.
+    try { ctx.blipAway(true, who === "card" ? { held: true } : undefined); blipWith = who; lentAt = Date.now(); } catch { /* the pill keeps him */ }
+  }
+  /** Back with the pill, from `who` (from wherever he is, when not said). */
+  function blipHome(who) {
+    if (!blipWith || (who && blipWith !== who)) return;
+    blipWith = "";
+    try { ctx.blipAway(false); } catch { /* the pill shows him again on its own */ }
   }
   let peekGone = null;
   // The last look said the Mac has not let Tailzu see the screen
@@ -268,7 +285,7 @@ function createAsk(ctx) {
       try { if (typeof ctx.cardTakesClicks === "function") ctx.cardTakesClicks(false); } catch { /* none */ }
       clearTimeout(goneTimer); goneTimer = null;
       // A peek in it went with it; the next caret builds a new one.
-      peeking = false; clearTimeout(peekGone); peekGone = null; blipHome();
+      peeking = false; clearTimeout(peekGone); peekGone = null; blipHome("peek");
       try { w.destroy(); } catch { /* already gone */ }
       // Nothing is left to fold back into the pill: it is given back at once.
       cancel("guide gone");
@@ -426,11 +443,6 @@ function createAsk(ctx) {
     };
   }
   function sendWhere(display) { if (bodyMode() && cwin && !cwin.isDestroyed()) send(whereFacts(display)); }
-  /** The pill lets go of him (his page has drawn him: guide:blip "out"; or at once, when it is not the whole of him). */
-  function goAway() {
-    if (blipOut || typeof ctx.blipAway !== "function") return;
-    try { ctx.blipAway(true, { held: true }); blipOut = true; } catch { /* the pill keeps him */ }
-  }
   /**
    * DID HIS PAGE TAKE HIM? A few seconds after a question goes up, his page should have drawn him and the pill let go. If
    * not, the log says what his page was doing (whether it thought it could be seen, and where Blip was in it), and it is
@@ -441,7 +453,7 @@ function createAsk(ctx) {
     clearTimeout(outCheck);
     outCheck = soft(setTimeout(() => {
       outCheck = null;
-      if (!shown || blipOut || !cwin || cwin.isDestroyed()) return;
+      if (!shown || blipWith === "card" || !cwin || cwin.isDestroyed()) return;
       const wc = cwin.webContents;
       const ask = (js) => { try { return typeof wc.executeJavaScript === "function" ? Promise.resolve(wc.executeJavaScript(js, false)) : Promise.reject(new Error("no page to ask")); } catch (e) { return Promise.reject(e); } };
       ask('[document.visibilityState, typeof BODY === "object" ? JSON.stringify({ out: BODY.out, hidden: BODY.hidden, H: Math.round(BODY.H), phase: typeof PLAN === "object" ? PLAN.phase : "" }) : "no whole Blip on this page"].join(" ")')
@@ -454,10 +466,18 @@ function createAsk(ctx) {
   function handBack() {
     clearTimeout(homeTimer); homeTimer = null;
     if (shown) return;
-    blipHome();
+    blipHome("card");
     // A frame or two of both, the same size and pose in the same place, rather than a frame of neither; and his page
     // told he is home, in case it was not the one that said so.
     soft(setTimeout(() => { if (!shown) { send({ type: "home" }); companionAway(); } }, 60));
+  }
+  /** Home at once, no walk: he is wanted elsewhere (a dictation). Nothing for a card that is up: it keeps him. */
+  function homeNow() {
+    if (shown || !companionOut) return;
+    clearTimeout(homeTimer); homeTimer = null;
+    send({ type: "home" });
+    companionAway();
+    blipHome("card");
   }
   const reducedMotion = () => bool("desktop.guide.reducedMotion", false);
   const shapes = () => platform !== "darwin" && bool("desktop.guide.companionShape", true);
@@ -489,6 +509,8 @@ function createAsk(ctx) {
       if (cwin !== w) return;
       console.warn("[ask] the card's page went away; a new one is made for the next question");
       cwin = null; cready = false; cqueue.length = 0; companionOut = false;
+      // He went with it: the pill has him.
+      blipHome("card");
       try { w.destroy(); } catch { /* already gone */ }
       cancel("guide gone");
     });
@@ -511,11 +533,10 @@ function createAsk(ctx) {
     if (!split || !cwin || cwin.isDestroyed()) return;
     if (!cwin.isVisible()) cwin.showInactive();
     try { cwin.setAlwaysOnTop(true, str("desktop.pill.level", "screen-saver"), 2); cwin.moveTop(); } catch { /* default level */ }
-    // Held: Ask always gives him back (blipHome), and a conversation can run on far past the time a peek's Blip is lent for.
     companionOut = true;
     clearTimeout(homeTimer); homeTimer = null;
-    // The whole of him: the pill lets go when his page says it has drawn him (guide:blip "out").
-    if (!bodyMode()) goAway();
+    // The whole of him: the pill lets go when his page says it has drawn him (guide:blip "out"). Else it lets go now.
+    if (!bodyMode()) takeBlip("card");
   }
   /**
    * NOTHING IN IT ANY MORE. On Windows it is never hidden: a window Windows has hidden and shown again took no clicks at all
@@ -875,8 +896,9 @@ function createAsk(ctx) {
       if (permitWait) permitWait("no");
       offered = null;
       // A question has the guide now: the guide ends any peek itself on show,
-      // and the window stays for the card.
-      peeking = false; clearTimeout(peekGone); peekGone = null; blipHome();
+      // and the window stays for the card. (Only the peek gives him back: in a card already up, or on his way home from
+      // one, he stays where he is.)
+      peeking = false; clearTimeout(peekGone); peekGone = null; blipHome("peek");
       // A new card: whatever the last one was still saying stops.
       quiet();
       // THE CARD GROWS OUT OF THE PILL. The pill first: main parts it on the
@@ -1118,8 +1140,8 @@ function createAsk(ctx) {
     quiet();
     send({ type: "hide" });
     // No window to fold back into the pill (its page went away): the pill is
-    // given back at once.
-    if (!win || win.isDestroyed()) { clearTimeout(goneTimer); goneTimer = null; letPill(); return; }
+    // given back at once, and Blip with it.
+    if (!win || win.isDestroyed()) { clearTimeout(goneTimer); goneTimer = null; homeNow(); letPill(); return; }
     // Already folding: the first hide's time stands. A second one (the run's
     // own, right behind a cancel) used to put the window's going off again.
     if (goneTimer && !was) return;
@@ -1146,7 +1168,7 @@ function createAsk(ctx) {
       if (split) {
         // The whole of him: his page takes him home (guide:go, then guide:blip "home"); told where home is now.
         if (bodyMode()) { sendWhere(); clearTimeout(homeTimer); homeTimer = soft(setTimeout(handBack, Math.max(500, num("desktop.guide.homeMaxMs", 8000)))); }
-        else { companionAway(); blipHome(); }
+        else { companionAway(); blipHome("card"); }
       }
       letPill();
     }, Math.max(0, num("desktop.guide.foldMs", 620)) + 80));
@@ -1992,6 +2014,8 @@ function createAsk(ctx) {
     Promise.race([allSaid(), cap]).then(() => { if (convo === c && c.tok === tok) nextTurn(); });
     return true;
   }
+  /** A question is open: heard, being put into words, or at work. */
+  function busy() { return listening || !!onAudio || !!naming || !!finalWait || agent.active(); }
   /**
    * A dictation is starting (main.js toggleDictation). One microphone: a
    * conversation that is up stops listening and waits, card and all, and
@@ -2001,7 +2025,10 @@ function createAsk(ctx) {
    */
   function dictationStarts() {
     if (convo && convo.kept && shown) { pauseConvo(); return; }
-    cancel("dictation");
+    if (shown || busy()) cancel("dictation");
+    // The key is held: he listens at once, at the pill or the text box. Left to walk home from the card first, there was
+    // nobody listening for the seconds it took, and then two of him.
+    homeNow();
   }
   function pauseConvo() {
     const c = convo;
@@ -2112,14 +2139,16 @@ function createAsk(ctx) {
     // nothing of the pill changes (main.js pillAsk).
     if (goneTimer) { clearTimeout(goneTimer); goneTimer = null; letPill(); }
     showWindow();
+    // Still on his way home from a question: he is home now, and goes to the text box from there.
+    homeNow();
     // The first caret of a peek: Blip comes from the pill (where he stands there, ctx.pillBlip), and the pill lets him go.
     let home = null;
     if (!peeking && typeof ctx.pillBlip === "function") {
       const at = ctx.pillBlip();
       // Already in screen DIP (the pill's window bounds), unlike the driver's frames.
       const h = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? { x: at.x, y: at.y, w: 1, h: 1 } : null;
-      if (h && local(h)) { home = local(h); blipOut = true; try { if (typeof ctx.blipAway === "function") ctx.blipAway(true); } catch { /* he still peeks */ } }
-    }
+      if (h && local(h)) { home = local(h); takeBlip("peek"); }
+    } else if (blipWith === "peek") takeBlip("peek");
     peeking = true;
     send(Object.assign({ type: "peek", caret: local(c), field: local(f), state: PEEK_STATES.has(state) ? state : "listening" }, home ? { home } : {}));
     return true;
@@ -2143,10 +2172,10 @@ function createAsk(ctx) {
     // Down, then the hop back to the pill when he came from it; the window goes once he is home.
     peekGone = soft(setTimeout(() => {
       peekGone = null;
-      blipHome();
+      blipHome("peek");
       if (peeking || goneTimer || questionUp()) return;
       if (win && !win.isDestroyed()) { letClicksGo(); putWindowAway(); }
-    }, PEEK_GONE_MS + (blipOut ? PEEK_HOME_MS : 0)));
+    }, PEEK_GONE_MS + (blipWith === "peek" ? PEEK_HOME_MS : 0)));
   }
 
   // ---- from the guide window ---------------------------------------------------------
@@ -2189,7 +2218,7 @@ function createAsk(ctx) {
     if (!fromCard(e) || !split) return;
     if (what === "out") diag("blip out " + (showAt ? Date.now() - showAt + " ms after the question" : "") + (companionOut ? "" : " (not taken: no question has his window)"));
     else if (what === "home") diag("blip home");
-    if (what === "out" && companionOut) goAway();
+    if (what === "out" && companionOut) takeBlip("card");
     else if (what === "home") handBack();
   });
   // A note from Ask's pages to another of ours ("pill", "surface:<name>"): plain data, small, for whatever the pages
@@ -2292,7 +2321,7 @@ function createAsk(ctx) {
     },
     /** The recorder's page crashed: a question it was recording will not come back. */
     recorderGone() { if (clipDue) noClip(); },
-    active: () => listening || !!onAudio || !!naming || !!finalWait || agent.active(),
+    active: busy,
     /** A card is up: a run's, or a finished answer's, which may still be
      *  saying it. A dictation starting puts it away (main.js toggleDictation). */
     shown: () => shown,

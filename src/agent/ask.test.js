@@ -3905,6 +3905,116 @@ test("split, the whole Blip: his page never says he is home (it crashed, an old 
   assert.deepStrictEqual(blip, [true, false]);
 });
 
+// ---- one Blip at a time ------------------------------------------------------------------------------------------------
+// The card's window has him from his page's "out" until its "home"; the pill, the rest of the time. Given back while the card
+// still had him, there were two on the screen: the one talking, and one at the foot of the screen beside it.
+
+/** The whole Blip in the card's window, up and drawn, with the pill's told in `blip` ([away, held] each time). */
+async function withBlip(opts = {}) {
+  const blip = [];
+  const h = harness(Object.assign({ split: true, mute: true, pillBlip: () => ({ x: WORK.x + 700, y: WORK.y + WORK.height - 20 }),
+    blipAway: (on, o) => blip.push([on, !!(o && o.held)]) }, opts, { knobs: Object.assign({ "desktop.guide.foldMs": 0, "desktop.guide.homeMaxMs": 60000 }, opts.knobs) }));
+  await h.ask.tap();
+  const cardWin = () => h.windows.filter((w) => w.query && w.query.layer === "card").at(-1);
+  const says = (what) => h.ipc.emit("guide:blip", { sender: cardWin().webContents }, what);
+  says("out");
+  assert.deepStrictEqual(blip, [[true, true]], "the pill has let go of him");
+  const got = (type) => (cardWin().got || []).filter((m) => m.type === type);
+  return { h, blip, cardWin, says, got };
+}
+
+test("one Blip: a conversation's next questions leave him in the card, and the pill gets him back once, at its end", async () => {
+  const { h, blip, says, got } = await withBlip({ steps: TWO_ANSWERS, mute: false });
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.starts() === 2);
+  h.ask.audioIn({ session: h.lastSession(), data: new Uint8Array([1]).buffer });
+  await until(() => h.starts() === 3);
+  assert.ok(got("show").length >= 2, "each question shows its card again");
+  // (His page says it again at every show, for an app that gave him back: it changes nothing here.)
+  says("out");
+  assert.deepStrictEqual(blip, [[true, true]], "the pill was told nothing more");
+  h.ask.cancel("test");
+  await until(() => got("hide").length);
+  assert.deepStrictEqual(blip, [[true, true]], "not until he is home");
+  says("home");
+  assert.deepStrictEqual(blip, [[true, true], [false, false]]);
+});
+
+test("one Blip: nothing was heard, and the card that says so keeps him", async () => {
+  const { h, blip, says } = await withBlip();
+  h.ask.audioIn({ session: h.lastSession(), data: null });
+  await until(() => h.sent.some((m) => m.type === "state" && m.state === "error"));
+  assert.deepStrictEqual(blip, [[true, true]]);
+  h.ask.cancel("test");
+  says("home");
+  assert.deepStrictEqual(blip, [[true, true], [false, false]]);
+});
+
+test("one Blip: a new question while he walks home keeps him in the card", async () => {
+  const { h, blip, says } = await withBlip();
+  h.ask.cancel("test");
+  await sleep(10);
+  await h.ask.tap();
+  // What the walk's end would have said comes late: he is at the card again.
+  says("home");
+  assert.deepStrictEqual(blip, [[true, true]]);
+  h.ask.cancel("test");
+  says("home");
+  assert.deepStrictEqual(blip, [[true, true], [false, false]]);
+});
+
+test("one Blip: a dictation started while he walks home finds him at the pill, and at the text box from there", async () => {
+  const { h, blip, says, got } = await withBlip();
+  h.ask.cancel("test");
+  await until(() => got("hide").length);
+  h.ask.dictationStarts();
+  assert.strictEqual(got("home").length, 1, "his page is told he is home: nothing of him is left in the card");
+  assert.deepStrictEqual(blip, [[true, true], [false, false]]);
+  h.ask.peek(CARET, FIELD, "listening");
+  assert.deepStrictEqual(blip, [[true, true], [false, false], [true, false]], "lent to the text box");
+  // The walk's end, said late: he is over the text box now, and stays there.
+  says("home");
+  assert.deepStrictEqual(blip.length, 3);
+  h.ask.unpeek();
+  await until(() => blip.length === 4, 2000);
+  assert.deepStrictEqual(blip.at(-1), [false, false]);
+});
+
+test("one Blip: a dictation puts away a question that is still listening, as it always has", async () => {
+  const { h, blip } = await withBlip({ knobs: { "desktop.agent.thread": false } });
+  assert.ok(h.ask.active());
+  h.ask.dictationStarts();
+  assert.strictEqual(h.ask.active(), false);
+  assert.strictEqual(h.ask.shown(), false);
+  assert.deepStrictEqual(blip, [[true, true], [false, false]]);
+});
+
+test("one Blip: the card's page gone, the pill has him at once; the screen's marks gone, the card keeps nothing of him either", async () => {
+  for (const layer of ["card", "marks"]) {
+    const { h, blip, says } = await withBlip();
+    const w = h.windows.find((x) => x.query && x.query.layer === layer);
+    w.wc["render-process-gone"]();
+    // (With the marks gone only, he walks home from the card as always: its page says when.)
+    if (layer === "marks") says("home");
+    assert.deepStrictEqual(blip, [[true, true], [false, false]], layer);
+    assert.strictEqual(h.ask.shown(), false);
+  }
+});
+
+test("one Blip: a long dictation keeps saying he is at the text box, before the pill draws him again by itself", async () => {
+  const away = [];
+  const h = harness({ pillBlip: () => ({ x: WORK.x + 700, y: WORK.y + 600 }), blipAway: (v) => away.push(v), knobs: { "desktop.pill.blipAwayMaxMs": 90 } });
+  h.ask.peek(CARET, FIELD, "listening");
+  h.ask.peek(CARET, FIELD, "listening");
+  assert.deepStrictEqual(away, [true], "not at every caret");
+  await sleep(45);
+  h.ask.peek(CARET, FIELD, "listening");
+  assert.deepStrictEqual(away, [true, true]);
+  h.ask.unpeek();
+  await until(() => away.length === 3, 2000);
+  assert.deepStrictEqual(away, [true, true, false]);
+});
+
 test("notes from Ask's pages to another of ours, and back: plain and small, passed on, read by nobody in between", async () => {
   const notes = [];
   const h = harness({ split: true, mute: true, note: (from, to, data) => notes.push({ from, to, data }) });
