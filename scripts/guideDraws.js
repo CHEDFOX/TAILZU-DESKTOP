@@ -41,7 +41,8 @@ const BASE = {
   "desktop.agent.confirmMs": 120000, "desktop.guide.spotPointer": 0,
   "desktop.guide.companion": true, "desktop.agent.cardOnDemand": true, "desktop.dictation.peek": true,
 };
-const setFlags = (extra) => knobs.setKnobs({ labels: {}, flags: Object.assign({}, BASE, extra || {}) });
+let flagsNow = {};           // what the last setFlags added: a page opened after it asks for them (app:knobs)
+const setFlags = (extra) => { flagsNow = extra || {}; knobs.setKnobs({ labels: {}, flags: Object.assign({}, BASE, flagsNow) }); };
 
 // ---- the eye: the screen's own pixels, in physical pixels ---------------------------------------------------------
 const GRAB = String.raw`
@@ -145,10 +146,12 @@ async function main() {
     frontInfo: async () => ({ label: "Notepad" }), dictating: () => false, requireAccount: () => true,
     baseUrl: () => "https://api.invalid", token: async () => "", authorizedFetch: async () => new Response("{}"),
     voiceOff: () => false, setVoiceOff() {},
+    // As main.js routes them: the marks' window tells Blip's what is marked.
+    note: (from, to, data) => { if (to === "guide") ask.note(from, data); },
   });
   if (!deps) throw new Error("ask.js made no agent");
   // The guide page asks for the knobs as main.js hands them.
-  ipcMain.handle("app:knobs", () => ({ labels: {}, flags: Object.assign({}, BASE) }));
+  ipcMain.handle("app:knobs", () => ({ labels: {}, flags: Object.assign({}, BASE, flagsNow) }));
 
   const guideWins = () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && /guide\.html/.test(w.webContents.getURL()));
   const cardWin = () => guideWins().find((w) => /layer=card/.test(w.webContents.getURL())) || guideWins().find((w) => !/layer=marks/.test(w.webContents.getURL()));
@@ -173,7 +176,7 @@ async function main() {
     const detail = `window ${b.width}x${b.height} at ${b.x},${b.y}, visible ${visible}; the page drew ${drawn} px, the screen shows ${shown} of them` +
       ` (${stray} px drawn where the page left it clear); shape [${shape || "none set"}]`;
     if (shown < 0) { say(`warn  ${name} (${detail}; the screen could not be read here)`); return; }
-    const ok = drawn >= ((opts && opts.min) || 400) && shown >= drawn * 0.6;
+    const ok = drawn >= ((opts && opts.min) || 400) && shown >= drawn * ((opts && opts.part) || 0.6);
     results.push(ok);
     say(`${ok ? "ok  " : "FAIL"}  ${name} (${detail})`);
   }
@@ -328,6 +331,48 @@ async function main() {
     await antenna("the antenna to the card as he walks", looks);
     await antenna("the antenna to the card, on a slow computer", looks, 300);
   }
+
+  /**
+   * HE SHOWS THEM WHAT IS MARKED: a ring put on the screen by the app as an answer puts it (guide.point), and he reaches, cranes
+   * or points at it. The whole way it goes in the app: the marks' window draws it and says where, his own window is told, and
+   * the shape it is cut to has to let all of him be seen, his arm to the fingertip.
+   */
+  async function shows(way) {
+    say(`-- shows a mark: ${way}`);
+    for (const w of guideWins()) { try { w.destroy(); } catch { /* gone */ } }
+    await sleep(300);
+    const flags = { "desktop.guide.body": true, "desktop.guide.showWays": way, "desktop.guide.showHoldS": 20 };
+    setFlags(flags);
+    ask.knobs({ labels: {}, flags: Object.assign({}, BASE, flags) });
+    active = true;
+    deps.guide.show("thinking", { app: "Notepad", anchor });
+    await sleep(2000);
+    const sf = process.platform === "win32" ? d.scaleFactor || 1 : 1;
+    deps.guide.point([(work.x + work.width * .3) * sf, (work.y + work.height * .55) * sf, 120 * sf, 32 * sf], "Export");
+    await sleep(4500);
+    const w = cardWin();
+    if (!w) { results.push(false); say(`FAIL  shows a mark: ${way} (no window)`); return; }
+    let st = {};
+    try { st = await w.webContents.executeJavaScript("({ kind: BODY.kind, way: SHOW.way, arms: bodyArmBoxes().length, still: !!reduced })"); } catch (e) { st = { err: String(e && e.message) }; }
+    // (With motion reduced he only ever points.)
+    const ok = st.kind === "show" && st.way === (st.still ? "point" : way) && st.arms > 0;
+    results.push(ok);
+    say(`${ok ? "ok  " : "FAIL"}  shows a mark, ${way}: his window was told, and he does it (${JSON.stringify(st)})`);
+    await look(`shows a mark: ${way}`, w, { min: 2500, part: .9 });
+    // The pen's own marks, on the screen as the ring is (they went to the card's window, which draws none).
+    deps.guide.unpoint();
+    await sleep(700);
+    deps.guide.draw({ kind: "circle", frame: [(work.x + work.width * .2) * sf, (work.y + work.height * .35) * sf, 160 * sf, 60 * sf] });
+    await sleep(1800);
+    const marksWin = guideWins().find((x) => /layer=marks/.test(x.webContents.getURL()));
+    await look(`a circle drawn on the screen (${way})`, marksWin, { min: 300 });
+    try { st = await w.webContents.executeJavaScript("({ kind: BODY.kind, y: SHOW.at && Math.round(SHOW.at.y) })"); } catch (e) { st = { err: String(e && e.message) }; }
+    const told = st.kind === "show" && Math.abs(st.y - (work.y + work.height * .35)) < 40;
+    results.push(told);
+    say(`${told ? "ok  " : "FAIL"}  he shows the circle too (${JSON.stringify(st)})`);
+    await putAway();
+  }
+  if (wanted("shows")) for (const way of ["reach", "crane", "point"]) await shows(way);
 
   if (wanted("as shipped")) await cases("as shipped");
   // The same with the card's window not shaped (clicks then go by the pointer instead): is the shape what hides him?

@@ -846,11 +846,45 @@
     return [px, py];
   }
 
+  /** Where his pointing arm starts, from the middle of his feet (of his height; ahead of him is +x, down is +y). */
+  const SHOULDER = [.1, -.445];
+  /** From the end of a stretched arm to the tip of its finger (of his height). */
+  const FINGER = .2;
+  /**
+   * HIS ARM HELD OUT (createPerformer aim): from the shoulder at (sx, sy) toward the angle `out.a` (0 straight down, a quarter
+   * turn straight ahead, half a turn up), `out.len` of his height long, and a finger out at the end of it. `out.k` is how
+   * much of that there is: 0 is the arm as `ra` has it, 1 all of it, with the elbow gone soft so it is one line, sagging a
+   * little under its own length. Returns the hand, and points along it from the shoulder to the fingertip.
+   */
+  function armOut(g, H, sx, sy, ra, out) {
+    const q = clamp(out.k), a0 = ra[0] + ra[1], ux = Math.sin(out.a), uy = Math.cos(out.a), L = Math.max(.1, out.len) * H, sag = (.02 + .07 * Math.max(0, out.len - .38)) * H;
+    const e0 = [sx + Math.sin(ra[0]) * .2 * H, sy + Math.cos(ra[0]) * .2 * H], h0 = [e0[0] + Math.sin(a0) * .18 * H, e0[1] + Math.cos(a0) * .18 * H];
+    const e = [lerp(e0[0], sx + ux * L * .5 - uy * sag, q), lerp(e0[1], sy + uy * L * .5 + ux * sag, q)], h = [lerp(h0[0], sx + ux * L, q), lerp(h0[1], sy + uy * L, q)];
+    // The elbow: a corner as he stands, round as he holds it out.
+    const c0 = [lerp(e[0], sx, q), lerp(e[1], sy, q)], c1 = [lerp(e[0], h[0], q), lerp(e[1], h[1], q)];
+    const line = (dx, dy) => { g.beginPath(); g.moveTo(sx + dx, sy + dy); g.lineTo(c0[0] + dx, c0[1] + dy); g.quadraticCurveTo(e[0] + dx, e[1] + dy, c1[0] + dx, c1[1] + dy); g.lineTo(h[0] + dx, h[1] + dy); g.stroke(); };
+    g.lineCap = "round"; g.lineJoin = "round";
+    g.strokeStyle = grey(.5); g.lineWidth = lerp(.085, .07, q) * H; line(0, 0);
+    g.strokeStyle = grey(.68); g.lineWidth = .026 * H; line(lerp(-.012, uy * .016, q) * H, lerp(-.02, -Math.abs(ux) * .016, q) * H);
+    // The way the hand goes on from the arm's end: along its last stretch.
+    const a = a0 + (out.a - a0) * q, vx = Math.sin(a), vy = Math.cos(a), hand = [h[0] + vx * .035 * H, h[1] + vy * .035 * H];
+    const f = clamp(out.finger), tip = [hand[0] + vx * (FINGER - .035) * H * f, hand[1] + vy * (FINGER - .035) * H * f];
+    if (f > .02) {
+      // The thumb, up a little off the hand, and the finger.
+      g.strokeStyle = grey(.84); g.lineWidth = .03 * H; g.beginPath(); g.moveTo(hand[0], hand[1]); g.lineTo(hand[0] + (vx * .03 + vy * .066) * H * f, hand[1] + (vy * .03 - vx * .066) * H * f); g.stroke();
+      g.strokeStyle = grey(.95); g.lineWidth = .036 * H; g.beginPath(); g.moveTo(hand[0], hand[1]); g.lineTo(tip[0], tip[1]); g.stroke();
+    }
+    g.fillStyle = grey(.84); g.beginPath(); g.arc(hand[0], hand[1], .052 * H, 0, TAU); g.fill();
+    const at = (u) => [(1 - u) * (1 - u) * sx + 2 * (1 - u) * u * e[0] + u * u * h[0], (1 - u) * (1 - u) * sy + 2 * (1 - u) * u * e[1] + u * u * h[1]];
+    return { hand, line: [[sx, sy], at(.34), at(.67), tip] };
+  }
+
   /**
    * The figure, in greys, in a box W wide and H tall with his feet on the
    * bottom edge. `st` is the pose he is in this frame (arms, brows, head tilt,
    * legs mid-step, how far he has dropped); `t` is seconds, for the blink and
-   * the antenna. Returns where his hand and the antenna's ball ended up, and
+   * the antenna. Returns where his hand and the antenna's ball ended up, the
+   * middle of his `head`, his arm when it is held out (`arm`: points along it), and
    * `dir`, the way the curled antenna runs at its ball (a line drawn on from
    * there goes on that way, so the two are one).
    */
@@ -916,8 +950,9 @@
     g.lineTo(cx + .17 * H, bot); g.quadraticCurveTo(cx + .2 * H, bot, cx + .085 * H, top); g.closePath(); g.clip();
     for (let i = 0; i < 7; i++) { g.fillStyle = grey(i % 2 ? .66 : .38); g.fillRect(cx - .22 * H, top + i * .035 * H, .44 * H, .035 * H); }
     g.restore();
-    const hand = arm(g, H, cx + .1 * H, top + .035 * H, 1, st.ra[0], st.ra[1]);
-    if (st.point > .02 || st.thumb > .02) {
+    const out = st.out ? armOut(g, H, cx + SHOULDER[0] * H, top + .035 * H, st.ra, st.out) : null;
+    const hand = out ? out.hand : arm(g, H, cx + .1 * H, top + .035 * H, 1, st.ra[0], st.ra[1]);
+    if (out) { /* its own finger */ } else if (st.point > .02 || st.thumb > .02) {
       const a = st.ra[0] + st.ra[1];
       g.strokeStyle = grey(.84); g.lineCap = "round";
       if (st.point > .02) {
@@ -930,10 +965,11 @@
       }
     }
     arm(g, H, cx - .1 * H, top + .035 * H, -1, st.la[0], st.la[1]);
-    // The neck.
+    // The neck; craned (headX, of H), up out of his collar and then over.
+    const over = (st.headX || 0) * H;
     g.strokeStyle = grey(.72); g.lineWidth = .028 * H; g.lineCap = "round";
-    g.beginPath(); g.moveTo(cx, top + .01 * H); g.quadraticCurveTo(cx + .035 * H + headLift * .25, .49 * H + bob + drop - headLift * .5, cx, .44 * H + bob + drop - headLift); g.stroke();
-    const hx = cx, hy = .3 * H + bob + drop - headLift, R = .16 * H, rot = st.tilt + sway + (st.headSpin || 0);
+    g.beginPath(); g.moveTo(cx, top + .01 * H); g.quadraticCurveTo(cx + .035 * H + headLift * .25 + over * .12, .49 * H + bob + drop - headLift * .5 - Math.abs(over) * .2, cx + over, .44 * H + bob + drop - headLift); g.stroke();
+    const hx = cx + over, hy = .3 * H + bob + drop - headLift, R = .16 * H, rot = st.tilt + sway + (st.headSpin || 0);
     g.save(); g.translate(hx, hy + R); g.rotate(rot); g.translate(-hx, -(hy + R));
     // The two antennae: one curled with a ball, one bent at a knee.
     // `held` (0..1): something hangs from the curled one (Ask's card), and pulls the curl up nearly straight and stiller.
@@ -994,16 +1030,16 @@
     g.restore();
     // Hands over his head (his eye covered): the arms again, in front of it.
     if (st.handsOver) {
-      arm(g, H, cx + .1 * H, top + .035 * H, 1, st.ra[0], st.ra[1]);
+      if (!out) arm(g, H, cx + .1 * H, top + .035 * H, 1, st.ra[0], st.ra[1]);
       arm(g, H, cx - .1 * H, top + .035 * H, -1, st.la[0], st.la[1]);
     }
     // Where the antenna's ball is on the page, once the head's tilt has moved it.
     const c = Math.cos(rot), sn = Math.sin(rot);
     const onPage = (px, py) => { const bx = px - hx, by = py - (hy + R); return placed([hx + bx * c - by * sn, hy + R + bx * sn + by * c]); };
-    const ball = onPage(abx, aby), bend = onPage(acx, acy), handAt = placed(hand);
+    const ball = onPage(abx, aby), bend = onPage(acx, acy), handAt = placed(hand), headAt = placed([hx, hy]), line = out ? out.line.map(placed) : null;
     g.restore();
     const dx = ball[0] - bend[0], dy = ball[1] - bend[1], dl = Math.hypot(dx, dy);
-    return { hand: handAt, ball, dir: dl > 1e-6 ? [dx / dl, dy / dl] : [0, -1] };
+    return { hand: handAt, ball, head: headAt, arm: line, dir: dl > 1e-6 ? [dx / dl, dy / dl] : [0, -1] };
   }
 
   const hexRgb = (hex, fallback) => {
@@ -1080,7 +1116,7 @@
         g.fillStyle = gd; g.beginPath(); g.arc(x, y, r * 2.4, 0, TAU); g.fill();
       }
       const dl = Math.hypot(f.dir[0] * sx, f.dir[1]) || 1;
-      return { hand, ball, dir: [f.dir[0] * sx / dl, f.dir[1] / dl] };
+      return { hand, ball, head: map(f.head[0], f.head[1]), arm: f.arm && f.arm.map((q) => map(q[0], q[1])), dir: [f.dir[0] * sx / dl, f.dir[1] / dl] };
     };
   }
 
@@ -1435,6 +1471,14 @@
    * does every move he did, but the antenna stays up and pointing at it: no whirling it round or turning himself over
    * (each turn becomes a small sway, LEASH), its curl pulled nearly straight, and his head no higher than `room` (of his
    * height) over where it is when he stands, so he never goes up into what hangs there.
+   *
+   * aim(a): HE SHOWS THEM SOMETHING, over whatever move he is in (guide/body.js says what and how far there is room for), or
+   * null: back to the move alone. Everything in it is as he faces, ahead of him is +x:
+   *   arm    { a, len, finger }   his arm held out (armOut), or none
+   *   head   { x, lift, tilt }    his head this far over and up on his neck, and tilted
+   *   look   [x, y]               where his eye looks, each -1 to 1
+   *   v      0..1                 his voice, when he is talking: his mouth goes on with it
+   * He gets there on springs, and from one thing to the next: called again with another place, his arm swings over to it.
    */
   function createPerformer(opts) {
     const o = Object.assign({ dpr: 1, reduced: false, dot: "#F3E2C6", sticker: "#151311", glow: "#E8A23C" }, opts || {});
@@ -1444,6 +1488,8 @@
     let held = 0, room = 0;                // what hangs from his antenna (hold)
     const turn = {};                       // each turn as it was last drawn, followed round from frame to frame
     const soft = {}, softV = {};           // his head's moves as they are eased while it does (HEAD_MOVES)
+    let aimTo = null;                      // what he is showing them (aim)
+    const am = { arm: 0, a: 1.5, len: .38, finger: 0, head: 0, x: 0, lift: 0, tilt: 0, on: 0, lx: 0, ly: 0 }, amV = {};
     const localT = (s, now) => Math.max(0, (now - s.at) / 1000 * s.speed);
     function play(name, p) {
       const q = p || {};
@@ -1480,6 +1526,36 @@
       o2.held = k;
       return o2;
     }
+    /** One number of `am` over to `to`: `w` how quick, `z` how damped (1: never past it). In steps a slow frame cannot throw. */
+    function ease(f, to, dt, w, z) {
+      if (o.reduced) { am[f] = to; amV[f] = 0; return; }
+      for (let n = Math.ceil(dt / .009), h = dt / n, i = 0; i < n; i++) { amV[f] = (amV[f] || 0) + ((to - am[f]) * w * w - 2 * z * w * (amV[f] || 0)) * h; am[f] += amV[f] * h; }
+    }
+    /** The pose with what he is showing them on top (aim), `dt` seconds on: `p` itself when that is nothing. */
+    function aimed(p, dt) {
+      const A = aimTo, arm = A && A.arm, head = A && A.head;
+      if (arm) {
+        // Not held out yet: it comes up straight at the thing, not round from the last one.
+        if (am.arm < .05) { am.a = arm.a; amV.a = 0; am.len = Math.min(.38, arm.len); amV.len = 0; }
+        ease("a", arm.a, dt, 12, .8); ease("len", arm.len, dt, 11, .62); ease("finger", arm.finger, dt, 14, 1);
+      } else { ease("len", .38, dt, 13, 1); ease("finger", 0, dt, 14, 1); }
+      ease("arm", arm ? 1 : 0, dt, arm ? 13 : 9, 1);
+      if (A && A.look) { ease("lx", A.look[0], dt, 14, 1); ease("ly", A.look[1], dt, 14, 1); }
+      // (His head on a slower one that never swings past: the card may be hanging from it.)
+      if (head) { ease("lift", head.lift, dt, 8, 1); ease("tilt", head.tilt, dt, 8, 1); }
+      ease("x", head ? head.x : 0, dt, 8, 1); ease("head", head ? 1 : 0, dt, 8, 1); ease("on", A ? 1 : 0, dt, 10, 1);
+      if (!A && am.arm < .004 && am.head < .004 && am.on < .004 && Math.abs(am.x) < .002) return p;
+      const q = Object.assign({}, p), on = clamp(am.on), hk = clamp(am.head);
+      if (am.arm > .004) { q.out = { k: am.arm, a: am.a, len: am.len, finger: am.finger }; q.point = 0; q.thumb = 0; }
+      q.headX = am.x; q.headLift = lerp(numOf(p, "headLift"), am.lift, hk); q.tilt = lerp(numOf(p, "tilt"), am.tilt, hk);
+      // Standing straight to it, eye wide, brow up, looking there.
+      for (const f of TURNS) q[f] = shortWay(numOf(p, f)) * (1 - on);
+      q.look = [lerp(p.look[0], am.lx, on), lerp(p.look[1], am.ly, on)];
+      q.brows = lerp(numOf(p, "brows"), .8, on); q.lid = lerp(numOf(p, "lid"), .03, on);
+      if (on > .5 && !p.eye) q.eye = "wide";
+      if (A && A.v > .06) { q.mouth = "o"; q.mouthOpen = clamp(.15 + .85 * A.v); }
+      return q;
+    }
     function draw(g, x, y, H, now, v) {
       const len = GESTURE_LENGTH[cur.name];
       if (cur.then && len && localT(cur, now) >= len) play(cur.then, { now });
@@ -1491,20 +1567,29 @@
       if (still) { p.hop = 0; p.spin = 0; }
       const dt = seen ? Math.max(0, Math.min(.1, (now - seen.at) / 1000)) : 0;
       seen = { pose: p, at: now };
-      p = leashed(p, still ? 9 : dt);
+      p = leashed(aimed(p, dt), still ? 9 : dt);
       // Its dots: a 46th of his height (the pill's look, the same at any size), or o.cellPx CSS px as the card's own
       // window has them, so that big he is drawn finer, not coarser.
       const cell = o.cellPx ? Math.max(2, Math.round(o.cellPx * o.dpr)) / o.dpr : Math.max(1, Math.round(H / 46 * o.dpr) / o.dpr);
       // One clock for his blink and his antenna's sway, whatever he is doing: begun again with each move, the antenna jumped.
-      return render(g, { H, cell, x, y, st: poseState(p, H), t: now / 1000, glow: p.glow || 0, padX: H * .5,
+      // Room for his arm held out, and his head craned over: eight dots at a time, the size of the dither's own pattern, so
+      // that the dots of the rest of him stay where they are as it grows.
+      const eight = 8 * cell, up = p.out ? -Math.cos(p.out.a) : 0, more = (px) => Math.ceil(Math.max(0, px) / eight) * eight;
+      const wide = more(H * Math.max(p.out ? SHOULDER[0] + p.out.len * Math.sin(p.out.a) + FINGER - .84 : 0, (p.headX || 0) - .55));
+      const tall = more(H * (p.out ? p.out.len * up + FINGER - 1.1 : 0));
+      const r = render(g, { H, cell, x, y, st: poseState(p, H), t: now / 1000, glow: p.glow || 0, padX: H * .5 + wide,
         // Room over him for his head however far his neck has taken it (the periscope: well over his own height).
-        padY: H * (.55 + Math.max(0, (p.headLift || 0) - .3)), lift: (p.hop || 0) * H });
+        padY: p.headX === undefined ? H * (.55 + Math.max(0, (p.headLift || 0) - .3)) : H * .55 + more(H * ((p.headLift || 0) - .3)) + tall, lift: (p.hop || 0) * H });
+      // How far over his head is craned (of his height), for who draws him: he is not turned round with it out.
+      if (r) r.over = p.headX || 0;
+      return r;
     }
     return { play, draw, get name() { return cur.name; }, quirk: () => QUIRKS[Math.floor(Math.random() * QUIRKS.length)],
+      aim(a) { aimTo = a && typeof a === "object" ? a : null; },
       hold(k, most) { held = clamp(Number(k) || 0); room = Math.max(0, Number(most) || 0); },
       /** His dots' size from now on, CSS px (0: a 46th of his height, the pill's look). */
       cell(px) { o.cellPx = Number.isFinite(px) && px > 0 ? px : 0; } };
   }
 
-  return { createBlip, ACTS, POSES, peekSpot, createWalker, burst, WALKER_POSES, BLIP_GESTURES, gesturePose, blendPose, createPerformer, GESTURE_LENGTH, QUIRKS, HOVER, useCatalog, catalogVersion: () => catalogV };
+  return { createBlip, ACTS, POSES, peekSpot, createWalker, burst, WALKER_POSES, BLIP_GESTURES, gesturePose, blendPose, createPerformer, GESTURE_LENGTH, QUIRKS, HOVER, SHOULDER, FINGER, useCatalog, catalogVersion: () => catalogV };
 });

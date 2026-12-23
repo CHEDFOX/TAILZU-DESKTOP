@@ -198,7 +198,7 @@
     step(d);
   }
   function step(d) {
-    if (d.clear === true) B.marks = [];
+    if (d.clear === true) { B.marks = []; tellBlip(null); }
     let t = now();
     for (const m of B.marks) t = Math.max(t, m.start + m.dur * .75);
     for (const it of (Array.isArray(d.items) ? d.items : []).slice(0, 40)) {
@@ -217,11 +217,26 @@
     clearTimeout(B.till);
     if (!B.on) return;
     B.on = false; B.offAt = now();
+    tellBlip(null);
     shape();
     wake();
   }
 
   // ---- drawing ------------------------------------------------------------------------------------------------------
+  /** Blip shows them what is being drawn, as the pen gets to it (agent/guide/body.js SHOWING THEM); null: nothing any more. */
+  function tellBlip(m) {
+    let shows = null;
+    if (m) {
+      const xs = [], ys = [];
+      for (const st of m.strokes) for (const [x, y] of st.pts) { xs.push(x); ys.push(y); }
+      if (m.fill) { xs.push(m.fill.x, m.fill.x + m.fill.w); ys.push(m.fill.y, m.fill.y + m.fill.h); }
+      if (m.textAt && !xs.length) { const w = textWidth(m) / 2; xs.push(m.textAt[0] - w, m.textAt[0] + w); ys.push(m.textAt[1] - m.textSize / 2, m.textAt[1] + m.textSize / 2); }
+      if (!xs.length) return;
+      const x = Math.min(...xs), y = Math.min(...ys);
+      shows = { x: Math.round(window.screenX + x), y: Math.round(window.screenY + y), w: Math.round(Math.max(...xs) - x), h: Math.round(Math.max(...ys) - y) };
+    }
+    try { bridge.note("guide", { shows }); } catch { /* he looks elsewhere */ }
+  }
   let raf = 0;
   function wake() { if (!raf) raf = requestAnimationFrame(frame); }
   function rr(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
@@ -295,6 +310,7 @@
     g.lineCap = "round"; g.lineJoin = "round";
     for (const m of B.marks) {
       if (t < m.start) { moving = true; continue; }
+      if (!m.told) { m.told = true; tellBlip(m); }
       const p = reduced() ? 1 : clamp((t - m.start) / m.dur);
       if (p < 1) moving = true;
       const ink = m.color || ink0, chalk = m.color || (B.glass ? ink0 : chalk0);

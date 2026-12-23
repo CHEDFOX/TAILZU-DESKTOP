@@ -309,6 +309,13 @@ function makeMark(m) {
     out.label = { text, size, w: Math.ceil(tw) + 16, h: Math.round(size * 1.12) + 4, x: 0, y: 0, rot: (rnd() - .6) * 3.2 * Math.PI / 180, writeMs: Math.min(620, 140 + text.length * 30), at: 0 };
   } else if (kind === "label") return null;
   if (kind === "label") out.len = out.label.w;
+  // What it is about, for Blip to show them (tellBlip): the thing it goes round or names; an arrow's far end, not its middle.
+  const about = kind === "arrow" ? asSpot(m.to) : frame || asSpot(m.at) || out.bounds || null;
+  if (about) out.about = about.length === 4 ? about.slice() : [about[0], about[1], 0, 0];
+  else if (out.areas.length) {
+    const x0 = Math.min(...out.areas.map((q) => q[0])), y0 = Math.min(...out.areas.map((q) => q[1]));
+    out.about = [x0, y0, Math.max(...out.areas.map((q) => q[0] + q[2])) - x0, Math.max(...out.areas.map((q) => q[1] + q[3])) - y0];
+  }
   // The pen's pace: longer marks take longer, up to a limit.
   out.dur = Math.min(K.num("desktop.guide.inkMaxMs", 900), K.num("desktop.guide.inkMs", 260) + out.len / K.num("desktop.guide.inkSpeed", 1.6));
   return out;
@@ -429,7 +436,7 @@ function addMark(m) {
   while (live.length > max) { live[0].fadeAt = ms; live = live.slice(1); }
   wake();
 }
-function fadeMarks() { const ms = now(); for (const m of marks) if (!m.fadeAt) m.fadeAt = ms; wake(); }
+function fadeMarks() { const ms = now(); for (const m of marks) if (!m.fadeAt) m.fadeAt = ms; tellGone(); wake(); }
 /** One stroke, drawn as far as `upto` px along it. */
 function traceStroke(g, st, upto) {
   const p = st.pts, c = st.cum, n = c.length;
@@ -459,6 +466,7 @@ function drawMarks(ms) {
   for (const m of marks) {
     const a = alphaOf(m, ms);
     if (a <= 0 || ms < m.start) continue;
+    if (!m.told) { m.told = true; if (!m.fadeAt && m.about) tellBlip(m, ...m.about); }
     const p = reduced ? 1 : clamp((ms - m.start) / m.dur);
     ctx.globalAlpha = a;
     if (m.fill) {

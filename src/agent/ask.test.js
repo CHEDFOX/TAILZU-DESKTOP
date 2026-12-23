@@ -114,6 +114,7 @@ function harness(opts = {}) {
   // The real agent, watched: what it is told (begin, preview, heard), and the
   // dependencies it is handed (the guide, the picture path).
   const calls = [], asked = { n: 0 };
+  const startsAtHeard = [];   // how many recordings had been started when each question was heard
   let deps = null;
   const allowed = (opts.allowed || []).slice();
   ask = createAsk({
@@ -124,7 +125,7 @@ function harness(opts = {}) {
       const real = agentCore.createAgent(d);
       return Object.assign({}, real, {
         begin: (o) => { calls.push(["begin", o]); return real.begin(o); },
-        heard: (a, o) => { calls.push(["heard", a, o]); return real.heard(a, o); },
+        heard: (a, o) => { startsAtHeard.push(recorder.filter(([c]) => c === "start-recording").length); calls.push(["heard", a, o]); return real.heard(a, o); },
         preview: (t) => { calls.push(["preview", t]); if (typeof real.preview === "function") return real.preview(t); return undefined; },
       });
     },
@@ -216,6 +217,7 @@ function harness(opts = {}) {
   return { asked, knobs, setPoint: (f) => { screenPoint = f; }, ask, sent, recorder, log, windows, requests, speakCalls, taskCalls, ipc, actions, calls, allowed, deps: () => deps,
     voiceState, textState,
     heardCalls: () => calls.filter((c) => c[0] === "heard"),
+    startsAtHeard: () => startsAtHeard,
     previews: () => calls.filter((c) => c[0] === "preview").map((c) => c[1]),
     types: () => sent.map((m) => m.type),
     lastSession: () => { const s = recorder.filter(([c]) => c === "start-recording").pop(); return s && s[1].session; },
@@ -260,7 +262,8 @@ test("called by voice: the first words are the listener's, the call is not part 
   await one.ask.tap({ called: true });
   one.ask.audioIn({ session: one.lastSession(), mime: "audio/wav", data: new Uint8Array([1]).buffer, text: "Hey Blip, draw a circle", final: true });
   await until(() => one.heardCalls().length === 1);
-  assert.strictEqual(one.starts(), 1);
+  // It was the first recording's: none was made after the call alone. (Its answer over, the conversation listens again: that is a second one.)
+  assert.deepStrictEqual(one.startsAtHeard(), [1]);
   const plain = harness({ dropCall });
   await plain.ask.tap();
   assert.ok(!plain.recorder[0][1].head, "Alt twice asks the listener for nothing");
@@ -4064,6 +4067,13 @@ test("split: two windows, each told its half; the screen's marks to one, the car
   const types = (w) => (w.got || []).map((m) => m.type);
   assert.ok(types(overlay).includes("point"), "the ring is drawn over the screen");
   assert.ok(!types(cardWin).includes("point"));
+  // The pen's marks too, and what wipes them.
+  h.deps().guide.draw({ kind: "circle", frame: [700, 20, 80, 30] });
+  h.deps().guide.clear();
+  for (const t of ["draw", "clear"]) {
+    assert.ok(types(overlay).includes(t), `${t} to the overlay`);
+    assert.ok(!types(cardWin).includes(t), `${t} not to the card's window`);
+  }
   for (const t of ["say", "voice", "state"]) {
     assert.ok(types(cardWin).includes(t), `${t} to the card's window`);
     assert.ok(!types(overlay).includes(t), `${t} not to the overlay`);

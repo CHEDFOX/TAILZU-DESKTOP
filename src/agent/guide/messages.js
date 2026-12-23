@@ -121,11 +121,14 @@ const handlers = {
    * on any app with surfaces, with no release:
    *   { ui: { act, data } }      what they told Ask about itself: voice { off }, card, text { step }
    *   { voice: { id, state } }   how a sentence the relay is saying in Ask's voice is going (speech.js)
+   *   { shows: { x, y, w, h } }  something is being marked there on the screen (DIP), by the marks layer or the board, for Blip
+   *                              to show them (body.js SHOWING THEM); null when nothing of that page's is marked any more
    */
   note: (m) => {
     if (MARKS_LAYER || !m || !m.data || typeof m.data !== "object") return;
     const d = m.data;
     if (d.voice && typeof d.voice === "object") { relayVoice(d.voice); return; }
+    if (d.shows !== undefined) { if (CARD_LAYER) showMark(d.shows && typeof d.shows === "object" ? d.shows : null, String(m.from || "")); return; }
     const u = d.ui && typeof d.ui === "object" ? d.ui : null;
     if (!u) return;
     uiAct(String(u.act || ""), u.data && typeof u.data === "object" ? u.data : {});
@@ -239,6 +242,8 @@ const handlers = {
     const tentative = m.tentative === true;
     if (tentative && S.ring && S.ring.tentative && S.ring.frame.every((v, i) => Math.abs(v - frame[i]) < 1)) return;
     S.ring = { frame, caption: tentative ? "" : m.caption || "", at: now() / 1000, tentative };
+    // (A guess in place of the ring he was showing: that one is gone.)
+    if (tentative) tellGone(); else tellBlip(S.ring, ...frame);
     chip.textContent = S.ring.caption;
     if (!tentative && (S.state === "listening" || S.state === "thinking")) setState("showing");
     else blip.pose(poseFor());
@@ -264,7 +269,7 @@ const handlers = {
     setState("permission");
     fit();
   },
-  unpoint: () => { S.ring = null; chip.classList.remove("on"); S.chipBox = null; blip.pose(poseFor()); place(false); },
+  unpoint: () => { S.ring = null; tellGone(); chip.classList.remove("on"); S.chipBox = null; blip.pose(poseFor()); place(false); },
   steps: (m) => { setSteps(m.items); fit(); },
   confirm: (m) => {
     S.risk = m.risk === "always" ? "always" : "confirm";
@@ -533,6 +538,11 @@ function companionParts() {
       else if (S.cur) { const ax = attachX(S.cur); parts.push(rectOf(ax - 14, r.bottom, 28, Math.max(0, companionSpot().y - r.bottom))); }
     }
   }
+  // His arm out to what he shows them, and his head craned over to it (body.js). Last, and no more than ask.js takes; `past`:
+  // only seen, a click there is not for him. (Never the second part, which is read as the card's height.)
+  const arms = bodyUp() ? bodyArmBoxes() : [];
+  if (arms.length && parts.length === 1) parts.push(rectOf(parts[0].x, parts[0].y, 1, 1));
+  if (parts.length) for (const b of arms.slice(0, 8 - parts.length)) parts.push(Object.assign(stepped(b), { past: true }));
   return parts;
 }
 function companionHits() {
@@ -540,7 +550,7 @@ function companionHits() {
   const key = JSON.stringify(parts);
   if (key !== shapeSent && bridge.companionShape) { shapeSent = key; bridge.companionShape(parts); }
   // Folding away, only Blip himself is still something to press.
-  const inside = (S.shown ? parts : parts.slice(0, 1)).some((p) => PTR.x >= p.x && PTR.x <= p.x + p.w && PTR.y >= p.y && PTR.y <= p.y + p.h);
+  const inside = (S.shown ? parts : parts.slice(0, 1)).some((p) => !p.past && PTR.x >= p.x && PTR.x <= p.x + p.w && PTR.y >= p.y && PTR.y <= p.y + p.h);
   if (inside !== PTR.inside) { PTR.inside = inside; bridge.mouse(inside); }
 }
 if (CARD_LAYER) setInterval(companionHits, 60);

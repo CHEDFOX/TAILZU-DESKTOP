@@ -34,6 +34,22 @@ const CAPTURE = DEMO && params.has("capture");
 // draws all of it, as before (and the review page).
 const LAYER = params.get("layer") === "card" || params.get("layer") === "marks" ? params.get("layer") : "";
 const CARD_LAYER = LAYER === "card", MARKS_LAYER = LAYER === "marks";
+/**
+ * THE MARKS LAYER TELLS BLIP WHAT IT IS MARKING, as the pen gets to it: where it is on the screen, as a note to his own window
+ * (messages.js `shows`), for him to show it to them. In one window there is nobody to tell.
+ */
+let blipTold = null;    // the ring or the mark he was last told of
+function tellBlip(what, x, y, w, h) {
+  if (!MARKS_LAYER || typeof bridge.note !== "function") return;
+  blipTold = what;
+  try { bridge.note("guide", { shows: { x: Math.round((window.screenX || 0) + x), y: Math.round((window.screenY || 0) + y), w: Math.round(w), h: Math.round(h) } }); } catch { /* he looks elsewhere */ }
+}
+/** What he was last told of is gone (a ring taken away, a mark fading): he does not go on showing an empty place. */
+function tellGone() {
+  if (!blipTold || (blipTold.strokes ? !blipTold.fadeAt : S.ring === blipTold)) return;
+  blipTold = null;
+  try { bridge.note("guide", { shows: null }); } catch { /* the next question ends it */ }
+}
 if (LAYER) document.documentElement.dataset.layer = LAYER;
 let mouseCalls = 0;     // the review page: how often it asked for the pointer (a peek never does)
 const bridge = window.tailzuGuide || fakeBridge();

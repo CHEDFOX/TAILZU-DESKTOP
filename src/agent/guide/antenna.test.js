@@ -30,23 +30,24 @@ function el(id) {
   };
 }
 
-/** The card's window as ask.js opens it, with `flags` over the app's own numbers. frames(n) draws n of them, 60 a second. */
-function cardWindow(flags) {
+/** The card's window as ask.js opens it, with `flags` over the app's own numbers. frames(n) draws n of them, 60 a second. `o.layer` "marks": the
+ *  see-through window over the display instead; `o.at`: where on the screen the window is; its notes to other pages in `notes`. */
+function cardWindow(flags, o) {
   let clock = 1000, queue = [];
-  const els = {}, sent = [], get = (id) => els[id] || (els[id] = el(id));
+  const els = {}, sent = [], notes = [], get = (id) => els[id] || (els[id] = el(id));
   let tell = () => {};
   const noop = () => {};
   const g = {
-    console, Promise, JSON, Object, Array, String, Number, Math: Object.create(Math, Object.getOwnPropertyDescriptors(Math)), Date, RegExp, Error, Set, Map, Proxy, Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, URLSearchParams,
+    console, Promise, JSON, Object, Array, String, Number, Math: Object.create(Math, Object.getOwnPropertyDescriptors(Math)), Date, RegExp, Error, Set, Map, Proxy, Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, URLSearchParams, Path2D: class { moveTo() {} lineTo() {} closePath() {} },
     isFinite, parseFloat, parseInt, performance: { now: () => clock }, clearInterval: noop, clearTimeout: noop,
     // Its timers run on the same clock, between the frames.
     setTimeout: (f, ms) => { queue.push({ at: clock + (ms || 0), f }); return queue.length; },
     setInterval: (f, ms) => { queue.push({ at: clock + ms, f, every: ms }); return queue.length; },
-    location: { search: "?layer=card" }, innerWidth: W, innerHeight: H, devicePixelRatio: 1, matchMedia: () => ({ matches: false, addEventListener: noop }), addEventListener: noop,
+    location: { search: "?layer=" + (o && o.layer || "card") }, screenX: o && o.at ? o.at[0] : 0, screenY: o && o.at ? o.at[1] : 0, innerWidth: W, innerHeight: H, devicePixelRatio: 1, matchMedia: () => ({ matches: false, addEventListener: noop }), addEventListener: noop,
     requestAnimationFrame: (f) => { g.__frame = f; return 1; }, cancelAnimationFrame: noop,
     ResizeObserver: class { observe() {} }, MutationObserver: class { observe() {} }, localStorage: { getItem: () => null, setItem: noop },
     document: { documentElement: el("html"), body: el("body"), getElementById: get, createElement: () => el(""), createTextNode: (t) => ({ textContent: t }), addEventListener: noop, elementFromPoint: () => null },
-    tailzuGuide: { onGuide: (f) => { tell = f; }, mouse: noop, companionShape: (r) => sent.push({ at: clock, r }), openCard: noop, voiceState: noop },
+    tailzuGuide: { onGuide: (f) => { tell = f; }, mouse: noop, companionShape: (r) => sent.push({ at: clock, r }), openCard: noop, voiceState: noop, note: (to, data) => notes.push({ to, data, at: clock }) },
   };
   g.window = g; g.globalThis = g;
   // Chance, the same every run.
@@ -73,7 +74,7 @@ function cardWindow(flags) {
     const f = g.__frame; g.__frame = null; if (f) f();
     return run("({ ball: BODY.ball, plug: BODY.plug, x: BODY.x, H: BODY.H, k: LIFE.tether, dir: BODY.lines.length ? 1 : 0, line: BODY.lines.length ? BODY.lines[BODY.lines.length - 1].p : null, move: bodyPerf ? bodyPerf.name : '', card: card.classList.contains('on') ? { l: VIS.left, r: VIS.right, t: VIS.top, b: VIS.bottom } : null })");
   };
-  return { run, sent, step, tell: (m) => tell(m), frames: (n, each, ms) => { for (let i = 0; i < n; i++) { const s = step(ms); if (each) each(s, i); } }, shapeAt: (at) => { let r = null; for (const s of sent) if (s.at <= at) r = s.r; return r; }, now: () => clock };
+  return { g, run, sent, notes, step, tell: (m) => tell(m), frames: (n, each, ms) => { for (let i = 0; i < n; i++) { const s = step(ms); if (each) each(s, i); } }, shapeAt: (at) => { let r = null; for (const s of sent) if (s.at <= at) r = s.r; return r; }, now: () => clock };
 }
 
 /** Points along the drawn line. */
@@ -186,4 +187,205 @@ test("the card opened while he is turning himself over: his ball does not jump, 
     });
     assert.ok(lines > 10, `${move}: the line was there`);
   }
+});
+
+// ---- showing them what is marked on the screen (body.js SHOWING THEM) ----
+
+/** What is marked, from the middle of his window's floor (px on the screen), and which way that is. */
+const PLACES = { right: [700, -90], left: [-700, -120], upRight: [600, -560], above: [60, -900], below: [800, 160], near: [130, -90] };
+const marked = (page, [dx, dy], from) => page.tell({ type: "note", from: from || "guide", data: { shows: { x: page.g.screenX + W / 2 + dx - 40, y: page.g.screenY + H + dy - 12, w: 80, h: 24 } } });
+const STILL = { "desktop.guide.bodyWaiting": "rest", "desktop.guide.bodyQuirkFirstS": 999, "desktop.guide.bodyNeckFirstS": 999, "desktop.guide.bodyHoldS": 99 };
+/** His arm and head as the last frame drew them, on the page. */
+const drawn = (page) => page.run("({ kind: BODY.kind, way: SHOW.way, face: BODY.face, boxes: BODY.arms.length ? BODY.arms[BODY.arms.length - 1].boxes.filter(Boolean) : [], line: (() => { const r = window.__drew; if (!r) return null; const x = companionSpot().x + BODY.x, on = (q) => [x + (q[0] - x) * r.fk, q[1]]; return { arm: r.arm && r.arm.map(on), head: r.head && on(r.head) }; })() })");
+/** Keeps what his performer returned, unmirrored as body.js has it. */
+function watch(page) {
+  page.run("{ const p = bodyPerformer(), draw = p.draw; p.draw = (...a) => { const r = draw(...a); window.__drew = { arm: r.arm, head: r.head, fk: BODY.faceK }; return r; }; }");
+}
+
+test("each way he shows a mark: toward it, all of it in the window and its shape, never in the card, the antenna still joined", () => {
+  for (const way of ["reach", "crane", "point"]) for (const [name, at] of Object.entries(PLACES)) for (const open of [false, true]) {
+    const say = `${way}, ${name}${open ? ", under the card" : ""}`;
+    const page = cardWindow(Object.assign({ "desktop.guide.showWays": way }, STILL), { at: [900, 200] });
+    watch(page);
+    page.tell({ type: "show", state: "showing", app: "Notepad", bare: !open });
+    page.run("setState('waiting')");
+    page.frames(70);
+    marked(page, at);
+    let ball = null, most = 0, far = 0;
+    page.frames(200, (s) => {
+      const d = drawn(page);
+      if (ball) most = Math.max(most, Math.hypot(s.ball[0] - ball[0], s.ball[1] - ball[1]));
+      ball = s.ball;
+      const pts = (d.line.arm || []).concat(d.line.head ? [d.line.head] : []);
+      for (const late of [0, 2]) {
+        const shape = page.shapeAt(page.now() - late * FRAME);
+        assert.ok(shape.length <= 8, `${say}: ${shape.length} parts, ask.js takes 8`);
+        for (const p of pts) assert.ok(inside(p, shape), `${say}: ${p.map(Math.round)} is cut off, ${late} frames late: ${JSON.stringify(shape)}`);
+        if (open && s.line) for (const p of along(s.line)) assert.ok(inside(p, shape), `${say}: his antenna is cut off`);
+        if (!open) assert.ok(!(shape[1] && shape[1].h > 40), `${say}: ask.js would take ${JSON.stringify(shape[1])} for the card`);
+      }
+      for (const p of pts) {
+        assert.ok(p[0] > 0 && p[0] < W && p[1] < H, `${say}: ${p.map(Math.round)} is out of the window`);
+        if (open && s.card) assert.ok(p[1] > s.card.b, `${say}: ${p.map(Math.round)} is up in the card (its foot at ${Math.round(s.card.b)})`);
+      }
+      if (open) assert.ok(s.line && Math.hypot(s.line[0][0] - s.ball[0], s.line[0][1] - s.ball[1]) < .01, `${say}: the line starts at his ball`);
+      if (d.line.arm) { const [a, , , b] = d.line.arm; far = Math.max(far, Math.hypot(b[0] - a[0], b[1] - a[1]) / s.H); }
+    });
+    const d = drawn(page), side = Math.sign(at[0]);
+    assert.strictEqual(d.kind, "show", say);
+    assert.strictEqual(d.face, side, `${say}: he faces it`);
+    assert.ok(most < 9, `${say}: his antenna's ball jumped ${most.toFixed(1)} px in a frame`);
+    // (Over him his arm would point beside it: his neck goes up instead, whichever way it was to be.)
+    if (way === "crane" || name === "above") {
+      assert.ok(!d.line.arm && (d.line.head[0] - W / 2) * side > (name === "above" ? 4 : 15), `${say}: his head is over to it`);
+    } else {
+      const [a, , , b] = d.line.arm, want = Math.atan2(H + at[1] - a[1], W / 2 + at[0] - a[0]), is = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      assert.ok(Math.abs(Math.atan2(Math.sin(is - want), Math.cos(is - want))) < .3, `${say}: his finger is at it (${is.toFixed(2)}, it is ${want.toFixed(2)})`);
+      if (way === "reach" && name !== "near") assert.ok(far > (open && name !== "right" && name !== "left" && name !== "below" ? .5 : .75), `${say}: his arm stretches (${far.toFixed(2)} of his height)`);
+      if (way === "point") assert.ok(far < .75, `${say}: standing normally, his arm is his own length (${far.toFixed(2)})`);
+      if (name === "near") assert.ok((b[0] - (W / 2 + at[0])) * side < 0, `${say}: not past it`);
+    }
+  }
+});
+
+test("from one side to the other, and when he is done: he turns round with his head home, and the line to the card holds", () => {
+  for (const way of ["crane", "reach", "point"]) for (const offset of [0, 3, 7, 11]) {
+    const page = cardWindow(Object.assign({}, STILL, { "desktop.guide.showWays": way, "desktop.guide.showHoldS": 2 }));
+    page.tell({ type: "show", state: "showing", app: "Notepad" });
+    page.run("setState('waiting')");
+    page.frames(70 + offset);
+    let ball = null, facing = new Set();
+    const watchIt = (s) => {
+      if (ball) { const d = Math.hypot(s.ball[0] - ball[0], s.ball[1] - ball[1]); assert.ok(d < 9, `${way}: the ball jumped ${d.toFixed(1)} px`); }
+      ball = s.ball; facing.add(page.run("Math.sign(BODY.faceK)"));
+      for (const late of [0, 2]) { const shape = page.shapeAt(page.now() - late * FRAME); for (const p of along(s.line)) assert.ok(inside(p, shape), `${way}: the line is cut at ${p.map(Math.round)}, ${late} frames late`); }
+    };
+    marked(page, [-600, -150]); page.frames(80, watchIt);
+    marked(page, [600, -150]); page.frames(100, watchIt);
+    marked(page, [-600, -150]); page.frames(300, watchIt);
+    assert.strictEqual(facing.size, 2, "he turned");
+    assert.strictEqual(drawn(page).kind, "waiting");
+  }
+});
+
+test("just up and to his left, he turns to it; and done showing while he talks, he does not walk off backwards", () => {
+  for (const at of [[-200, -760], [-60, -300]]) {
+    const page = cardWindow(STILL); watch(page);
+    page.tell({ type: "show", state: "showing", app: "Notepad", bare: true }); page.run("setState('waiting')"); page.frames(70);
+    marked(page, at); page.frames(120);
+    assert.ok(drawn(page).face === -1 && drawn(page).line.head[0] < W / 2, `${at}: his head is to the left`);
+  }
+  for (let skip = 0; skip < 8; skip++) {
+    const page = cardWindow(Object.assign({}, STILL, { "desktop.guide.showWays": "crane", "desktop.guide.showHoldS": 1.5, "desktop.guide.bodySpeaking": "walkTalk" }));
+    page.tell({ type: "show", state: "showing", app: "Notepad" }); page.run("setState('showing'); blipSpeaking = true"); page.frames(60 + skip * 11);
+    marked(page, [skip % 2 ? 600 : -600, -150]);
+    let was = null, back = 0, worst = 0;
+    page.frames(60 * 6, () => {
+      const s = page.run("({ x: BODY.x, fk: BODY.faceK, kind: BODY.kind })");
+      back = was && was.kind === "speaking" && (s.x - was.x) * s.fk < 0 ? back + Math.abs(s.x - was.x) : 0;
+      worst = Math.max(worst, back); was = s;
+    });
+    assert.ok(worst < 16, `${Math.round(worst)} px backwards`);
+  }
+});
+
+test("put away in the middle of it, he comes back as he stands in the pill", () => {
+  const page = cardWindow(Object.assign({}, STILL, { "desktop.guide.showWays": "reach" }));
+  page.tell({ type: "show", state: "showing", app: "Notepad", bare: true }); page.frames(70);
+  marked(page, PLACES.left); page.frames(60);
+  assert.ok(drawn(page).boxes.length > 0);
+  page.tell({ type: "hide" }); page.tell({ type: "home" }); page.frames(3);
+  page.tell({ type: "show", state: "listening", app: "Notepad", bare: true }); page.frames(1);
+  page.frames(20, () => assert.strictEqual(drawn(page).boxes.length, 0, "no arm out"));
+});
+
+test("while they answer him he does not go back to the old mark, nor the moment they are done", () => {
+  const page = cardWindow(STILL);
+  page.tell({ type: "show", state: "showing", app: "Notepad", bare: true }); page.frames(70);
+  marked(page, PLACES.left); page.frames(180);
+  page.run("setState('listening')"); page.frames(60 * 14);
+  page.run("setState('thinking')");
+  page.frames(60 * 6, () => assert.notStrictEqual(drawn(page).kind, "show"));
+});
+
+test("the three ways take turns, one go of the pen is one way, and he goes back to what he was doing", () => {
+  const page = cardWindow(STILL);
+  page.tell({ type: "show", state: "showing", app: "Notepad", bare: true });
+  page.run("setState('waiting')");
+  page.frames(70);
+  const ways = [];
+  for (let i = 0; i < 9; i++) {
+    const x = i % 2 ? -700 : 700;
+    marked(page, [x - i * 10, -200]); page.frames(40);
+    const way = drawn(page).way;
+    marked(page, [x * .8, -300]); page.frames(40);
+    assert.strictEqual(drawn(page).way, way, "the next stroke of the same go");
+    if (ways.length) assert.notStrictEqual(way, ways[ways.length - 1], "not the same way twice running");
+    ways.push(way);
+    page.frames(Math.round(5.5 * 60));
+    assert.strictEqual(drawn(page).kind, "waiting", "done showing it");
+    assert.strictEqual(drawn(page).boxes.length, 0, "his arm is down and his head is home");
+  }
+  assert.deepStrictEqual([...new Set(ways)].sort(), ["crane", "point", "reach"]);
+  // Left there, he shows it now and then.
+  let again = 0;
+  page.frames(60 * 30, () => { if (drawn(page).kind === "show") again++; });
+  assert.ok(again > 60 && again < 60 * 20, `${again} frames of 1800`);
+});
+
+test("nothing marked any more, asked something, or told not to: he does not go on showing it", () => {
+  const page = cardWindow(STILL);
+  page.tell({ type: "show", state: "showing", app: "Notepad", bare: true }); page.frames(70);
+  marked(page, PLACES.right); page.frames(30);
+  assert.strictEqual(drawn(page).kind, "show");
+  page.tell({ type: "note", from: "surface:board", data: { shows: null } }); page.frames(2);
+  assert.strictEqual(drawn(page).kind, "show", "the board's is gone, the ring is not");
+  page.tell({ type: "note", from: "guide", data: { shows: null } }); page.frames(2);
+  assert.notStrictEqual(drawn(page).kind, "show");
+  marked(page, PLACES.left); page.frames(30);
+  page.run("setState('confirm')"); page.frames(2);
+  assert.strictEqual(drawn(page).kind, "asking", "asking comes before it");
+  page.tell({ type: "show", state: "listening", app: "Notepad", bare: true }); page.frames(2);
+  assert.strictEqual(drawn(page).kind, "listening", "a new question");
+  for (const bad of [{ shows: {} }, { shows: "x" }, { shows: { x: NaN, y: 0, w: 1, h: 1 } }, { shows: { x: 0, y: 0, w: 1 } }]) page.tell({ type: "note", from: "x", data: bad });
+  page.frames(2);
+  assert.strictEqual(drawn(page).kind, "listening");
+  const off = cardWindow(Object.assign({ "desktop.guide.show": false }, STILL));
+  off.tell({ type: "show", state: "showing", app: "Notepad", bare: true }); off.frames(70);
+  marked(off, PLACES.right); off.frames(30);
+  assert.notStrictEqual(drawn(off).kind, "show");
+});
+
+test("the marks' window says where each mark is as the pen gets to it, and when none is left", () => {
+  const page = cardWindow({}, { layer: "marks", at: [50, 20] }), told = () => page.notes.filter((n) => n.data.shows !== undefined);
+  page.tell({ type: "show", state: "showing", app: "Notepad" });
+  page.tell({ type: "point", frame: [200, 100, 80, 30], caption: "Perhaps", tentative: true });
+  page.frames(5);
+  assert.strictEqual(told().length, 0, "not sure yet: nothing to show");
+  page.tell({ type: "point", frame: [200, 100, 80, 30], caption: "Export" });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(told()[0])).data, { shows: { x: 250, y: 120, w: 80, h: 30 } });
+  assert.strictEqual(told()[0].to, "guide");
+  page.tell({ type: "draw", kind: "circle", id: "d1", frame: [40, 300, 60, 40] });
+  page.tell({ type: "draw", kind: "arrow", id: "d2", from: [40, 500], to: [300, 600] });
+  page.frames(240);
+  const at = told().slice(1).map((n) => n.data.shows);
+  assert.strictEqual(at.length, 2, JSON.stringify(told()));
+  assert.ok(Math.abs(at[0].x + at[0].w / 2 - 120) < 8 && Math.abs(at[0].y + at[0].h / 2 - 340) < 8, "the circle's");
+  assert.ok(Math.abs(at[1].x - 350) < 8 && Math.abs(at[1].y - 620) < 8, "the arrow's far end");
+  assert.ok(told()[2].at > told()[1].at + 100, "one after the other, as they are drawn");
+  page.tell({ type: "unpoint" });
+  assert.strictEqual(told().length, 3, "it was the arrow he was told of, and that is still up");
+  page.tell({ type: "point", frame: [200, 100, 80, 30], caption: "Export" });
+  page.tell({ type: "clear" });
+  assert.strictEqual(told().length, 4, "the ring is still up");
+  page.tell({ type: "unpoint" });
+  assert.strictEqual(told().length, 5);
+  assert.strictEqual(told()[4].data.shows, null, "the ring he was showing is gone");
+  page.tell({ type: "draw", kind: "circle", id: "d3", frame: [40, 300, 60, 40] }); page.frames(120);
+  page.tell({ type: "point", frame: [200, 100, 80, 30], caption: "Export", tentative: true });
+  page.tell({ type: "clear" });
+  assert.strictEqual(told()[told().length - 1].data.shows, null, "the circle has gone, whatever else is up");
+  page.tell({ type: "point", frame: [200, 100, 80, 30], caption: "Export" });
+  page.tell({ type: "point", frame: [0, 0, 900, 600], tentative: true });
+  assert.strictEqual(told()[told().length - 1].data.shows, null, "a guess took the ring's place");
 });

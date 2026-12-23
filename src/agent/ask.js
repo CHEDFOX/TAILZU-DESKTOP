@@ -306,13 +306,13 @@ function createAsk(ctx) {
   }
   /** Which window a message is for, split in two: the overlay draws what is on the screen (rings, marks, the peek), the
    *  card's own window everything of the card and Blip; both hear when a question shows and goes. */
-  const OVERLAY_ONLY = new Set(["clear", "area", "point", "unpoint", "peek", "peekLevel", "unpeek", "dock", "cursor"]);
+  const OVERLAY_ONLY = new Set(["draw", "clear", "area", "point", "unpoint", "peek", "peekLevel", "unpeek", "dock", "cursor"]);
   function routeOf(m) {
     if (!split) return "overlay";
     const t = m && m.type;
     // The server's ui commands go to both halves: the card's (its text size) and the marks layer's (a board).
     if (t === "show" || t === "hide" || t === "ui") return "both";
-    return OVERLAY_ONLY.has(t) || MARKS.has(t) ? "overlay" : "card";
+    return OVERLAY_ONLY.has(t) ? "overlay" : "card";
   }
   function send(m) {
     const to = routeOf(m);

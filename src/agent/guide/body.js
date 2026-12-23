@@ -12,7 +12,7 @@
 //   thinking    sitting cross-legged and floating like a monk, or pacing with a hand at his chin, or pondering
 //   speaking    walking up and down as he talks, or standing explaining with both hands
 //   waiting     standing about, and now and then something odd (desktop.guide.bodyQuirks: a moonwalk, a headbang...)
-// Pointing at what the answer rings, asking before he acts, done, or something gone wrong: those moves, held.
+// Showing them what has just been marked on the screen (SHOWING THEM, below), asking before he acts, done, or something gone wrong: those moves, held.
 "use strict";
 
 const BODY = {
@@ -20,6 +20,7 @@ const BODY = {
   H: 0, V: 0,          // his height and how fast it is changing (a spring: called, he pops up)
   x: 0,                // how far he has walked from the window's middle
   face: 1, faceK: 1,   // which way he faces (1 right), and the turn on its way
+  headOut: 0,          // how far his head is craned over (of his height)
   kind: "", base: "", baseUntil: 0, quirkAt: 0,
   walkTo: null,        // where along the floor he is walking to (a move that walks)
   travelUntil: 0,      // ask.js is moving the window: he walks with it
@@ -30,6 +31,7 @@ const BODY = {
   lastT: 0,
   hidden: false,       // his window is on its way to where Blip is: nothing of him drawn yet
   neckAt: 0,           // when he next stretches his neck
+  arms: [],            // his arm held out and his head craned over, as the last frames drew them, for the window's shape (bodyArmBoxes)
 };
 let bodyPerf = null;
 function bodyOn() { return CARD_LAYER && K.bool("desktop.guide.body", true) && !!(window.TailzuBlip && window.TailzuBlip.createPerformer); }
@@ -55,9 +57,9 @@ function bodyTargetH1() {
 function bodyKind(t) {
   if (!S.shown) return t < BODY.travelUntil ? "travel" : "home";
   if (t < BODY.travelUntil) return "travel";
-  if (S.ring && !S.ring.tentative) return "point";
   if (S.state === "error") return "oops";
   if (S.state === "confirm" || S.state === "permission") return "asking";
+  if (showing(t)) return SHOW.step ? "step" : "show";
   if (typeof blipSpeaking !== "undefined" && blipSpeaking) return "speaking";
   if (S.state === "listening") return "listening";
   if (S.state === "thinking" || S.state === "doing") return "thinking";
@@ -69,13 +71,105 @@ const BODY_MOVES = {
   thinking: "monk+pace+ponder",
   speaking: "walkTalk+explain+walkTalk",
   waiting: "rest+look",
-  point: "point", oops: "oops", asking: "look", done: "done", travel: "travel", home: "rest",
+  show: "rest", step: "walkTalk", oops: "oops", asking: "look", done: "done", travel: "travel", home: "rest",
 };
 // The moves that walk him along the floor, and how fast (parts of his height a second).
 const BODY_WALKS = { walkTalk: .75, pace: .45 };
 const moveList = (kind) => String(K.str("desktop.guide.body" + kind[0].toUpperCase() + kind.slice(1), BODY_MOVES[kind] || "rest"))
   .split(/[+,\s]+/).filter((n) => n && window.TailzuBlip.BLIP_GESTURES[n]);
 const pick = (list, not) => { const l = list.length > 1 ? list.filter((n) => n !== not) : list; return l[Math.floor(Math.random() * l.length)] || "rest"; };
+
+/**
+ * SHOWING THEM what has just been marked on the screen: a ring, a mark of the pen, a stroke of a drawing. The page that draws
+ * it says where it is as the pen gets to it (core.js tellBlip, surfaces/board), and he shows it to them, one way or another
+ * (desktop.guide.showWays, never the same way twice running while there is another):
+ *   reach   his arm stretches right out toward it, a finger at the end of it, and taps at it
+ *   crane   his neck goes up and over toward it, and he has a good look
+ *   point   he stands as he does, his arm up at it, the finger out
+ * While the pen goes on, his arm goes on with it, from mark to mark. A few seconds after the last (desktop.guide.showHoldS)
+ * he goes back to what he was doing, and now and then, while it is there, shows it again (desktop.guide.showAgainS).
+ */
+const SHOW = {
+  at: null,            // what is marked: { x, y, w, h } on the screen, DIP
+  src: "",             // the page that said so: only it can say that it has gone
+  until: 0, next: 0,   // how long he shows it for, and when he does again
+  way: "", from: 0,    // how, and since when
+  step: false, stepBy: 0,   // on his way back to the middle first, for room on that side; not past this
+};
+const SHOW_WAYS = ["reach", "crane", "point"];
+const holdS = () => Math.max(1, K.num("desktop.guide.showHoldS", 4.2));
+/** Something is marked at `r` on the screen (null: nothing any more, says `src`). */
+function showMark(r, src) {
+  if (!r) { if (src === SHOW.src) dropMark(); return; }
+  if (![r.x, r.y, r.w, r.h].every(isNum) || !S.shown || !K.bool("desktop.guide.show", true)) return;
+  const t = now() / 1000, was = SHOW.at, mid = (q) => [q.x + q.w / 2, q.y + q.h / 2];
+  const same = was && Math.hypot(mid(was)[0] - mid(r)[0], mid(was)[1] - mid(r)[1]) < 60;
+  // Shown already and marked again later on, somewhere else: another way of showing it. In one go of the pen, the same.
+  if (!(t < SHOW.until) || (!same && t - SHOW.from > holdS())) SHOW.way = "";
+  SHOW.at = { x: r.x, y: r.y, w: Math.max(0, r.w), h: Math.max(0, r.h) }; SHOW.src = src;
+  SHOW.until = t + holdS();
+  SHOW.next = SHOW.until + K.num("desktop.guide.showAgainS", 7) * (1 + Math.random() * .7);
+  wake();
+}
+function dropMark() { SHOW.at = null; SHOW.src = ""; SHOW.until = 0; SHOW.step = false; }
+/** Whether he is showing them something now. Not while they talk to him: then he listens. */
+function showing(t) {
+  if (!SHOW.at) return false;
+  // They are answering him: not straight back to it the moment they are done.
+  if (S.state === "listening" || S.state === "muted") SHOW.next = Math.max(SHOW.next, t + K.num("desktop.guide.showAgainS", 7));
+  if (S.state === "listening" && S.level > .3) { SHOW.until = Math.min(SHOW.until, t); return false; }
+  if (t < SHOW.until) return true;
+  if (t > SHOW.next && S.state !== "listening" && S.state !== "muted") {
+    SHOW.way = ""; SHOW.until = t + holdS() * .7;
+    SHOW.next = SHOW.until + K.num("desktop.guide.showAgainS", 7) * (1 + Math.random() * .7);
+    return true;
+  }
+  return false;
+}
+/** What is marked, on this page. (The window's own place, as it is now: it moves as he walks.) */
+const shownAt = () => { const a = SHOW.at, x = window.screenX || 0, y = window.screenY || 0; return { x: a.x - x, y: a.y - y, w: a.w, h: a.h, cx: a.x + a.w / 2 - x, cy: a.y + a.h / 2 - y }; };
+/**
+ * His arm toward it from where he stands: { a, len }, the angle (shared/blip.js armOut) and how long it may be, of his height.
+ * Never past the thing itself, out of this window, down through the floor or up into the card; and never straight up or
+ * down, across his own face or legs: `steep`, the thing is where his arm would have to be, and it would point beside it.
+ */
+function armTo(q, x, y, H, face, cardFoot) {
+  const [sx, sy] = window.TailzuBlip.SHOULDER, ox = x + face * sx * H, oy = y + sy * H;
+  const to = Math.atan2(Math.max(0, (q.cx - ox) * face), q.cy - oy), a = Math.max(.55, Math.min(Math.PI - .58, to));
+  const ux = Math.sin(a), uy = Math.cos(a);
+  const near = Math.hypot(q.cx - ox, q.cy - oy) - Math.min(q.w / 2 / Math.max(.05, ux), q.h / 2 / Math.max(.05, Math.abs(uy))) - 12;
+  const side = ((face > 0 ? W - ox : ox) - 8) / ux;
+  const up = uy < 0 ? (oy - (cardFoot === null ? 8 : cardFoot + 10)) / -uy : (y - 3 - oy) / Math.max(.05, uy);
+  return { a, steep: Math.abs(a - to) > .2, len: Math.max(.24, Math.min(near, side, up) / H - window.TailzuBlip.FINGER) };
+}
+/** How he shows it this time: a way they are given, that there is room for here, and not the last one. */
+function pickWay(len) {
+  const all = String(K.str("desktop.guide.showWays", SHOW_WAYS.join("+"))).split(/[+,\s]+/).filter((n) => SHOW_WAYS.includes(n));
+  // (Held still, he simply stands and points.)
+  if (reduced) return "point";
+  const fit = all.filter((n) => n !== "reach" || len > .62);
+  return pick(fit.length ? fit : ["point"], SHOW.last);
+}
+/** What he does about it this frame, for his performer (shared/blip.js aim); null when he is not showing anything. */
+function showAim(t, x, y, H, rc) {
+  if (BODY.kind !== "show" || !SHOW.at) return null;
+  const q = shownAt(), face = BODY.face, cardFoot = rc && S.cur ? S.cur.y + S.cur.h : null, arm = armTo(q, x, y, H, face, cardFoot);
+  if (!SHOW.way) { SHOW.way = SHOW.last = pickWay(arm.len); SHOW.from = t; }
+  // Nearly over his head: his neck goes up to it.
+  if (arm.steep) SHOW.way = SHOW.last = "crane";
+  const hx = (q.cx - x) * face, hy = q.cy - (y - .7 * H), d = Math.hypot(hx, hy) || 1, ux = Math.max(0, hx / d), uy = hy / d;
+  const look = [ux, Math.max(-1, Math.min(1, uy * 1.1))], v = typeof blipSpeaking !== "undefined" && blipSpeaking ? speechLevel() : 0, e = t - SHOW.from;
+  if (SHOW.way === "crane") {
+    // Over toward it, as far as there is window; up on it too, the more the higher it is (the card over him has its own say).
+    // (To the other side: his head comes home first, and then he turns: stepBody.)
+    const room = ((face > 0 ? W - x : x) - 8) / H - .3, turning = BODY.face * BODY.faceK < 0;
+    return { look, v, head: { x: turning ? 0 : Math.max(0, Math.min(K.num("desktop.guide.showCrane", .46) * Math.max(.35, ux), room)) + (reduced ? 0 : .012 * Math.sin(e * 2.1)), lift: .16 + .5 * Math.max(0, -uy), tilt: .16 + .16 * ux + (reduced ? 0 : .04 * Math.sin(e * 1.7)) } };
+  }
+  const reach = SHOW.way === "reach", most = reach ? K.num("desktop.guide.showReach", 1.15) : .42;
+  // Two small taps at it once his arm is there, and the arm never quite still after.
+  const tap = reduced || e < .7 ? 0 : e < 1.7 ? -.07 * Math.abs(Math.sin((e - .7) * Math.PI * 2)) : .008 * Math.sin(e * 2.6);
+  return { look, v, arm: { a: arm.a, len: Math.max(.24, Math.min(most, arm.len) + tap * (reach ? 1 : .6)), finger: 1 }, head: { x: reach ? .07 * ux : .02, lift: .03, tilt: (reach ? .13 : .07) * ux } };
+}
 
 /** One step of him: his size, what he is doing, where he is walking. */
 function stepBody(t, ms, dt) {
@@ -93,6 +187,13 @@ function stepBody(t, ms, dt) {
     if (BODY.lift <= 0) { BODY.lift = 0; BODY.liftV = BODY.liftV < -300 ? -BODY.liftV * .25 : 0; if (!BODY.liftV) p.play("jelly", { now: ms, then: BODY.base || "rest" }); }
   }
   const kind = bodyKind(t);
+  // On his way to another spot (the mark sent him clear of it): he shows it once he is there.
+  if (kind === "travel" && SHOW.at && t < SHOW.until + .1) { SHOW.until = t + holdS(); SHOW.way = ""; }
+  // Aside, with no room for his arm on that side: back to the middle first, and then he shows it.
+  if (kind === "show" && BODY.kind !== "show" && BODY.kind !== "step" && !reduced) {
+    const q = shownAt(), to = q.cx >= companionSpot().x + BODY.x ? 1 : -1;
+    if (BODY.x * to > 24 && Math.abs(q.cy - (companionSpot().y - BODY.H * .45)) < Math.abs(q.cx - companionSpot().x) * 1.5) { SHOW.step = true; SHOW.stepBy = t + 2; }
+  }
   const fresh0 = !BODY.kind;
   if (kind !== BODY.kind || t > BODY.baseUntil) {
     const fresh = kind !== BODY.kind;
@@ -122,22 +223,35 @@ function stepBody(t, ms, dt) {
     BODY.neckAt = t + K.num("desktop.guide.bodyNeckEveryS", 10) + Math.random() * K.num("desktop.guide.bodyNeckSpreadS", 8);
   }
   // Walking along the floor, while the move is one that walks: to a spot, then another, turning at each.
-  const speed = BODY_WALKS[BODY.base];
+  const speed = kind === "step" ? BODY_WALKS[BODY.base] || .75 : BODY_WALKS[BODY.base];
   const room = Math.max(0, Math.min(K.num("desktop.guide.bodyWalkPx", 90), W / 2 - BODY.H * .5 - 8));
-  if (speed && !reduced && room > 10 && kind !== "travel") {
+  if (kind === "step") {
+    const go = Math.min(Math.abs(BODY.x), speed * 1.25 * BODY.H * dt);
+    if (BODY.x) BODY.face = -Math.sign(BODY.x);
+    BODY.x -= Math.sign(BODY.x) * go;
+    SHOW.until = t + holdS();
+    if (Math.abs(BODY.x) < 1 || t > SHOW.stepBy) { SHOW.step = false; SHOW.way = ""; }
+  } else if (speed && !reduced && room > 10 && kind !== "travel") {
     if (BODY.walkTo === null || Math.abs(BODY.walkTo - BODY.x) < 2) {
       let next = BODY.x;
       for (let i = 0; i < 6 && Math.abs(next - BODY.x) < room * .6; i++) next = (Math.random() * 2 - 1) * room;
       BODY.walkTo = next;
     }
     const d = BODY.walkTo - BODY.x, step = Math.sign(d) * Math.min(Math.abs(d), speed * BODY.H * dt);
-    BODY.x += step;
+    // (Not backwards, while his head is still coming home before he turns.)
+    if (!(BODY.headOut > .08 && step * BODY.faceK < 0)) BODY.x += step;
     if (step) BODY.face = Math.sign(step);
   } else if (kind !== "travel" && Math.abs(BODY.x) > room) BODY.x += (Math.sign(BODY.x) * room - BODY.x) * (1 - Math.exp(-dt * 3));
   // Facing: where he walks; standing, toward what he points at, else toward the middle of the window.
-  if (kind === "point" && S.ring) BODY.face = S.ring.frame[0] + S.ring.frame[2] / 2 >= companionSpot().x + BODY.x ? 1 : -1;
+  if (kind === "show" && SHOW.at) { const q = shownAt(), d = q.cx - (companionSpot().x + BODY.x);
+    // (Showing it already, and it goes on over him, a little to one side and then to the other, as a drawing does: that is
+    // not worth turning round for each time.)
+    if (Math.abs(d) > (SHOW.way ? Math.max(14, .3 * Math.abs(q.cy - (companionSpot().y - BODY.H * .45))) : 2)) BODY.face = Math.sign(d);
+  }
+  else if (kind === "step") { /* the way he is going */ }
   else if (!speed && kind !== "travel") BODY.face = BODY.x > 6 ? -1 : 1;
-  BODY.faceK += (BODY.face - BODY.faceK) * (reduced ? 1 : 1 - Math.exp(-dt * 10));
+  // Never with his head out to one side: turned over with him, it would whip his antenna, and the card's line, across.
+  if (!(BODY.face * BODY.faceK < 0 && BODY.headOut > .08)) BODY.faceK += (BODY.face - BODY.faceK) * (reduced ? 1 : 1 - Math.exp(-dt * 10));
   if (Math.abs(BODY.faceK - BODY.face) < .01) BODY.faceK = BODY.face;
 }
 
@@ -148,13 +262,14 @@ function drawBody(t, ms, dt, rc, o) {
   stepBody(t, ms, dt);
   // "Remove the bot, just talk" (messages.js look): nothing of him drawn while a question is up, only his voice; the pill
   // still lets go of him, so there is no Blip anywhere until the question is over.
-  if (S.shown && typeof lookBlipHidden === "function" && lookBlipHidden()) { BODY.ball = null; BODY.plug = null; BODY.lines.length = 0; bodyAfterFrame(t); return; }
+  if (S.shown && typeof lookBlipHidden === "function" && lookBlipHidden()) { BODY.ball = null; BODY.plug = null; BODY.lines.length = 0; BODY.arms.length = 0; bodyAfterFrame(t); return; }
   const p = bodyPerformer(), sp = companionSpot();
   const x = sp.x + BODY.x, y = sp.y - BODY.lift, H = BODY.H;
   // The card hangs from his antenna: it stays up and pointing at the card through every move (shared/blip.js hold), and
   // his head stays clear of the card (bodyLiftRoom).
   const hangs = rc && S.cur ? clamp(o.tether) : 0;
   if (typeof p.hold === "function") p.hold(hangs, hangs ? bodyLiftRoom(y, H) : 0);
+  if (typeof p.aim === "function") p.aim(showAim(t, x, y, H, rc));
   const v = S.state === "listening" ? S.levelTo : typeof blipSpeaking !== "undefined" && blipSpeaking ? speechLevel() : 0;
   // A turn squeezes him through nothing, as the walker does; never quite to nothing.
   const fk = Math.abs(BODY.faceK) < .06 ? (BODY.faceK < 0 ? -.06 : .06) : BODY.faceK;
@@ -163,6 +278,8 @@ function drawBody(t, ms, dt, rc, o) {
   const r = p.draw(ctx, x, y, H, ms, v);
   ctx.restore();
   BODY.ball = r && r.ball ? [x + (r.ball[0] - x) * fk, r.ball[1]] : null;
+  BODY.headOut = r && r.over ? Math.abs(r.over) : 0;
+  armsDrawn(r, x, fk, H);
   stepPlug(dt, hangs > .02);
   let line = false;
   if (rc && S.cur && BODY.ball) {
@@ -252,6 +369,39 @@ function bodyLineBox() {
   for (const { p } of L) for (const [x, y] of p || []) { l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
   // (A curve of this kind is never outside the four points it is drawn from.)
   return l <= r ? { x: l - LINE_ROOM, y: t - LINE_ROOM, w: r - l + 2 * LINE_ROOM, h: b - t + 2 * LINE_ROOM } : null;
+}
+
+/**
+ * HIS ARM HELD OUT AND HIS HEAD CRANED OVER, FOR HIS WINDOW'S SHAPE: a few boxes along the arm and one round his head, as they
+ * are on the screen (the last frames', as the antenna's line has them: bodyLineBox) and, his arm being quick, where they will
+ * be by the time the shape is on the screen. Small ones, along it: a click beside his arm is the app's below.
+ */
+function armsDrawn(r, x, fk, H) {
+  const on = (q) => [x + (q[0] - x) * fk, q[1]], L = BODY.arms, line = r && r.arm ? r.arm.map(on) : null;
+  // His head only while it is out of the box he stands in (bodyBox).
+  const head = r && r.head && Math.abs(r.head[0] - x) > H * .2 ? on(r.head) : null;
+  if (!line && !head && (!L.length || L[L.length - 1].none)) return;
+  const boxes = [];
+  if (line) for (let i = 1; i < line.length; i++) boxes[i - 1] = boxAbout([line[i - 1], line[i]], H * .075 + 3);
+  if (head) boxes[3] = boxAbout([head, BODY.ball || head], H * .24);
+  const was = L.length ? L[L.length - 1] : null, on3 = (d) => Math.max(-60, Math.min(60, d * 3));
+  if (line && was && was.line) for (let i = 1; i < line.length; i++) {
+    const ahead = [line[i - 1], line[i]].map((q, n) => [q[0] + on3(q[0] - was.line[i - 1 + n][0]), q[1] + on3(q[1] - was.line[i - 1 + n][1])]);
+    boxes[i - 1] = boxAbout([line[i - 1], line[i], ...ahead], H * .075 + 3);
+  }
+  L.push({ at: now(), none: !line && !head, boxes, line });
+  if (L.length > 60) L.shift();
+}
+const boxAbout = (pts, by) => { const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]); return [Math.min(...xs) - by, Math.min(...ys) - by, Math.max(...xs) + by, Math.max(...ys) + by]; };
+function bodyArmBoxes() {
+  const L = BODY.arms, since = now() - LINE_SEEN_MS, out = [];
+  while (L.length > 1 && L[1].at < since) L.shift();
+  for (let i = 0; i < 4; i++) {
+    let b = null;
+    for (const f of L) { const q = f.boxes[i]; if (q) b = b ? [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[2]), Math.max(b[3], q[3])] : q.slice(); }
+    if (b) out.push({ x: b[0], y: b[1], w: b[2] - b[0], h: b[3] - b[1] });
+  }
+  return out;
 }
 
 /** Where he is, for his window's shape and a press on him: his box as he stands (or walks) now. */
@@ -386,11 +536,15 @@ function bodyAfterFrame(t) {
 // He is home: the pill has him; nothing more of him here (the app may say so too, when it gave up waiting).
 handlers.home = () => {
   PLAN.gen++; PLAN.phase = ""; BODY.out = false; BODY.hidden = false; BODY.neckAt = 0; BODY.kind = ""; BODY.base = ""; BODY.x = 0; BODY.H = 0; BODY.ball = null;
-  BODY.plug = null; BODY.lines.length = 0;
+  BODY.plug = null; BODY.lines.length = 0; BODY.arms.length = 0; BODY.headOut = 0; dropMark();
+  // The next time he comes out of the pill he is as he stands there, with nothing left over from this one.
+  bodyPerf = null;
   wake();
 };
 const showBeforeBody = handlers.show;
 handlers.show = (m) => {
+  // A new question: nothing of the last one's is marked any more.
+  dropMark();
   // Here already (a conversation's next question, a new one on his way home): the pill is told again that he is. An app
   // from before ask.js blipWith gave him back to the pill at every question, and had to be told, or there were two of him.
   if (bodyOn() && BODY.out && !BODY.hidden) PLAN.drawn = Math.min(PLAN.drawn, 1);
