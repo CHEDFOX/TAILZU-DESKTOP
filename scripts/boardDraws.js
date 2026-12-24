@@ -32,6 +32,7 @@ const px = (x, y) => { const p = screen.dipToScreenPoint ? screen.dipToScreenPoi
 const HAND = String.raw`
 param([string]$do, [int]$x, [int]$y, [int]$w, [int]$h, [string]$out)
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type -TypeDefinition @'
 using System.Runtime.InteropServices;
 public static class TzHand {
@@ -42,7 +43,14 @@ public static class TzHand {
 '@
 [void][TzHand]::SetProcessDPIAware()
 if ($do -eq "click") {
-  [void][TzHand]::SetCursorPos($x - 3, $y); Start-Sleep -Milliseconds 120; [void][TzHand]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300
+  # Moved as a hand moves a mouse, as input and in small steps: a window that lets clicks through is told of the pointer by a hook
+  # on the mouse's input, which SetCursorPos is not.
+  $sw = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width; $sh = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height
+  foreach ($i in 12..0) {
+    $ax = [uint32][Math]::Round((($x - 4 * $i) + 0.5) * 65536 / $sw); $ay = [uint32][Math]::Round((($y + 3 * $i) + 0.5) * 65536 / $sh)
+    [TzHand]::mouse_event(0x8001, $ax, $ay, 0, [System.UIntPtr]::Zero); Start-Sleep -Milliseconds 25
+  }
+  Start-Sleep -Milliseconds 250
   [TzHand]::mouse_event(2, 0, 0, 0, [System.UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [TzHand]::mouse_event(4, 0, 0, 0, [System.UIntPtr]::Zero)
 } else {
   $b = New-Object System.Drawing.Bitmap $w, $h
@@ -105,6 +113,8 @@ app.whenReady().then(async () => {
 
   let win = null, xAt = null;
   ipcMain.on("surface:shape", (_e, rects) => { xAt = (Array.isArray(rects) && rects[0]) || null; });
+  let mouse = { said: 0, on: 0 };
+  ipcMain.on("surface:mouse", (_e, inside) => { mouse.said++; if (inside) mouse.on++; });
   const surfaces = createSurfaces({
     BrowserWindow, ipcMain, screen, knobs, webPrefs, hardenWindow, setBoundsExactly, act() { return true; }, request: async () => ({ ok: true, status: 200, data: {} }), note() {}, log: say,
     uiBundle: () => ({ hasSurface: (n) => n === "board", load: (w, page) => { win = w; w.loadFile(path.join(__dirname, "..", "src", "surfaces", page.split(":")[1], "index.html")); return "bundle"; } }),
@@ -132,10 +142,11 @@ app.whenReady().then(async () => {
         const through = below > had;
         // Its ×, where the page last said it takes clicks; pressed, the drawing goes.
         const at = xAt;
+        mouse = { said: 0, on: 0 };
         if (at) { click(b.x + at.x + at.w / 2, b.y + at.y + at.h / 2); await sleep(900); }
         const gone = !win.isVisible();
         took = through && !!at && gone;
-        clicks = `; a click beside it ${through ? "reaches the app below" : "is LOST"}; its × ${gone ? "puts it away" : "does NOTHING"}`;
+        clicks = `; a click beside it ${through ? "reaches the app below" : "is LOST"}; its × ${gone ? "puts it away" : "does NOTHING"} (at ${at ? `${Math.round(at.x)},${Math.round(at.y)} ${Math.round(at.w)}x${Math.round(at.h)}` : "?"}; the page heard ${mouse.said} moves, ${mouse.on} on it)`;
       }
     }
     if (!seen || !took) failed++;

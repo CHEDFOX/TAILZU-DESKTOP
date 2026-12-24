@@ -6,7 +6,12 @@ on:
   push:
     branches: ["claude/**"]
     paths: ["src/agent/**", "src/shared/**", "scripts/guideDraws.js", ".github/workflows/blip-check.yml"]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      drawing_only:
+        description: Only what Ask draws on the screen
+        type: boolean
+        default: false
 jobs:
   windows:
     runs-on: windows-latest
@@ -18,6 +23,7 @@ jobs:
           node-version: 20
       - run: npm ci
       - name: Look for Blip on the screen
+        if: ${{ !inputs.drawing_only }}
         continue-on-error: true
         run: |
           foreach ($occ in @("0", "1")) {
