@@ -272,6 +272,7 @@ test("a server that drops out for a moment doesn't end the page, and one that sa
 
 test("lines from a repository can't move the cursor or turn the text around", () => {
   assert.strictEqual(plain("a\x1b[2Jb\r\x07c\u202ed\u2066e\tf"), "a[2Jbcde  f");
+  assert.strictEqual(plain("a\u200bb\u061cc\u2028d\u2060e\ufefff"), "abcdef");
 });
 
 test("the command: Tab completes it, the words after it are kept, and the others parse as they did", async () => {

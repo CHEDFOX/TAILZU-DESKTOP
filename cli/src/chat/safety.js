@@ -31,7 +31,7 @@ const MISSES_MAX = 8;
 
 /** A line safe to print: names and code from a repository may hold codes that move the cursor or turn the text around. */
 // eslint-disable-next-line no-control-regex
-const plain = (l) => String(l).replace(/\t/g, "  ").replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+const plain = (l) => String(l).replace(/\t/g, "  ").replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "");
 
 /**
  * Runs one /safety command to its end. o: { api (safetyApi.js), input, out, rest (the words after the command), startFollow(jobId),
@@ -78,7 +78,7 @@ async function runSafety({ api, input, out, rest = "", startFollow, signal, bar 
       await fix(seen.run, picks);
     } catch (err) {
       if (!MOVED.has(err.code)) throw err;
-      out.warn(err.message);
+      out.warn(plain(err.message));
       await open();
     }
   }
@@ -173,7 +173,7 @@ async function runSafety({ api, input, out, rest = "", startFollow, signal, bar 
           next = await act(list[i].id, page.run || null);
         } catch (err) {
           if (!SAID.has(err.code)) throw err;
-          out.warn(err.message);
+          out.warn(plain(err.message));
           next = MOVED.has(err.code) ? "page" : "menu";
         }
       }
@@ -211,7 +211,7 @@ async function runSafety({ api, input, out, rest = "", startFollow, signal, bar 
     if (err.code === "cancelled" || gone()) return;
     // A server that has the check switched off for this account, or does not have it at all.
     if (err.status === 404 && err.code !== "not_found") { out.line(OFF); return; }
-    if (SAID.has(err.code)) { out.warn(err.message); return; }
+    if (SAID.has(err.code)) { out.warn(plain(err.message)); return; }
     throw err;
   } finally {
     if (signal) signal.removeEventListener("abort", onAbort);
