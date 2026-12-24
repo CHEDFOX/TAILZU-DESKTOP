@@ -371,6 +371,27 @@ function runDemo(scene) {
     // Muted (Alt+M, or the microphone's button): the last answer stays, the
     // microphone is closed, and the card says how to talk again.
     threadMuted: () => { scenes.thread(); send({ type: "unpoint" }); send({ type: "mute", muted: true, key: "Alt+M" }); send({ type: "state", state: "muted" }); },
+    // THE HEADER AT ITS FULLEST: a conversation's card (so the microphone's button is there), asking about something
+    // that cannot be undone (the longest of the state's words), with the chip that says it can be answered out loud
+    // (ask.js voiceCard). Lamp, word, app, chip and three buttons do not fit on one row: the chip goes under the word
+    // and the ✕ stays where it is, inside the card. This once put the ✕ outside it, where it could not be pressed.
+    threadConfirm: () => {
+      send({ type: "show", state: "listening", app: "Slides", anchor: { x: 520, y: 200 } });
+      send({ type: "mute", muted: false, key: "Alt+M" });
+      send({ type: "heard", text: "delete the old roadmap slide" });
+      send({ type: "point", frame: box("m-export"), caption: "Delete slide" });
+      send({ type: "confirm", text: "Delete slide 4: “Roadmap (old)”", risk: "always" });
+      send({ type: "badge", text: "Say yes or no" });
+    },
+    // …and with a long app's name and a chip as long as one may be (32 characters): the name is cut short, the chip
+    // has its own row and is cut only if it is wider than that.
+    headFull: () => {
+      send({ type: "show", state: "listening", app: "Chrome: Tata Power Customer Portal", anchor: { x: 520, y: 200 } });
+      send({ type: "mute", muted: false, key: "Alt+M" });
+      send({ type: "heard", text: "pay the electricity bill" });
+      send({ type: "confirm", text: "Pay ₹1,240 to Tata Power for October?", risk: "always" });
+      send({ type: "badge", text: "Say yes, no, or change it please" });
+    },
     // A browser's picture card: no Always, there is no app to remember it by.
     permitOnce: () => {
       send({ type: "show", state: "thinking", app: "Chrome: Gmail" });
@@ -556,6 +577,10 @@ function runDemo(scene) {
       later(() => send({ type: "unpoint" }), 600 + 4 * 1300);
     },
   };
+  // Bigger or smaller words (&ts=1.5), as "make the text bigger" leaves them: the card keeps its width, so this is
+  // where a row runs out of room first. With &wide the card grows with them, as the app's own text size has it.
+  const ts = Number(params.get("ts"));
+  if (ts) textScale(ts, params.has("wide"));
   const start = () => {
     if (scene && scenes[scene]) { scenes[scene](); return; }
     // The whole run, on a loop.
