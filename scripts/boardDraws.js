@@ -38,6 +38,11 @@ using System.Runtime.InteropServices;
 public static class TzHand {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [StructLayout(LayoutKind.Sequential)] public struct Pt { public int x; public int y; }
+  [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(Pt p);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(System.IntPtr h, int i);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(System.IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr h, System.Text.StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);
 }
 '@
@@ -51,6 +56,9 @@ if ($do -eq "click") {
     [TzHand]::mouse_event(0x8001, $ax, $ay, 0, [System.UIntPtr]::Zero); Start-Sleep -Milliseconds 25
   }
   Start-Sleep -Milliseconds 250
+  $pt = New-Object TzHand+Pt; $pt.x = $x; $pt.y = $y; $under = [TzHand]::WindowFromPoint($pt)
+  $c = New-Object System.Text.StringBuilder 200; [void][TzHand]::GetClassName($under, $c, 200); $t = New-Object System.Text.StringBuilder 200; [void][TzHand]::GetWindowText($under, $t, 200)
+  Write-Output ("under the pointer: " + $under + " " + $c + " '" + $t + "' ex 0x" + [TzHand]::GetWindowLong($under, -20).ToString("x"))
   [TzHand]::mouse_event(2, 0, 0, 0, [System.UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [TzHand]::mouse_event(4, 0, 0, 0, [System.UIntPtr]::Zero)
 } else {
   $b = New-Object System.Drawing.Bitmap $w, $h
@@ -72,7 +80,7 @@ function grab(r, name) {
 }
 /** A real click at a DIP place; false where this machine has nothing to click with. Never waited for by blocking: this process is the app's,
  *  and it hears where the mouse is only while it runs. */
-const runs = (cmd, args) => new Promise((ok, no) => execFile(cmd, args, (e) => (e ? no(e) : ok())));
+const runs = (cmd, args) => new Promise((ok, no) => execFile(cmd, args, (e, out) => { if (e) return no(e); const t = String(out || "").trim(); if (t) say("      " + t); ok(); }));
 async function click(x, y) {
   const p = px(x, y);
   if (process.platform === "win32") { await runs("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", handScript, "click", String(p.x), String(p.y)]); return true; }
@@ -150,8 +158,10 @@ app.whenReady().then(async () => {
         await win.webContents.executeJavaScript("window.__d=[];window.__h||(window.__h=window.addEventListener('mousedown',(e)=>window.__d.push([Date.now(),e.clientX,e.clientY]))||1);0");
         const t0 = Date.now();
         if (at) { await click(b.x + at.x + at.w / 2, b.y + at.y + at.h / 2); for (let i = 0; i < 30 && win.isVisible(); i++) await sleep(100); }
+        if (at && win.isVisible()) { say("      still there: pressed once more"); await click(b.x + at.x + at.w / 2, b.y + at.y + at.h / 2); await sleep(900); }
         const gone = !win.isVisible();
         const downs = await win.webContents.executeJavaScript("window.__d");
+        if (process.platform === "win32") say(`      the board is ${win.getNativeWindowHandle().readUInt32LE(0)}, behind ${behind.getNativeWindowHandle().readUInt32LE(0)}`);
         say(`      pressed ${JSON.stringify(downs.map((d) => [d[0] - t0, d[1], d[2]]))}, told to hide at ${JSON.stringify(hides.map((h) => h - t0))}, looked until ${Date.now() - t0}`);
         took = through && !!at && gone;
         clicks = `; a click beside it ${through ? "reaches the app below" : "is LOST"}; its × ${gone ? "puts it away" : "does NOTHING"} (at ${at ? `${Math.round(at.x)},${Math.round(at.y)} ${Math.round(at.w)}x${Math.round(at.h)}` : "?"}; the page heard ${mouse.said} moves, ${mouse.on} on it)`;
