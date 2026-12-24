@@ -9,6 +9,8 @@
 //   cd <the folder it prints>
 //   XODE_SERVER=http://127.0.0.1:4545 node <this package>/bin/xode.js        (signs in first: approved by itself)
 //
+// /safety works too: a made-up check of about half a minute, with findings to pick from.
+//
 // --no-live leaves the live room off, so the terminal polls instead.
 
 "use strict";
@@ -16,7 +18,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { createFakeServer, defaultScript } = require("../test/fakeServer");
+const { createFakeServer, defaultScript, demoFindings } = require("../test/fakeServer");
 const { makeRepos, WORK } = require("../test/gitFixture");
 
 const port = Number(process.argv[2]) || 4545;
@@ -47,6 +49,8 @@ const pushWork = (job) => {
 
 createFakeServer({
   port, live, script: slow, stepMs: 1800, sayDelayMs: 1500, pollMs: 1000, pollHoldMs: 1500, approveAfterPolls: 3,
+  // /safety: a check that reads a few files at each look, and finds four things.
+  safety: { findings: demoFindings(), files: 418, step: 60 },
   onApproved: (name) => console.log(`demo: approved the sign-in for ${name}`),
   onSay: (text) => console.log(`demo: heard "${text.slice(0, 60)}"`),
   onJobEnd: pushWork,

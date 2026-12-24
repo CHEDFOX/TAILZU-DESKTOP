@@ -7,6 +7,7 @@ const COMMANDS = [
   { name: "clear", also: ["new"], words: "a fresh chat for this folder (or /new)" },
   { name: "plan", words: "the plan, to start it" },
   { name: "diff", words: "what the last work branch changed" },
+  { name: "safety", words: "check this project for weak spots", takes: true },
   { name: "status", words: "who, where, this computer, the job here" },
   { name: "stop", words: "stop the job here" },
   { name: "login", words: "sign in again" },
@@ -19,12 +20,16 @@ const HIDDEN = ["approve"];
 /** Every name Tab can complete, with its "/". */
 const NAMES = COMMANDS.flatMap((c) => [c.name, ...(c.also || [])]).map((n) => "/" + n);
 
-/** { name } of the command `text` asks for (its main name), { list: true } for "/" alone, or { unknown }. */
+/**
+ * { name } of the command `text` asks for (its main name), { list: true } for "/" alone, or { unknown }. A command that takes
+ * words gives them too: { name, rest }.
+ */
 function parseSlash(text) {
-  const word = String(text).trim().slice(1).split(/\s+/)[0].toLowerCase();
+  const said = String(text).trim().slice(1);
+  const word = said.split(/\s+/)[0].toLowerCase();
   if (!word) return { list: true };
   const c = COMMANDS.find((x) => x.name === word || (x.also || []).includes(word));
-  if (c) return { name: c.name };
+  if (c) return c.takes ? { name: c.name, rest: said.slice(word.length).trim() } : { name: c.name };
   if (HIDDEN.includes(word)) return { name: word };
   return { unknown: word };
 }

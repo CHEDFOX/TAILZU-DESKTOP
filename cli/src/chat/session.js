@@ -19,6 +19,8 @@ const { createControls } = require("./controls");
 const { parseSlash, helpLines } = require("./slash");
 const { runShell, withAttachments } = require("./shell");
 const { branchDiff } = require("./diff");
+const { safetyApi } = require("./safetyApi");
+const { runSafety } = require("./safety");
 const { createStatusBar } = require("../ui/statusBar");
 const { folderState, saveFolderState } = require("../state/folders");
 const { afterJob, hasWork } = require("../work/afterJob");
@@ -51,6 +53,7 @@ async function runSession(o) {
   let thinking = null; // the AbortController of a message in flight
   let running = null; // a "!" command
   let attachments = [];
+  const safetySeen = {}; // the safety check whose list was last shown here
   let leaving = false;
   let exitCode = 0;
   const quit = new AbortController();
@@ -112,6 +115,12 @@ async function runSession(o) {
       if (err.code === "signed_out") { exitCode = 1; leave(); }
     }).finally(() => { if (job === me) job = null; });
     job = me;
+  }
+
+  /** The job that fixes what a safety check found. With another job on the screen it goes on without being followed. */
+  function followFix(jobId) {
+    if (!job || job.over) startFollow(jobId, { resume: true });
+    else if (job.id !== jobId) out.note("Xode fixes them on its own branch. /safety shows how it goes.");
   }
 
   async function stopJob() {
@@ -250,6 +259,20 @@ async function runSession(o) {
         let here = "not offered";
         try { if (comp) here = stateWords(comp.runner.status(), project.name); } catch { /* not offered */ }
         await report({ client, server, cwd, env, out, extra: [`Project: ${project.name}`, `This computer: ${here}`] });
+        return;
+      }
+      case "safety": {
+        // Esc or Ctrl+C leaves the page, as it cancels a message in flight. The check itself goes on.
+        thinking = new AbortController();
+        try {
+          await runSafety({
+            api: safetyApi(client, project.id), input, out, pollMs, rest: c.rest, startFollow: followFix, signal: thinking.signal, seen: safetySeen,
+            // A job's own status line stays its own.
+            bar: job && !job.over ? null : bar,
+          });
+        } finally {
+          thinking = null;
+        }
         return;
       }
       case "stop": {
