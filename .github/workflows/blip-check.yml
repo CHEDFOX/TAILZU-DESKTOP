@@ -28,6 +28,19 @@ jobs:
             Write-Output "== Windows' covered-window check $(if ($occ -eq '1') { 'ON (as before 0.4.1464)' } else { 'OFF (as from 0.4.1464)' })"
             Get-Content "$env:GUIDE_DRAWS_DIR\guide-draws.log"
           }
+      # What Ask draws (scripts/boardDraws.js), with the window's shape as it was and without it (desktop.surfaces.shape, the
+      # server's): seen, everything round it left alone, the click beside it the app's below, and its × closing it.
+      - name: Look for a drawing on the screen
+        continue-on-error: true
+        run: |
+          foreach ($scale in @("1", "1.5")) { foreach ($shape in @("true", "false")) {
+            $env:BOARD_DRAWS_SCALE = $scale
+            $env:BOARD_DRAWS_KNOBS = "{""desktop.surfaces.shape"":$shape}"
+            $env:BOARD_DRAWS_DIR = "$env:RUNNER_TEMP\guide-draws\board-$scale-shape-$shape"
+            npx electron scripts/boardDraws.js | Out-Null
+            Write-Output "== scale $scale, desktop.surfaces.shape $shape"
+            Get-Content "$env:BOARD_DRAWS_DIR\board-draws.log"
+          } }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
