@@ -65,7 +65,7 @@ function grab(r, name) {
 /** A real click at a DIP place; false where this machine has nothing to click with. */
 function click(x, y) {
   const p = px(x, y);
-  if (process.platform === "win32") { ps("click", p.x, p.y, 0, 0, "-"); return true; }
+  if (process.platform === "win32") { ps("click", p.x, p.y); return true; }
   try {
     execFileSync("xdotool", ["mousemove", String(p.x - 3), String(p.y), "sleep", "0.12", "mousemove", String(p.x), String(p.y), "sleep", "0.3", "click", "1"]);
     return true;
