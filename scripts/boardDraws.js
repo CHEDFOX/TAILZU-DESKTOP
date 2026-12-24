@@ -121,6 +121,8 @@ app.whenReady().then(async () => {
     BrowserWindow, ipcMain, screen, knobs, webPrefs, hardenWindow, setBoundsExactly, act() { return true; }, request: async () => ({ ok: true, status: 200, data: {} }), note() {}, log: say,
     uiBundle: () => ({ hasSurface: (n) => n === "board", load: (w, page) => { win = w; w.loadFile(path.join(__dirname, "..", "src", "surfaces", page.split(":")[1], "index.html")); return "bundle"; } }),
   });
+  let hides = [];
+  ipcMain.on("surface:show", (_e, on) => { if (!on) hides.push(Date.now()); });
   surfaces.sync();
   await sleep(2500);
   let failed = 0, n = 0;
@@ -144,9 +146,13 @@ app.whenReady().then(async () => {
         const through = below > had;
         // Its ×, where the page last said it takes clicks; pressed, the drawing goes.
         const at = xAt;
-        mouse = { said: 0, on: 0 };
-        if (at) { await click(b.x + at.x + at.w / 2, b.y + at.y + at.h / 2); await sleep(900); }
+        mouse = { said: 0, on: 0 }; hides = [];
+        await win.webContents.executeJavaScript("window.__d=[];window.__h||(window.__h=window.addEventListener('mousedown',(e)=>window.__d.push([Date.now(),e.clientX,e.clientY]))||1);0");
+        const t0 = Date.now();
+        if (at) { await click(b.x + at.x + at.w / 2, b.y + at.y + at.h / 2); for (let i = 0; i < 30 && win.isVisible(); i++) await sleep(100); }
         const gone = !win.isVisible();
+        const downs = await win.webContents.executeJavaScript("window.__d");
+        say(`      pressed ${JSON.stringify(downs.map((d) => [d[0] - t0, d[1], d[2]]))}, told to hide at ${JSON.stringify(hides.map((h) => h - t0))}, looked until ${Date.now() - t0}`);
         took = through && !!at && gone;
         clicks = `; a click beside it ${through ? "reaches the app below" : "is LOST"}; its × ${gone ? "puts it away" : "does NOTHING"} (at ${at ? `${Math.round(at.x)},${Math.round(at.y)} ${Math.round(at.w)}x${Math.round(at.h)}` : "?"}; the page heard ${mouse.said} moves, ${mouse.on} on it)`;
       }
