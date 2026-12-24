@@ -323,7 +323,11 @@ function createUiBundle(o) {
     }
   }
 
-  function enabled() { return knobs.bool("desktop.ui.enabled", true) !== false; }
+  // o.off: a copy that may never fetch its pages (the Mac App Store's, edition.js), whatever the server's switch says.
+  function enabled() {
+    if (typeof o.off === "function" && o.off()) return false;
+    return knobs.bool("desktop.ui.enabled", true) !== false;
+  }
 
   /** The bundle the next window loads from, or null for the built-in pages. */
   function active() {

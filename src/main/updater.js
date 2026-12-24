@@ -81,6 +81,8 @@ function target() {
   // be written to. Replacing it with the website's installer would leave two
   // copies of Tailzu on the machine.
   if (process.windowsStore) return null;
+  // The Mac App Store's copy the same: the App Store updates it, and its bundle is not ours to replace.
+  if (process.mas) return null;
   if (process.platform === "win32") return { kind: "nsis" };
   if (process.platform === "darwin") {
     // …/Tailzu.app/Contents/MacOS/Tailzu → …/Tailzu.app

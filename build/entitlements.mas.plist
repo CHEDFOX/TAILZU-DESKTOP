@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for the MAC APP STORE'S copy (electron-builder's `mas` target; docs/mac-app-store.md).
+
+  That copy runs inside Apple's App Sandbox, where everything is off unless it is asked for here, and App Review reads
+  this list and asks what each line is for. So it is as short as the app can run with, and each line says its reason.
+  Asking for one the app does not need is a rejection; lacking one it does need is a feature that silently does nothing.
+
+    app-sandbox                          the sandbox itself: required of every Mac App Store app.
+    network.client                       the server, sign-in, the pages a bot opens.
+    network.server                       sign-in: the browser hands the answer back to 127.0.0.1:8788 (src/main/oauth.js),
+                                         which this app must listen on. Nothing else listens.
+    device.audio-input, device.microphone
+                                         the microphone (dictation, notes, Ask, calls). Both names: the sandbox has had
+                                         each for it, and the prompt's words are NSMicrophoneUsageDescription.
+    device.camera                        the camera, when the person turns it on in a call.
+    files.user-selected.read-write       a file the person picks or drops into the window (a picture for a bot).
+    files.downloads.read-write           Ask's "This computer", which in this copy is the Downloads folder only
+                                         (src/main/edition.js): find a file, move it, put it in the Trash.
+
+  NOT HERE, and why:
+    automation.apple-events              the website's copy pastes with a System Events keystroke. The sandbox refuses
+                                         that without a temporary exception App Review does not grant.
+    the cs.* lines of entitlements.mac.plist
+                                         they loosen the hardened runtime, which a Mac App Store build does not use.
+    application-groups, application-identifier, team-identifier
+                                         added at signing from the provisioning profile (the team's id is in it).
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <key>com.apple.security.network.server</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+  <key>com.apple.security.device.microphone</key>
+  <true/>
+  <key>com.apple.security.device.camera</key>
+  <true/>
+  <key>com.apple.security.files.user-selected.read-write</key>
+  <true/>
+  <key>com.apple.security.files.downloads.read-write</key>
+  <true/>
+</dict>
+</plist>

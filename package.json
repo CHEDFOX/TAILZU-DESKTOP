@@ -18,7 +18,8 @@
     "audiotap": "mkdir -p build && swiftc -O -target arm64-apple-macos13 -o build/audiotap-arm64 native/audiotap.swift && swiftc -O -target x86_64-apple-macos13 -o build/audiotap-x64 native/audiotap.swift && lipo -create -output build/audiotap build/audiotap-arm64 build/audiotap-x64 && rm build/audiotap-arm64 build/audiotap-x64",
     "tzocr": "mkdir -p build && swiftc -O -target arm64-apple-macos13 -o build/tzocr-arm64 native/tzocr.swift && swiftc -O -target x86_64-apple-macos13 -o build/tzocr-x64 native/tzocr.swift && lipo -create -output build/tzocr build/tzocr-arm64 build/tzocr-x64 && rm build/tzocr-arm64 build/tzocr-x64",
     "tzax": "mkdir -p build && swiftc -O -target arm64-apple-macos13 -o build/tzax-arm64 native/tzax.swift && swiftc -O -target x86_64-apple-macos13 -o build/tzax-x64 native/tzax.swift && lipo -create -output build/tzax build/tzax-arm64 build/tzax-x64 && rm build/tzax-arm64 build/tzax-x64",
-    "tzkey": "mkdir -p build && swiftc -O -target arm64-apple-macos13 -o build/tzkey-arm64 native/tzkey.swift && swiftc -O -target x86_64-apple-macos13 -o build/tzkey-x64 native/tzkey.swift && lipo -create -output build/tzkey build/tzkey-arm64 build/tzkey-x64 && rm build/tzkey-arm64 build/tzkey-x64"
+    "tzkey": "mkdir -p build && swiftc -O -target arm64-apple-macos13 -o build/tzkey-arm64 native/tzkey.swift && swiftc -O -target x86_64-apple-macos13 -o build/tzkey-x64 native/tzkey.swift && lipo -create -output build/tzkey build/tzkey-arm64 build/tzkey-x64 && rm build/tzkey-arm64 build/tzkey-x64",
+    "dist:mas": "electron-builder --mac mas --universal --publish never"
   },
   "optionalDependencies": {
     "uiohook-napi": "^1.5.4"
@@ -85,6 +86,23 @@
         "NSAudioCaptureUsageDescription": "X0 Bot hears your computer's sound while you take notes, so a call's other voices are in the notes.",
         "NSAppleEventsUsageDescription": "X0 Bot pastes what you said into the app you are typing in.",
         "LSUIElement": true
+      }
+    },
+    "mas": {
+      "type": "distribution",
+      "artifactName": "X0-Bot-mas.${ext}",
+      "hardenedRuntime": false,
+      "entitlements": "build/entitlements.mas.plist",
+      "entitlementsInherit": "build/entitlements.mas.inherit.plist",
+      "provisioningProfile": "build/mas.provisionprofile",
+      "binaries": [
+        "Contents/Resources/audiotap",
+        "Contents/Resources/tzocr",
+        "Contents/Resources/tzax",
+        "Contents/Resources/tzkey"
+      ],
+      "extendInfo": {
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "win": {

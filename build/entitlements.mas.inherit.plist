@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  For everything INSIDE the Mac App Store's copy that is not the app itself: Electron's helper apps, and our own four
+  programs in Contents/Resources (audiotap, tzocr, tzax, tzkey; package.json `mas.binaries`).
+
+  A program the app starts must be in the sandbox too and take the app's own: exactly these two lines and no others.
+  Apple refuses a child that asks for anything of its own beside `inherit`.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <key>com.apple.security.inherit</key>
+  <true/>
+</dict>
+</plist>

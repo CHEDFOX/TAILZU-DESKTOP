@@ -23,3 +23,8 @@ build/tzax-*
 # The Store copy's two helpers, built by `npm run tzstore` on Windows (CI builds them).
 build/TzStore.exe
 build/TzStart.exe
+# The Mac App Store copy's provisioning profile, written by CI from a secret (mac-store.yml). Never in the repo.
+build/mas.provisionprofile
+# The one key's Fn watcher, built by `npm run tzkey` (CI builds it).
+build/tzkey
+build/tzkey-*

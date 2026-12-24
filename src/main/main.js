@@ -55,6 +55,9 @@ const { createLocalFiles } = require("../agent/localfiles.js");
 const { createSystem } = require("../agent/system.js");
 // Tailzu Code on this computer: the person's own computer as a runner for Xode (runner/).
 const { createRunner } = require("../runner/index.js");
+// Which copy this is (the website's, the Microsoft Store's, the Mac App Store's) and what the Mac App Store's may not do.
+const { edition, MAC_STORE_UPDATES_LINK } = require("./edition.js");
+const EDITION = edition();
 const { createSessionFile } = require("./sessionFile.js");
 const { createRefresher } = require("./sessionRefresh.js");
 const { createKeepKey } = require("./keepKey.js");
@@ -305,6 +308,8 @@ function uiBundle() {
     fetch: (url, init) => fetch(url, init), log: (line) => console.warn("[X0 Bot] " + line),
     // Taken by the next window made; one already open keeps the pages it has. The surfaces are made again from it.
     onChange: (v) => { console.log("[X0 Bot] ui: bundle " + v + " is kept; the next window made loads it"); if (surfaces) surfaces.reload(); },
+    // Never in the Mac App Store's copy (edition.js): its pages are the ones Apple reviewed.
+    off: () => !EDITION.fetchedPages,
   }));
 }
 
@@ -563,6 +568,16 @@ function checkForUpdate() {
   // Silent first: a build this copy can fetch and put in itself, at a quiet
   // moment, needs no notice at all. It hands back here (fallback) when it
   // gives up, and then the notices below speak as they always did.
+  // THE MAC APP STORE'S COPY is kept up to date by the App Store, and the site's build is never offered over it (a second
+  // copy, and one Apple did not review). Only a build the server requires is said, and it opens the App Store's updates.
+  if (EDITION.macStore) {
+    if (min && compareVersions(current, min) < 0 && requiredAnnounced !== min) {
+      requiredAnnounced = min;
+      notify(txt("desktop.notify.macStoreUpdateRequired", "This version of X0 Bot ({current}) is no longer supported. Click to update it in the App Store.", vars),
+        () => { shell.openExternal(MAC_STORE_UPDATES_LINK).catch(() => {}); });
+    }
+    return;
+  }
   let quiet = false;
   try { quiet = silentUpdate().offer(u); } catch { quiet = false; }
   if (quiet) return;
@@ -609,7 +624,7 @@ function silentUpdate() {
     platform: process.platform,
     version: () => app.getVersion(),
     canSelfUpdate: () => updater.canSelfUpdate(),
-    isStore: () => !!process.windowsStore,
+    isStore: () => EDITION.store,
     get: (url, o) => updater.netGet(url, o),
     prepare: (file, version) => updater.prepare(file, undefined, version),
     // The sign-in first: a renewal under way finishes and is saved, and none starts, before the installer can close this app
@@ -2724,6 +2739,8 @@ function runnerSwitch(on) {
 
 function setupRunner() {
   if (runner) return;
+  // Not in the Mac App Store's copy (edition.js): no runner is made, so nothing of it is online, in the tray or at work.
+  if (!EDITION.runner) return;
   runner = createRunner({
     userData: app.getPath("userData"), version: app.getVersion(), platform: process.platform, hostname: os.hostname(),
     state: (localState.runner = localState.runner && typeof localState.runner === "object" ? localState.runner : {}),
@@ -2928,6 +2945,9 @@ ipcMain.handle("app:env", (e) => {
     selfUpdate: updater.canSelfUpdate(),
     // Installed from the Microsoft Store, which keeps it up to date itself.
     store: !!process.windowsStore,
+    // Installed from the Mac App Store: kept up to date by it, and without what its sandbox and review take away
+    // (edition.js). Its own name, because `store` has always meant the Microsoft Store to the server.
+    macStore: EDITION.macStore,
     // A Store copy's update the Store will not put in by itself: the version waiting ("" when none). The window tells
     // the server, which draws the update card; its button asks the Store (app:installUpdate). Present at all only from a
     // main process that can ask.
@@ -3049,6 +3069,8 @@ let CAPTURING = false;
 ipcMain.handle("app:captureScreen", async (e) => {
   if (!fromApp(e)) return null;
   if (process.platform !== "darwin") return { unavailable: true };
+  // The Mac App Store's copy has no screenshot tool to run (edition.js): the window offers a picture from this computer.
+  if (!EDITION.screenshotTool) return { unavailable: true };
   let access = "unknown";
   try { access = systemPreferences.getMediaAccessStatus("screen"); } catch { /* an old macOS */ }
   if (access === "denied" || access === "restricted") return { unavailable: true, why: "screen" };
@@ -3128,6 +3150,11 @@ ipcMain.handle("app:installUpdate", async (e, u) => {
   // THE STORE'S COPY: never a file of ours over it. The Store is asked, in its own window over ours, and the app comes
   // back on the new version. A "no" there is the person's; anything else opens the Store on X0 Bot's page, at its
   // Update button, so the click always ends somewhere it can be done.
+  // THE MAC APP STORE'S COPY: the same rule, and the App Store's own list of updates is where the click ends.
+  if (EDITION.macStore) {
+    shell.openExternal(MAC_STORE_UPDATES_LINK).catch(() => {});
+    return { ok: false, reason: "opened" };
+  }
   if (process.windowsStore) {
     let r;
     try { r = await storeUpdate().request(); } catch (err) { r = { ok: false, reason: "failed" }; storeLog(`asked from the card: ${(err && err.message) || err}`); }
@@ -4048,10 +4075,11 @@ const localFiles = createLocalFiles({
   roots: () => null,
   // Where the system really keeps them: a Windows Desktop or Documents moved into OneDrive, a Mac's in iCloud Drive.
   // Pictures, Videos and Music too while desktop.files.moreFolders is on (the server's switch).
-  more: () => bool("desktop.files.moreFolders", true),
+  more: () => !EDITION.macStore && bool("desktop.files.moreFolders", true),
   // The rest of the home folder and the other drives, never their system or app parts (desktop.files.everywhere).
-  everywhere: () => bool("desktop.files.everywhere", true),
-  usual: () => ["downloads", "desktop", "documents", ...(bool("desktop.files.moreFolders", true) ? ["pictures", "videos", "music"] : [])].map((n) => { try { return app.getPath(n); } catch { return ""; } }).filter(Boolean),
+  // Never in the Mac App Store's copy, whose sandbox reaches Downloads and nothing else by path (edition.js).
+  everywhere: () => EDITION.filesEverywhere && bool("desktop.files.everywhere", true),
+  usual: () => (EDITION.usualFolders || ["downloads", "desktop", "documents", ...(bool("desktop.files.moreFolders", true) ? ["pictures", "videos", "music"] : [])]).map((n) => { try { return app.getPath(n); } catch { return ""; } }).filter(Boolean),
   // Its refusals' words: the server's labels (desktop.files.*), today's as the fallback.
   txt,
 });

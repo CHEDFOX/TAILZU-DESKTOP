@@ -100,6 +100,9 @@ directly; it is not fine for a public download page.
 
 ## macOS
 
+**The Mac App Store's copy is a separate build with its own certificates, workflow and rules: docs/mac-app-store.md.
+What follows is the website's `.dmg`.**
+
 **The app must be built on a Mac, signed, and notarized. There is no way
 around this and no way to do it from Linux.** Since Catalina, an unsigned or
 un-notarized app downloaded from the web is refused by Gatekeeper — not

@@ -1,0 +1,202 @@
+name: mac-store
+
+# THE MAC APP STORE'S COPY of X0 Bot: built, signed for the store, and sent to App Store Connect (TestFlight).
+#
+# It is a different build from the website's .dmg (build.yml): Electron's Mac App Store flavour, inside Apple's App
+# Sandbox, signed with the store's certificates and not notarized (the store reviews it instead). What that copy does
+# without, and why, is docs/mac-app-store.md; the switches are src/main/edition.js.
+#
+# IT NEVER RUNS BY ITSELF ON MAIN. Main is the website's release (build.yml), every push; a store build goes to Apple and
+# is reviewed, so it is asked for:
+#   - by hand: Actions -> mac-store -> Run workflow (tick "submit" to send it on to App Store Connect), or
+#   - by a push to the branch `mac-store` (always sent on), which is how a build is made from work not yet on main.
+#
+# ITS VERSION is the website build's: <major>.<minor> from package.json, then 1000 + the number of build.yml's latest run
+# on main, so the server reads a store copy and a website copy made from the same code as the same version (its
+# "this version is too old" is one number for both). Its build number is this workflow's own run number, which Apple needs
+# to rise with every upload.
+#
+# WHAT MUST BE SET FIRST (repo settings -> Secrets and variables -> Actions). Without any one of them the run stops at
+# its first step and names what is missing:
+#   secrets
+#     MAS_CERTS_P12_BASE64            ONE .p12, base64'd, holding BOTH store certificates with their private keys:
+#                                       "Apple Distribution: <team>"                  signs the app
+#                                       "3rd Party Mac Developer Installer: <team>"   signs the .pkg (the portal calls
+#                                                                                     it "Mac Installer Distribution")
+#                                     Neither is the "Developer ID Application" certificate build.yml uses.
+#     MAS_CERTS_PASSWORD              the password set on that export
+#     MAS_PROVISION_PROFILE_BASE64    the "Mac App Store Connect" provisioning profile for the bundle id, base64'd
+#     APPLE_API_KEY_P8, APPLE_API_KEY_ID, APPLE_API_ISSUER
+#                                     the App Store Connect API key build.yml already uses to notarize: here it uploads
+#   variables
+#     MAS_BUNDLE_ID                   the store copy's bundle id, the one the profile was made for. It is NOT package.json's
+#                                     appId unless the store listing is a separate app (docs/mac-app-store.md, "The listing").
+
+on:
+  workflow_dispatch:
+    inputs:
+      submit:
+        description: "Send the build to App Store Connect (TestFlight)"
+        type: boolean
+        default: false
+  push:
+    branches: [mac-store]
+
+concurrency:
+  group: mac-store
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci --ignore-scripts
+      - run: npm test
+
+  build:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Seconds, before anything is installed: a build that cannot be signed is not started.
+      - name: Everything a store build needs is set
+        env:
+          CERTS: ${{ secrets.MAS_CERTS_P12_BASE64 }}
+          CERTS_PASSWORD: ${{ secrets.MAS_CERTS_PASSWORD }}
+          PROFILE: ${{ secrets.MAS_PROVISION_PROFILE_BASE64 }}
+          API_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          BUNDLE_ID: ${{ vars.MAS_BUNDLE_ID }}
+        run: |
+          missing=""
+          [ -n "$CERTS" ] || missing="$missing secret:MAS_CERTS_P12_BASE64"
+          [ -n "$CERTS_PASSWORD" ] || missing="$missing secret:MAS_CERTS_PASSWORD"
+          [ -n "$PROFILE" ] || missing="$missing secret:MAS_PROVISION_PROFILE_BASE64"
+          [ -n "$BUNDLE_ID" ] || missing="$missing variable:MAS_BUNDLE_ID"
+          if [ "${{ github.event_name == 'push' || inputs.submit }}" = "true" ]; then
+            [ -n "$API_KEY" ] || missing="$missing secret:APPLE_API_KEY_P8"
+            [ -n "$API_KEY_ID" ] || missing="$missing secret:APPLE_API_KEY_ID"
+            [ -n "$API_ISSUER" ] || missing="$missing secret:APPLE_API_ISSUER"
+          fi
+          if [ -n "$missing" ]; then
+            echo "::error title=Not set::A Mac App Store build needs these, and they are not set:$missing. What each one is: the top of .github/workflows/mac-store.yml."
+            exit 1
+          fi
+          echo "All set. Bundle id: $BUNDLE_ID"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set the build's version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          # The website build's number (see the top of this file). If it cannot be asked, this run's own, far above
+          # anything the website has reached, so the copy is never read as too old.
+          N=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0].run_number' 2>/dev/null || true)
+          case "$N" in ''|*[!0-9]*) N=$((100000 + GITHUB_RUN_NUMBER)); echo "::warning::build.yml's last run could not be read; the version is this run's own ($N).";; esac
+          npm version "$BASE.$((1000 + N))" --no-git-tag-version --allow-same-version
+          echo "Version $(node -p "require('./package.json').version"), build $GITHUB_RUN_NUMBER"
+
+      - name: The store's certificates and profile
+        env:
+          CERTS: ${{ secrets.MAS_CERTS_P12_BASE64 }}
+          CERTS_PASSWORD: ${{ secrets.MAS_CERTS_PASSWORD }}
+          PROFILE: ${{ secrets.MAS_PROVISION_PROFILE_BASE64 }}
+        run: |
+          # Our own keychain, as build.yml makes one (electron-builder 24's own cannot be unlocked on macOS 15+).
+          KEYCHAIN="$RUNNER_TEMP/x0-store.keychain-db"
+          KC_PASS=$(openssl rand -base64 24)
+          security create-keychain -p "$KC_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KC_PASS" "$KEYCHAIN"
+          printf '%s' "$CERTS" | base64 -D > "$RUNNER_TEMP/store.p12"
+          security import "$RUNNER_TEMP/store.p12" -k "$KEYCHAIN" -P "$CERTS_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productbuild
+          rm -f "$RUNNER_TEMP/store.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          # Both must be there: the app's and the installer's. Said by name, since "no identity" from electron-builder
+          # half an hour later does not say which.
+          IDS=$(security find-identity -v "$KEYCHAIN")
+          echo "$IDS" | sed -E 's/^ *[0-9]+\) [0-9A-F]+ //'
+          echo "$IDS" | grep -Eq '"(Apple Distribution|3rd Party Mac Developer Application): ' || { echo "::error title=Certificate missing::MAS_CERTS_P12_BASE64 has no \"Apple Distribution\" certificate with its private key."; exit 1; }
+          echo "$IDS" | grep -q '"3rd Party Mac Developer Installer: ' || { echo "::error title=Certificate missing::MAS_CERTS_P12_BASE64 has no \"3rd Party Mac Developer Installer\" (Mac Installer Distribution) certificate with its private key."; exit 1; }
+          echo "CSC_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          printf '%s' "$PROFILE" | base64 -D > build/mas.provisionprofile
+          # The profile is for one bundle id and one team: said here, so a wrong one is seen before the build.
+          security cms -D -i build/mas.provisionprofile > "$RUNNER_TEMP/profile.plist"
+          echo "Profile: $(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist"), for $(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "$RUNNER_TEMP/profile.plist")"
+
+      - name: Build the store's .pkg
+        env:
+          BUNDLE_ID: ${{ vars.MAS_BUNDLE_ID }}
+        run: |
+          npm ci
+          npm run icon
+          npm run audiotap
+          npm run tzocr
+          npm run tzax
+          npm run tzkey
+          # --mac mas: Electron's Mac App Store flavour and the sandbox entitlements (package.json `mas`).
+          # appId: the store copy's own (MAS_BUNDLE_ID), over package.json's. notarize off: the store reviews it.
+          npx electron-builder --mac mas --universal --publish never \
+            -c.appId="$BUNDLE_ID" -c.buildVersion="$GITHUB_RUN_NUMBER" \
+            -c.mac.notarize=false -c.mac.extendInfo.ITSAppUsesNonExemptEncryption=false
+
+      # What Apple will read first. Each of these wrong is a refusal at upload, with a message that does not say where.
+      - name: Check what Apple will think of it
+        env:
+          BUNDLE_ID: ${{ vars.MAS_BUNDLE_ID }}
+        run: |
+          APP=$(find dist -maxdepth 3 -name "X0 Bot.app" -type d | head -1)
+          PKG=$(find dist -maxdepth 3 -name "*.pkg" | head -1)
+          [ -n "$APP" ] && [ -n "$PKG" ] || { echo "::error::No app or no .pkg was made."; exit 1; }
+          bad=0
+          ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")
+          [ "$ID" = "$BUNDLE_ID" ] || { echo "::error::The app's bundle id is $ID, not $BUNDLE_ID."; bad=1; }
+          codesign --verify --deep --strict "$APP" || { echo "::error::The app's signature does not verify."; bad=1; }
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q "com.apple.security.app-sandbox" || { echo "::error::The app is not sandboxed."; bad=1; }
+          # Our four programs: in the sandbox, and inheriting the app's.
+          for h in audiotap tzocr tzax tzkey; do
+            E=$(codesign -d --entitlements :- "$APP/Contents/Resources/$h" 2>/dev/null || true)
+            echo "$E" | grep -q "com.apple.security.app-sandbox" && echo "$E" | grep -q "com.apple.security.inherit" || { echo "::error::$h is not signed to inherit the app's sandbox."; bad=1; }
+          done
+          pkgutil --check-signature "$PKG" | head -n 6
+          pkgutil --check-signature "$PKG" | grep -q "3rd Party Mac Developer Installer" || { echo "::error::The .pkg is not signed with the installer certificate."; bad=1; }
+          echo "PKG=$PKG" >> "$GITHUB_ENV"
+          exit $bad
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X0-Bot-mac-store
+          path: ${{ env.PKG }}
+          if-no-files-found: error
+
+      - name: Send it to App Store Connect
+        if: ${{ github.event_name == 'push' || inputs.submit }}
+        env:
+          API_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          # altool looks for the key by its id in this folder.
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$API_KEY" > ~/.appstoreconnect/private_keys/AuthKey_"$API_KEY_ID".p8
+          set -o pipefail
+          if xcrun altool --upload-app --type macos --file "$PKG" --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER" 2>&1 | tee "$RUNNER_TEMP/upload.log"; then
+            echo "Sent. It appears under TestFlight in App Store Connect once Apple has processed it."
+          else
+            msg=$(grep -iE "error|invalid|missing|not found|unable|ITMS" "$RUNNER_TEMP/upload.log" | tail -n 6 | tr '\n' ' ' | cut -c1-900)
+            echo "::error title=App Store Connect refused it::${msg:-see the job log}"
+            rm -f ~/.appstoreconnect/private_keys/AuthKey_"$API_KEY_ID".p8
+            exit 1
+          fi
+          rm -f ~/.appstoreconnect/private_keys/AuthKey_"$API_KEY_ID".p8
