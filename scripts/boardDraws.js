@@ -9,7 +9,7 @@
 // Every case prints one line; the run fails if any case does. Pictures are kept in BOARD_DRAWS_DIR.
 
 const { app, BrowserWindow, ipcMain, screen, nativeImage } = require("electron");
-const { execFileSync } = require("child_process");
+const { execFile, execFileSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -70,12 +70,14 @@ function grab(r, name) {
   else execFileSync("import", ["-window", "root", "-crop", `${b.x - a.x}x${b.y - a.y}+${a.x}+${a.y}`, "+repage", file]);
   return nativeImage.createFromPath(file);
 }
-/** A real click at a DIP place; false where this machine has nothing to click with. */
-function click(x, y) {
+/** A real click at a DIP place; false where this machine has nothing to click with. Never waited for by blocking: this process is the app's,
+ *  and it hears where the mouse is only while it runs. */
+const runs = (cmd, args) => new Promise((ok, no) => execFile(cmd, args, (e) => (e ? no(e) : ok())));
+async function click(x, y) {
   const p = px(x, y);
-  if (process.platform === "win32") { ps("click", p.x, p.y); return true; }
+  if (process.platform === "win32") { await runs("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", handScript, "click", String(p.x), String(p.y)]); return true; }
   try {
-    execFileSync("xdotool", ["mousemove", String(p.x - 3), String(p.y), "sleep", "0.12", "mousemove", String(p.x), String(p.y), "sleep", "0.3", "click", "1"]);
+    await runs("xdotool", ["mousemove", String(p.x - 3), String(p.y), "sleep", "0.12", "mousemove", String(p.x), String(p.y), "sleep", "0.3", "click", "1"]);
     return true;
   } catch { return false; }
 }
@@ -137,13 +139,13 @@ app.whenReady().then(async () => {
     if (c.glass) {
       // Beside the drawing, where nothing is drawn: the app below has the click.
       const had = below;
-      if (click(b.x + 24, b.y + b.height - 40)) {
+      if (await click(b.x + 24, b.y + b.height - 40)) {
         await sleep(500);
         const through = below > had;
         // Its ×, where the page last said it takes clicks; pressed, the drawing goes.
         const at = xAt;
         mouse = { said: 0, on: 0 };
-        if (at) { click(b.x + at.x + at.w / 2, b.y + at.y + at.h / 2); await sleep(900); }
+        if (at) { await click(b.x + at.x + at.w / 2, b.y + at.y + at.h / 2); await sleep(900); }
         const gone = !win.isVisible();
         took = through && !!at && gone;
         clicks = `; a click beside it ${through ? "reaches the app below" : "is LOST"}; its × ${gone ? "puts it away" : "does NOTHING"} (at ${at ? `${Math.round(at.x)},${Math.round(at.y)} ${Math.round(at.w)}x${Math.round(at.h)}` : "?"}; the page heard ${mouse.said} moves, ${mouse.on} on it)`;
