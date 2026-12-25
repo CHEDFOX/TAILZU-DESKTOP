@@ -297,7 +297,7 @@ test("slash commands: the list, /help, an unknown one, /status, /clear starts a 
     await run.waitFor("Xode · ana/storefront");
     run.type("/");
     await run.waitFor("/exit     leave (or /quit)");
-    for (const n of ["/help", "/clear", "/plan", "/diff", "/status", "/stop", "/login", "/logout", "/exit"]) assert.ok(run.output.includes(n), n);
+    for (const n of ["/help", "/clear", "/plan", "/localize", "/diff", "/status", "/stop", "/login", "/logout", "/exit"]) assert.ok(run.output.includes(n), n);
     run.type("/frobnicate");
     await run.waitFor("Unknown command. /help lists them.");
     run.type("/diff");
@@ -321,6 +321,31 @@ test("slash commands: the list, /help, an unknown one, /status, /clear starts a 
     const [a, b] = says(t.server);
     assert.notStrictEqual(a.body.thread, b.body.thread);
     assert.strictEqual(b.body.text, "second thread");
+  } finally {
+    await t.close();
+  }
+});
+
+test("/localize goes to Xode as it was typed, without what a ! command left, and its plan is offered", async () => {
+  const t = await setup({ script: SHORT, stepMs: 20 });
+  try {
+    const run = runCli([], { server: t.server, home: t.home });
+    await run.waitFor("Xode · ana/storefront");
+    run.type("!echo hello");
+    await run.waitFor("attached to your next message");
+    run.type("/localize Hindi, es: only settings");
+    await run.waitFor("Start this plan?");
+    run.type("2");
+    await run.waitFor("❯ No");
+    run.type("thanks");
+    await run.waitForNext("Start this plan?");
+    run.type("2");
+    await run.waitForNext("❯ No");
+    run.type("/quit");
+    assert.strictEqual((await run.done).code, 0);
+    const [a, b] = says(t.server);
+    assert.strictEqual(a.body.text, "/localize Hindi, es: only settings");
+    assert.match(b.body.text, /I ran: echo hello[\s\S]*thanks$/);
   } finally {
     await t.close();
   }

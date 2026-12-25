@@ -149,9 +149,9 @@ async function runSession(o) {
     if (r === 0 && !leaving) await approve(p);
   }
 
-  /** Sends what is to go with a message, and forgets it once sent. */
+  /** Sends what is to go with a message, and forgets it once sent. A command goes alone, or the server would not see it as one: they wait for the next message. */
   async function sending(text, send) {
-    const kept = attachments;
+    const kept = text.startsWith("/") ? [] : attachments;
     const r = await send(withAttachments(text, kept));
     attachments = attachments.filter((a) => !kept.includes(a));
     return r;
@@ -277,7 +277,7 @@ async function runSession(o) {
 
   async function handle(text) {
     const t = text.trim();
-    if (t.startsWith("/")) return slash(t);
+    if (t.startsWith("/") && !parseSlash(t).sends) return slash(t);
     if (t.startsWith("!")) return shell(t.slice(1).trim());
     if (job && !job.over) return work(text.trim());
     return say(text.trim());
