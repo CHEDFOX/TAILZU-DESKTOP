@@ -12,6 +12,10 @@ on:
         description: Only what Ask draws on the screen
         type: boolean
         default: false
+      voice_only:
+        description: Only whether "hey Blip" opens Ask
+        type: boolean
+        default: false
 jobs:
   windows:
     runs-on: windows-latest
@@ -23,7 +27,7 @@ jobs:
           node-version: 20
       - run: npm ci
       - name: Look for Blip on the screen
-        if: ${{ !inputs.drawing_only }}
+        if: ${{ !inputs.drawing_only && !inputs.voice_only }}
         continue-on-error: true
         run: |
           foreach ($occ in @("0", "1")) {
@@ -37,6 +41,7 @@ jobs:
       # What Ask draws (scripts/boardDraws.js), with the window's shape as it was and without it (desktop.surfaces.shape, the
       # server's): seen, everything round it left alone, the click beside it the app's below, and its × closing it.
       - name: Look for a drawing on the screen
+        if: ${{ !inputs.voice_only }}
         continue-on-error: true
         run: |
           foreach ($scale in @("1", "1.5")) { foreach ($shape in @("true", "false")) {
@@ -47,6 +52,18 @@ jobs:
             Write-Output "== scale $scale, desktop.surfaces.shape $shape"
             Get-Content "$env:BOARD_DRAWS_DIR\board-draws.log"
           } }
+      # The whole app, called by voice (scripts/voiceCalls.js): as released on main, and as it is here.
+      - name: Call Blip by voice
+        if: ${{ !inputs.drawing_only }}
+        continue-on-error: true
+        run: |
+          git fetch -q --depth 1 origin main
+          git worktree add -q "$env:RUNNER_TEMP\released" FETCH_HEAD
+          New-Item -ItemType Junction -Path "$env:RUNNER_TEMP\released\node_modules" -Target "$PWD\node_modules" | Out-Null
+          Write-Output "== as released"
+          node scripts/voiceCalls.js "$env:RUNNER_TEMP\released"
+          Write-Output "== as it is here"
+          node scripts/voiceCalls.js .
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -958,6 +958,9 @@ function loadConfig() {
     // The pill at the foot of the screen: dictation's state, where you are
     // looking, instead of a tray icon you cannot see.
     pill: flag(file.pill, bool("desktop.pill.default", true)),
+    // "Wake on your voice" (dictation/wake): the person's own yes, and nothing else's. Left out here, the switch was saved
+    // and never read back, so no microphone was ever opened for a call.
+    wake: file.wake === true,
     // Tailzu Code on this computer (README): the Docker image for "Run in a container", and the name this computer is listed under.
     runnerImage: typeof file.runnerImage === "string" ? file.runnerImage.trim() : "",
     runnerName: typeof file.runnerName === "string" ? file.runnerName.trim().slice(0, 80) : "",
