@@ -46,6 +46,25 @@
     const a = K.num("desktop.board.area", 0.68);
     bridge.bounds({ x: d.work.x, y: d.work.y, width: Math.round(d.work.width * a), height: d.work.height });
   }
+  // AT REST ON WINDOWS IT IS SMALL, NOT HIDDEN. A window of ours hidden there and shown again hears the pointer move and never
+  // hears it press, so from the second drawing on its × did nothing (scripts/boardDraws.js, on a real Windows). One clear
+  // pixel that takes no click is kept instead; opened, it has its full size again at once, before the window's own word of it.
+  const KEPT = /Windows/i.test(navigator.userAgent);
+  let small = false;
+  function rest() {
+    const d = displays.find((x) => x.primary) || displays[0];
+    if (!KEPT || !d || !K.bool("desktop.board.kept", true)) { bridge.show(false); return; }
+    small = true;
+    bridge.bounds({ x: d.work.x, y: d.work.y, width: 1, height: 1 });
+  }
+  function grow() {
+    if (!small) return;
+    small = false;
+    fit();
+    const d = displays.find((x) => x.primary) || displays[0];
+    W = Math.round(d.work.width * K.num("desktop.board.area", 0.68)); H = d.work.height;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  }
   function place() {
     const x = Math.round(W * K.num("desktop.board.left", 0.06)), y = Math.round(H * K.num("desktop.board.top", 0.07));
     const w = Math.round(W * K.num("desktop.board.width", 0.84)), h = Math.round(H * K.num("desktop.board.height", 0.86));
@@ -185,6 +204,7 @@
       if (B.glass) B.till = setTimeout(close, Math.max(5000, K.num("desktop.board.glassMs", 600000)));
       B.on = true; B.at = now(); B.offAt = 0; B.t0 = 0; B.marks = []; B.seq += 1;
       B.title = typeof d.title === "string" ? d.title.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+      grow();
       place();
       bridge.show(true);
     }
@@ -215,6 +235,7 @@
   function close() {
     for (const t of B.timers.splice(0)) clearTimeout(t);
     clearTimeout(B.till);
+    clearTimeout(onAt); onAt = null;
     if (!B.on) return;
     B.on = false; B.offAt = now();
     tellBlip(null);
@@ -248,7 +269,7 @@
     if (!B.on && !B.offAt) return;
     const inMs = K.num("desktop.board.inMs", 380), outMs = K.num("desktop.board.outMs", 260);
     const k = B.on ? (reduced() ? 1 : clamp((t - B.at) / inMs)) : clamp(1 - (t - B.offAt) / outMs);
-    if (!B.on && k <= 0) { B.offAt = 0; B.marks = []; bridge.show(false); return; }
+    if (!B.on && k <= 0) { B.offAt = 0; B.marks = []; rest(); return; }
     const e = k * k * (3 - 2 * k);
     // The app's look (bots.app, as Ask's card follows it): white paper and ink; else the slate and its amber.
     const bots = K.bool("bots.app", false);
@@ -377,7 +398,15 @@
     try { bridge.shape(B.on && c ? [{ x: c.x, y: c.y, w: c.w, h: c.h }] : []); } catch { /* no shapes here */ }
   }
   const onX = (e) => { const c = B.close; return B.on && c && e.clientX >= c.x && e.clientX <= c.x + c.w && e.clientY >= c.y && e.clientY <= c.y + c.h; };
-  window.addEventListener("mousemove", (e) => { try { bridge.mouse(onX(e)); } catch { /* shapes instead */ } });
+  // A press Windows never brings (above): the pointer kept on the × for a moment says the same.
+  let onAt = null;
+  window.addEventListener("mousemove", (e) => {
+    const on = onX(e);
+    try { bridge.mouse(on); } catch { /* shapes instead */ }
+    if (!on || !KEPT) { clearTimeout(onAt); onAt = null; return; }
+    if (onAt === null) { const seq = B.seq; onAt = setTimeout(() => { onAt = null; if (B.on && B.seq === seq) close(); }, Math.max(300, K.num("desktop.board.restOnXMs", 1500))); }
+  });
+  document.addEventListener("mouseleave", () => { clearTimeout(onAt); onAt = null; });
   window.addEventListener("mousedown", (e) => { if (onX(e)) close(); });
 
   // ---- what the app and its pages tell it ------------------------------------------------------------------------
@@ -387,14 +416,13 @@
     if (!m) return;
     if (m.type === "hello") {
       displays = Array.isArray(m.displays) ? m.displays : [];
-      fit();
-      size();
+      if (small) rest(); else { fit(); size(); }
       hello();
       clearInterval(helloTimer);
       helloTimer = setInterval(hello, 120000);
       return;
     }
-    if (m.type === "displays") { displays = Array.isArray(m.displays) ? m.displays : []; fit(); size(); return; }
+    if (m.type === "displays") { displays = Array.isArray(m.displays) ? m.displays : []; if (small) rest(); else { fit(); size(); } return; }
     if (m.type === "event" && m.name === "ask" && m.data && m.data.shown === false) { if (!B.glass) close(); return; }
     if (m.type === "note" && m.data) command(m.data);
   });
