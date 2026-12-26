@@ -87,6 +87,8 @@ const SITES = {
   "stack overflow": "https://stackoverflow.com/",
 };
 const SITE_URLS = new Set(Object.values(SITES));
+/** Every word of those names: "netflix", "google", "drive". */
+const SITE_WORDS = new Set(Object.keys(SITES).flatMap((n) => n.split(" ")));
 
 /** The names to ask the driver for, in order: the name as said, then what it is installed as. */
 function appCandidates(name, platform) {
@@ -107,4 +109,4 @@ function siteFor(name) {
   return Object.hasOwn(SITES, k) ? SITES[k] : null;
 }
 
-module.exports = { appCandidates, siteFor, SITE_URLS };
+module.exports = { appCandidates, siteFor, SITE_URLS, SITE_WORDS };

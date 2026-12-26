@@ -91,7 +91,7 @@ const { sameWindow, ocrElements, pictureRegion, hasBytes, byteSize } = require("
 const { wantsClip, isCall, PLAYERS } = require("./video.js");
 const { resolveMark, picturePoint } = require("./marks.js");
 const { describeChange, focusMoved, focusLandedOn, titleOf } = require("./changes.js");
-const { maxRisk, sameApp, classifyRisk, askedRisk } = require("./risk.js");
+const { maxRisk, sameApp, classifyRisk, askedRisk, lineAfter } = require("./risk.js");
 const { actionLine, fingerprint, confirmText, acting } = require("./actions.js");
 const { makePost } = require("./stream.js");
 const { needsWhole } = require("../../context/pageRead.js");
@@ -1402,7 +1402,7 @@ function createAgent(deps) {
       return null;
     }
 
-    const mine = classifyRisk(a, run.snapshot, { startApp: startApps(run), said: saidSoFar(run), trusted: run.trusted === true, confirmOpen: bool("desktop.agent.confirmOpen", false) });
+    const mine = classifyRisk(a, run.snapshot, { startApp: startApps(run), said: saidSoFar(run), trusted: run.trusted === true, line: run.line, confirmOpen: bool("desktop.agent.confirmOpen", false) });
     // ASKED FOR ALREADY, the server's side too. A server that was not told the run is trusted (no flow yet) marks every send and
     // every press on a web page "confirm"; what they asked for in so many words, by the rules here, is their yes to that. One that
     // does know (flowTrust) has the same rules, and its word stands. "always" stands whoever says it.
@@ -1456,6 +1456,7 @@ function createAgent(deps) {
     // From here the screen may change, and the picture taken at Alt twice
     // shows one that may no longer be there.
     run.acted = true;
+    run.line = lineAfter(a, run.snapshot, run.line);
     const r = await race(run, perform(run, a));
     if (!alive(run)) return null;
     // Give the app a moment to redraw before reading it again: a menu takes
@@ -2357,7 +2358,7 @@ function createAgent(deps) {
       over: false, started: false, stop: "",
       app: clip(squash(o.app), 60), firstApp: "", privateWindow: !!o.privateWindow,
       snapshot: { ok: false, error: "not read yet", elements: [] }, frames: new Map(), byId: new Map(),
-      mode: null, step: 0, history: [], thread: thread.slice(-threadMax()), answer: "", goal: "", said: "", fresh: false, pageSent: false, lastHeard: "", seen: new Map(),
+      mode: null, step: 0, history: [], thread: thread.slice(-threadMax()), answer: "", goal: "", said: "", line: "", fresh: false, pageSent: false, lastHeard: "", seen: new Map(),
       plan: null, planDone: 0, job: null, deadline: 0, deadlineTimer: null, snapPromise: null, lookPromise: null, pagePromise: null,
       pointer, look: null, snapSeen: null, lookSeen: null, previewCache: null, previewKey: "", tentative: false,
       acted: false, pictureSent: false, permit: "", pictureFrame: null, marks: 0, says: 0,
