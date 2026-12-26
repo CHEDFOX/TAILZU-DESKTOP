@@ -82,7 +82,7 @@ const frontApp = require("../../context/frontApp.js");
 const resolver = require("../resolver.js");
 const localFiles = require("../localfiles.js");
 const { TEXT } = require("./text.js");
-const { safeOpenUrl, openableUrl } = require("./openLink.js");
+const { safeOpenUrl, openablePage } = require("./openLink.js");
 const { appCandidates, siteFor } = require("./apps.js");
 const { isTaskRoute, CARD_BUTTONS, approvalOf } = require("./approval.js");
 const { str, squash, clip, errText, isFrame, elementsOf, focusedOf, within, sleep, WEB_APPS } = require("./helpers.js");
@@ -1293,11 +1293,11 @@ function createAgent(deps) {
   /**
    * OPEN, BY ITS ADDRESS: a web page as one step of a run ("search Google for flights" is its results page, "open
    * github.com/x" that page), in their browser, brought to the front, and the run goes on from it. Only a page
-   * openableUrl allows: the known sites and hand-offs, a site's own search, or a site they named themselves. Anything
+   * openablePage allows: the known sites and hand-offs, a site's own search, or a site they named themselves. Anything
    * else is tried as the site's name, the way an older server's OPEN would have come.
    */
   async function openPage(run, url, name) {
-    const page = openableUrl(url, saidSoFar(run));
+    const page = openablePage(url, saidSoFar(run))?.url;
     if (page && typeof d.open === "function") {
       try { if ((await d.open(page)) !== false) return { ok: true, page: true }; } catch (e) { log(`agent ${run.tag}: page open failed: ${errText(e)}`); }
       return { ok: false, error: "open failed" };
@@ -1407,12 +1407,15 @@ function createAgent(deps) {
     // every press on a web page "confirm"; what they asked for in so many words, by the rules here, is their yes to that. One that
     // does know (flowTrust) has the same rules, and its word stands. "always" stands whoever says it.
     const serverRisk = run.trusted === true && !run.flowTrust && a.risk === "confirm" && mine === "free" ? "free" : a.risk;
-    const risk = maxRisk(maxRisk(serverRisk, mine), bool("desktop.agent.confirmAll", false) ? "confirm" : "free");
+    // A page that is not plainly the site they meant: they see its address first.
+    const page = a.kind === "open" && a.url ? openablePage(str(a.url), saidSoFar(run)) : null;
+    const doubtful = !!page && !page.sure;
+    const risk = maxRisk(maxRisk(serverRisk, mine), doubtful || bool("desktop.agent.confirmAll", false) ? "confirm" : "free");
 
     if (frame) tell(run, "point", frame);
     if (risk !== "free") {
       log(`agent ${run.tag}: ${verb} needs a yes (${risk}; server said ${clip(str(a.risk), 10) || "nothing"})`);
-      const yes = await confirm(run, confirmText(a, target), risk);
+      const yes = await confirm(run, doubtful ? `Open ${clip(page.url.replace(/^https:\/\/(?:www\.)?/, ""), 200)}?` : confirmText(a, target), risk);
       if (!alive(run)) return null;
       if (!yes) {
         pushHistory(run, { said, did, result: "declined" });
