@@ -236,13 +236,36 @@ const bootPath = path.join(app.getPath("userData"), "bootstrap.json");
 // which update it has already announced.
 const localStatePath = path.join(app.getPath("userData"), "desktop-state.json");
 
+// AN ERROR NOBODY CAUGHT DOES NOT END THE APP. Electron would show its own dialog for it, with the stack, and leave a process
+// whose dictation half works. It is written down and the app goes on. What a job was running is stopped first, by the runner's
+// own hook (installProcessHooks).
+// From the moment the app is ready: one before that means it cannot start, which Electron says.
+app.whenReady().then(() => {
+  process.on("uncaughtException", (err) => { console.error("[uncaught]", (err && err.stack) || err); });
+  process.on("unhandledRejection", (err) => { console.error("[unhandled rejection]", (err && err.stack) || err); });
+}).catch(() => {});
+
+/** Written beside and renamed over, so a crash or a power cut half way leaves the old file and never half of a new one. */
+function writeWhole(p, text) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const part = p + "." + process.pid + ".tmp";
+  try {
+    fs.writeFileSync(part, text);
+    fs.renameSync(part, p);
+  } catch (err) {
+    try { fs.rmSync(part, { force: true }); } catch { /* never written */ }
+    throw err;
+  }
+}
+/** A settings file is an object; anything else in it (null, a list, a number) reads as empty. */
+const asObject = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+
 function readJson(p) {
   try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; }
 }
 function writeJson(p, v) {
   try {
-    fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.writeFileSync(p, JSON.stringify(v, null, 2));
+    writeWhole(p, JSON.stringify(v, null, 2));
   } catch { /* a cache that will not persist still works for this run */ }
 }
 
@@ -268,7 +291,7 @@ setKnobs(BOOT);
   if (on.length) app.commandLine.appendSwitch("enable-features", on.join(","));
   if (bool("desktop.startup.noGpu", false)) { try { app.disableHardwareAcceleration(); } catch { /* already started */ } }
 })();
-const localState = readJson(localStatePath) || {};
+const localState = asObject(readJson(localStatePath));
 function saveLocalState() { writeJson(localStatePath, localState); }
 // What older copies kept and nothing reads any more, dropped on the first launch so nothing stale stays on disk: the folders Ask
 // could use, picked in a Settings row that is gone (Ask works in the usual folders: Downloads, Desktop and Documents), and whether
@@ -873,7 +896,7 @@ function oneKeyFirstDefault() {
 function loadConfig() {
   let file = {};
   try {
-    file = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    file = asObject(JSON.parse(fs.readFileSync(configPath, "utf8")));
   } catch (err) {
     // Distinguish "no config yet" (fine — env/defaults) from "config EXISTS but
     // is broken JSON" — silently falling back to defaults on a typo made a
@@ -919,7 +942,7 @@ function loadConfig() {
     askKey: typeof file.askKey === "string" ? file.askKey : undefined,
     // The tone the tray shows while signed out. Dictation is not sent a tone:
     // it writes in the account's (see startRecording). Same ids as the app.
-    tone: (file.tone || str("desktop.tone.default", "none")).toLowerCase(),
+    tone: String(file.tone || str("desktop.tone.default", "none")).toLowerCase(),
     // Live captions: stream audio and show partials in an overlay while talking.
     live: flag(file.live, bool("desktop.live.default", false)),
     // Flush on a pause instead of ending on one. A thinking pause and a
@@ -991,11 +1014,10 @@ function reloadConfigFromKnobs() {
 /** Merge a patch into config.json and reload cfg (tray writes settings here). */
 function saveConfig(patch) {
   let file = {};
-  try { file = JSON.parse(fs.readFileSync(configPath, "utf8")); } catch { /* start fresh */ }
+  try { file = asObject(JSON.parse(fs.readFileSync(configPath, "utf8"))); } catch { /* start fresh */ }
   Object.assign(file, patch);
   try {
-    fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    fs.writeFileSync(configPath, JSON.stringify(file, null, 2));
+    writeWhole(configPath, JSON.stringify(file, null, 2));
   } catch { /* read-only disk — keep in-memory value */ }
   configError = null;
   cfg = loadConfig();

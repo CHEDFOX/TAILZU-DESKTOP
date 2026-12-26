@@ -153,7 +153,8 @@ function createPreview(o) {
       if (exited) return fail("The dev server stopped (exit " + (exited.code === null || exited.code === undefined ? exited.signal : exited.code) + ") before it answered." + tail());
       // The newest port it printed first, then the one that was named, then the one it was told to use.
       const cands = [];
-      for (const p of detectPorts(hold.out).reverse()) if (!cands.includes(p)) cands.push(p);
+      // In a container only the published ports are its own: any other it prints would be a program of this computer's.
+      if (!inBox) for (const p of detectPorts(hold.out).reverse()) if (!cands.includes(p)) cands.push(p);
       if (Number(m.port) > 0 && !cands.includes(Number(m.port))) cands.push(Number(m.port));
       if (!cands.includes(chosen)) cands.push(chosen);
       for (const port of cands) {

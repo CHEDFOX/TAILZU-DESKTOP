@@ -470,9 +470,14 @@ function psProcess() {
       try { done(JSON.parse(line)); } catch { done(null); }
     }
   });
-  const fail = () => { ps = null; while (psWaiting.length) psWaiting.shift()(null); };
+  const mine = ps;
+  // One that has been replaced already answers for nobody.
+  const fail = () => { if (ps && ps !== mine) return; ps = null; while (psWaiting.length) psWaiting.shift()(null); };
   ps.on("exit", fail);
   ps.on("error", fail);
+  // A pipe that breaks says so as an event of its own, and one nobody listens to ends the app.
+  ps.stdin.on("error", fail);
+  ps.stdout.on("error", fail);
   return ps;
 }
 function psAsk(q) {

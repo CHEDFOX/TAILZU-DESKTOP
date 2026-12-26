@@ -10,14 +10,18 @@
 "use strict";
 
 const childProcess = require("child_process");
+const { programPath } = require("./which.js");
 
 const PASS = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SystemRoot", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR"];
+
+/** The token is sent to GitHub and to nowhere a redirect or a submodule may lead. */
+const HEADER_KEY = "http.https://github.com/.extraHeader";
 
 /** `x-access-token:<token>` as HTTP Basic, the way GitHub takes an App's installation token. */
 const basicHeader = (token) => "Authorization: Basic " + Buffer.from("x-access-token:" + token).toString("base64");
 
 /**
- * The environment for one git process. `token`, if given, rides as `http.extraHeader` through GIT_CONFIG_COUNT (git 2.31 and
+ * The environment for one git process. `token`, if given, rides as an `extraHeader` for github.com through GIT_CONFIG_COUNT (git 2.31 and
  * newer); `argvHeader` is for an older git, which has to be told on the command line (see run()).
  */
 function gitEnv({ real = process.env, loginPath, home, token, platform = process.platform }) {
@@ -26,7 +30,7 @@ function gitEnv({ real = process.env, loginPath, home, token, platform = process
   for (const k of PASS) if (typeof real[k] === "string" && real[k]) env[k] = real[k];
   if (token) {
     env.GIT_CONFIG_COUNT = "1";
-    env.GIT_CONFIG_KEY_0 = "http.extraHeader";
+    env.GIT_CONFIG_KEY_0 = HEADER_KEY;
     env.GIT_CONFIG_VALUE_0 = basicHeader(token);
   }
   return env;
@@ -46,9 +50,9 @@ function createGit({ execFile = childProcess.execFile, real = process.env, home,
     const env = Object.assign(gitEnv({ real, loginPath, home, token: version && version.older ? "" : o.token, platform }), o.extraEnv || {});
     let full = SAFE.concat(args);
     // An old git cannot take the header through the environment: it goes on the command line for that one call.
-    if (o.token && version && version.older) full = ["-c", "http.extraHeader=" + basicHeader(o.token)].concat(full);
+    if (o.token && version && version.older) full = ["-c", HEADER_KEY + "=" + basicHeader(o.token)].concat(full);
     return new Promise((resolve) => {
-      const child = execFile("git", full, { cwd: o.cwd, env, timeout: o.timeoutMs || 300000, maxBuffer: o.maxBuffer || 64 * 1024 * 1024, encoding: "utf8", windowsHide: true }, (err, stdout, stderr) => {
+      const child = execFile(programPath("git", loginPath, platform), full, { cwd: o.cwd, env, timeout: o.timeoutMs || 300000, maxBuffer: o.maxBuffer || 64 * 1024 * 1024, encoding: "utf8", windowsHide: true }, (err, stdout, stderr) => {
         const code = err ? (typeof err.code === "number" ? err.code : err.killed ? 124 : 127) : 0;
         resolve({ code, stdout: String(stdout || ""), stderr: String(stderr || ""), error: err && err.code === "ENOENT" ? "git is not installed" : err && err.killed ? "git took too long" : "" });
       });

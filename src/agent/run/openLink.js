@@ -130,7 +130,12 @@ function openableUrl(raw, said) {
   const words = String(said || "").toLowerCase();
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
   const word = hostWord(host);
-  const named = words.includes(host) || (word.length >= 3 && new RegExp(`(?:^|[^\\p{L}\\p{N}])${word.replace(/[-]/g, "[- ]?")}(?:$|[^\\p{L}\\p{N}])`, "u").test(words));
+  // Their word for a site is its own .com, or the front page of its other endings, and never a link with a query: "open slack"
+  // is no leave for slack.evil.example, nor for a link that carries what is on the screen away.
+  const labels = host.split(".");
+  const plain = !u.search && !u.hash && (labels.at(-1) === "com" ? labels.at(-2) === word : labels.length === 2 && u.pathname === "/");
+  const addressed = new RegExp(`(?:^|[^\\p{L}\\p{N}.-])(?:www\\.)?${host.replace(/[.]/g, "\\.")}(?![\\p{L}\\p{N}-]|\\.[\\p{L}\\p{N}])`, "u").test(words);
+  const named = addressed || (plain && word.length >= 3 && new RegExp(`(?:^|[^\\p{L}\\p{N}])${word.replace(/[-]/g, "[- ]?")}(?:$|[^\\p{L}\\p{N}])`, "u").test(words));
   return named ? u.href : null;
 }
 

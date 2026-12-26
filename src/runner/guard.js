@@ -59,7 +59,7 @@ function parseCommand(src) {
     if (!word) return;
     const w = { text: word.text, dynamic: word.dynamic, quoted: word.quoted };
     word = null;
-    if (heredocNext) { pendingHeredocs.push({ delim: w.text, strip: heredocNext.strip }); heredocNext = null; }
+    if (heredocNext) { pendingHeredocs.push({ delim: w.text, strip: heredocNext.strip, stage }); heredocNext = null; }
     if (stage.redirOpen) { stage.redirs.push({ op: stage.redirOpen, target: w }); stage.redirOpen = null; }
     else stage.words.push(w);
   };
@@ -107,15 +107,18 @@ function parseCommand(src) {
     if (c === "\n") {
       endPipeline();
       i += 1;
-      // A here-document's body is data: skip it up to its delimiter.
+      // A here-document's body is data, read past up to its delimiter and kept with its stage: a shell may be told to run it.
       for (const h of pendingHeredocs) {
+        const body = [];
         while (i < n) {
           let e = s.indexOf("\n", i);
           if (e < 0) e = n;
           const line = s.slice(i, e).replace(/\r$/, "");
           i = Math.min(n, e + 1);
           if ((h.strip ? line.replace(/^\t+/, "") : line) === h.delim) break;
+          body.push(line);
         }
+        h.stage.heredoc = body.join("\n");
       }
       pendingHeredocs = [];
       continue;
@@ -618,12 +621,16 @@ const ONLY_PUBLISH = new Set(["surge", "gh-pages", "release-it", "semantic-relea
 const PUBLISH_SCRIPTS = new Set(["publish", "deploy", "release:publish", "publish:all", "deploy:prod", "deploy:production", "ship"]);
 const SCRIPT_RUNNERS = new Set(["npm", "pnpm", "yarn", "bun"]);
 
+const RUNS_FROM_CONFIG = /^alias\.[^=]+=\s*(?:!|push\b|send-pack\b|credential\b)/i;
+
 function publishProblem(cmd) {
   const { name } = cmd;
   const args = cmd.args;
   if (name === "git") {
     // git [global options] <subcommand>: -C <dir> and -c <k=v> take a value.
     const sub = positionals(args, 1, new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix"]))[0] || "";
+    // An alias given on the line (`git -c alias.x='!cmd' x`) or a config that names a program is a command this cannot read.
+    if (args.some((a, k) => (args[k - 1] && args[k - 1].text === "-c" && RUNS_FROM_CONFIG.test(a.text)))) return refuse("push", "push");
     if (sub === "push" || sub === "send-pack" || sub === "receive-pack") {
       return refuse("push", "push");
     }
@@ -724,6 +731,7 @@ function walk(src, depth, out) {
         else {
           const k = cmd.args.findIndex((a) => /^-[a-zA-Z]*c$/.test(a.text) || /^-command$/i.test(a.text));
           if (k >= 0 && cmd.args[k + 1]) texts.push(cmd.args[k + 1].text);
+          else texts.push(...stdinPrograms(cmd, stage, pipeline[idx - 1]));
         }
         for (const t of texts) if (t.trim()) walk(t, depth + 1, out);
       }
@@ -745,6 +753,18 @@ function readsProgramFromStdin(cmd) {
   if (a.some((x) => /^-[a-zA-Z]*[ecmp]$/.test(x) || x === "--eval" || x === "--command" || x === "--print")) return false;
   const files = a.filter((x) => !isOption(x));
   return files.length === 0 || a.includes("-");
+}
+
+/** The program text a shell or an interpreter is fed on its standard input, where the line itself says it: `sh <<EOF`, `sh <<< "..."`, `echo "..." | sh`. */
+function stdinPrograms(cmd, stage, before) {
+  if (!(SHELLS.has(cmd.name) || INTERPRETERS.has(cmd.name)) || !readsProgramFromStdin(cmd)) return [];
+  const out = [];
+  if (stage.heredoc) out.push(stage.heredoc);
+  for (const r of stage.redirs) if (r.op === "<<<") out.push(r.target.text);
+  const said = before && commandOf(before.words);
+  if (said && (said.name === "echo" || said.name === "printf")) out.push(said.args.filter((a) => a.quoted || !isOption(a.text)).map((a) => a.text.replace(/\\n/g, "\n")).join(" "));
+  if (said && said.name === "cat" && before.heredoc) out.push(before.heredoc);
+  return out;
 }
 
 /** A word that is the program itself, given as a substitution of something downloaded (`bash <(curl ...)`, `eval "$(curl ...)"`). */
@@ -865,7 +885,7 @@ function checkCommand(command, o) {
     const { name } = cmd;
 
     if (CREDENTIAL_TOOLS.has(name)) return refuse("secret_read", "credential_tool", { cmd: name });
-    for (const code of inlinePrograms(cmd)) if (programReadsSecret(code, here)) return refuse("secret_read", "secret_read", { path: code.slice(0, 80) });
+    for (const code of inlinePrograms(cmd).concat(INTERPRETERS.has(name) ? stdinPrograms(cmd, stage, pipeline[idx - 1]) : [])) if (programReadsSecret(code, here)) return refuse("secret_read", "secret_read", { path: code.slice(0, 80) });
 
     if (SUDO.has(name)) return refuse("sudo", "sudo", { cmd: name });
     if (POWER.has(name) || /^mkfs\./.test(name) || (name === "diskutil" && cmd.args.some((a) => /^(erase|partition|reformat|zero|secure)/i.test(a.text)))) {

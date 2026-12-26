@@ -33,6 +33,19 @@ function overlayPathOk(p) {
 
 const inside = (root, p, sep) => p === root || p.startsWith(root + sep);
 
+/** Does the nearest folder of `target` that exists lead to a place inside `root`? Asked before any folder is made. */
+function leadsInside(root, target, fs) {
+  let dir = nodePath.dirname(target);
+  for (;;) {
+    try { return inside(root, fs.realpathSync(dir), nodePath.sep); } catch { /* not there: its parent */ }
+    // A link to nothing is not "not there": a folder made through it would be made wherever it points.
+    try { if (fs.lstatSync(dir).isSymbolicLink()) return false; } catch { /* nothing at that name */ }
+    const up = nodePath.dirname(dir);
+    if (up === dir) return false;
+    dir = up;
+  }
+}
+
 /**
  * Lays the files over the checkout: text written, or the file removed when its content is null. A path that is not allowed, or
  * whose folder is, or leads through, a symlink out of the checkout, is skipped. Returns { written, removed, skipped: [path] }.
@@ -53,6 +66,7 @@ function applyOverlay(files, cwd, fs = nodeFs) {
         out.removed += 1;
         continue;
       }
+      if (!leadsInside(root, target, fs)) { out.skipped.push(p); continue; }
       fs.mkdirSync(nodePath.dirname(target), { recursive: true });
       const folder = fs.realpathSync(nodePath.dirname(target));
       if (!inside(root, folder, nodePath.sep)) { out.skipped.push(p); continue; }
@@ -75,13 +89,16 @@ function applyOverlay(files, cwd, fs = nodeFs) {
 async function resetCheckout(cwd, laid, git, fs = nodeFs) {
   await git.run(["checkout", "--", "."], { cwd, timeoutMs: 120000 });
   const paths = [...laid].filter(overlayPathOk);
+  const root = fs.realpathSync(cwd);
   for (let i = 0; i < paths.length; i += 40) {
     const chunk = paths.slice(i, i + 40);
     const r = await git.run(["ls-files", "-z", "--"].concat(chunk.map((p) => ":(literal)" + p)), { cwd, timeoutMs: 60000 });
     const tracked = new Set(r.code === 0 ? r.stdout.split("\0").filter(Boolean) : chunk);   // if git cannot say, remove nothing
     for (const p of chunk) {
       if (tracked.has(p)) continue;
-      try { fs.rmSync(nodePath.resolve(cwd, p), { force: true }); } catch { /* gone already */ }
+      const target = nodePath.resolve(root, p);
+      if (!leadsInside(root, target, fs)) continue;   // a command put a link where the folder was
+      try { fs.rmSync(target, { force: true }); } catch { /* gone already */ }
     }
   }
   laid.clear();

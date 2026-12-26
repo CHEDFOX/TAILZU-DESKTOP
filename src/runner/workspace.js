@@ -21,6 +21,7 @@ const childProcess = require("child_process");
 const { Readable } = require("stream");
 const { pipeline } = require("stream/promises");
 const { redact } = require("./redact.js");
+const { programPath } = require("./which.js");
 
 const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
@@ -197,7 +198,7 @@ function createWorkspaces({ root, git, fs = nodeFs, urlPolicy = defaultUrlPolicy
 function tarExtract(file, folder, { spawn = childProcess.spawn } = {}) {
   return new Promise((resolve) => {
     try {
-      const child = spawn("tar", ["-xzf", file, "-C", folder, "--strip-components=1", "--no-same-owner"], { stdio: "ignore", windowsHide: true });
+      const child = spawn(programPath("tar"), ["-xzf", file, "-C", folder, "--strip-components=1", "--no-same-owner"], { stdio: "ignore", windowsHide: true });
       child.on("error", () => resolve(false));
       child.on("exit", (code) => resolve(code === 0));
     } catch { resolve(false); }

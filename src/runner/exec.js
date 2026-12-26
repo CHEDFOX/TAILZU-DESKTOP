@@ -20,7 +20,9 @@
 const childProcess = require("child_process");
 const nodeFs = require("fs");
 const crypto = require("crypto");
+const nodePath = require("path");
 const { dockerRunArgs } = require("./docker.js");
+const { programPath } = require("./which.js");
 const { checkCommand } = require("./guard.js");
 
 const HOLD_CHARS = 256 * 1024;
@@ -41,6 +43,12 @@ function hostShell(platform, fs, pathEnv) {
   return { file: "bash", args: (c) => ["-c", c], verbatim: false };
 }
 
+/** The workspace's .git folder, or "" when it has none (a tarball). */
+function gitDirOf(workspace, fs) {
+  const dir = nodePath.join(String(workspace || ""), ".git");
+  try { return fs.statSync(dir).isDirectory() ? dir : ""; } catch { return ""; }
+}
+
 /**
  * How to start one command: on the host, or in a container. Returns spawnCommand(command, { cwd, env, extraEnv, ports }) ->
  * { child, container }.
@@ -52,10 +60,10 @@ function createSpawner({ platform = process.platform, fs = nodeFs, spawn = child
     if (container) {
       const name = "tailzu-" + crypto.randomBytes(5).toString("hex");
       const args = dockerRunArgs({
-        image: container.image, name, workspace: container.workspace, cache: container.cache, command,
+        image: container.image, name, workspace: container.workspace, gitDir: gitDirOf(container.workspace, fs), cache: container.cache, command,
         env: opts.extraEnv || {}, ports: opts.ports || [], uid: container.uid, gid: container.gid, lang: container.lang,
       });
-      const child = spawn("docker", args, { env: container.clientEnv, stdio: ["ignore", "pipe", "pipe"], detached: platform !== "win32", windowsHide: true });
+      const child = spawn(programPath("docker", container.clientEnv && container.clientEnv.PATH), args, { env: container.clientEnv, stdio: ["ignore", "pipe", "pipe"], detached: platform !== "win32", windowsHide: true });
       return { child, container: name };
     }
     const child = spawn(shell.file, shell.args(command), {

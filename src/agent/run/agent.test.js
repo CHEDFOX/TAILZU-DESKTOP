@@ -3584,7 +3584,7 @@ test("classifyRisk, trusted: words they are writing are not risk words; a comman
   const at = (f) => snap(els, { focused: f });
   assert.strictEqual(classifyRisk({ kind: "type", text: "The checkout mockups are ready" }, at("e3"), { trusted: true, said: "tell them" }), "free");
   assert.strictEqual(classifyRisk({ kind: "type", text: "The checkout mockups are ready" }, at("e3"), { said: "tell them" }), "always");
-  assert.strictEqual(classifyRisk({ kind: "type", text: "delete the build folder" }, at("e9"), { trusted: true, said: "x" }), "free");
+  assert.strictEqual(classifyRisk({ kind: "type", text: "delete the build folder" }, at("e9"), { trusted: true, said: "x" }), "confirm");
   const term = Object.assign({}, at("e9"), { app: { name: "Terminal" } });
   assert.strictEqual(classifyRisk({ kind: "type", text: "rm -rf build" }, term, { trusted: true, said: "clean the build" }), "always");
   const send = snap([{ id: "e4", role: "button", label: "Send", frame: [1, 1, 9, 9] }, { id: "e6", role: "button", label: "Share", frame: [1, 1, 9, 9] }]);

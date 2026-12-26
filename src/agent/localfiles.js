@@ -107,7 +107,7 @@ const KIND_FOLDER = {
 /** What opening would run rather than show. Never opened from here. */
 const RUNS_CODE = new Set(("exe msi bat cmd com scr ps1 psm1 vbs vbe wsf wsh jar js jse lnk url reg app command sh bash zsh " +
   "workflow action pkg dmg appimage run cpl hta inf desktop scpt scptd terminal " +
-  "py pyw pl rb msc application gadget scf chm ws wsc sct vb jnlp webloc inetloc appref-ms diagcab settingcontent-ms ps1xml psd1 mht mhtml").split(" "));
+  "py pyw pl rb msc application gadget scf chm ws wsc sct vb jnlp webloc inetloc appref-ms diagcab settingcontent-ms ps1xml psd1 mht mhtml msix appx msixbundle appxbundle appinstaller xll iso img vhd vhdx docm xlsm pptm").split(" "));
 const BUNDLE_EXT = [".app", ".framework", ".bundle", ".plugin", ".kext", ".xpc", ".photoslibrary"];
 
 function extOf(name) {

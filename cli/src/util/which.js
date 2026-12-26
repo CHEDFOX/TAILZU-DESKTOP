@@ -9,7 +9,8 @@ const path = require("path");
 function which(name, env = process.env) {
   const exts = process.platform === "win32" ? (env.PATHEXT || ".EXE;.CMD;.BAT").split(";") : [""];
   for (const dir of String(env.PATH || "").split(path.delimiter)) {
-    if (!dir) continue;
+    // A relative folder on the PATH ("." most of all) is the repository being worked on: nothing in it stands for a program.
+    if (!path.isAbsolute(dir)) continue;
     for (const ext of exts) {
       const p = path.join(dir, name + ext);
       try { fs.accessSync(p, fs.constants.X_OK); if (fs.statSync(p).isFile()) return p; } catch { /* not here */ }

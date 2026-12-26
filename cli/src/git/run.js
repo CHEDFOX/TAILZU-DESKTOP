@@ -4,6 +4,7 @@
 
 const { execFile } = require("child_process");
 const { redact } = require("../api/redact");
+const { which } = require("../util/which");
 
 /** git's own refusal, or a git that could not run. `stderr` is git's words, with secrets taken out. */
 class GitError extends Error {
@@ -32,7 +33,10 @@ function git(args, o = {}) {
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = execFile("git", args, { cwd: o.cwd, env, timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+      // Windows looks for a bare name in the working folder first, which is somebody's repository: the full path, or nothing.
+      const program = process.platform === "win32" ? which("git", { ...env, PATH: env.PATH || env.Path }) : "git";
+      if (!program) throw Object.assign(new Error("not on the PATH"), { code: "ENOENT" });
+      child = execFile(program, args, { cwd: o.cwd, env, timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
         if (!err) { resolve({ stdout: String(stdout), stderr: String(stderr) }); return; }
         if (err.code === "ENOENT") { reject(new GitError("git isn't installed, or isn't on the PATH.", { code: "no_git" })); return; }
         if (err.killed || err.signal === "SIGTERM") {

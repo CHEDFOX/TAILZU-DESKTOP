@@ -110,6 +110,16 @@ function run(cmd, args) {
   });
 }
 
+/** The developer team an app is signed by, or "" (not signed, or signed by hand). codesign says it on its error output. */
+function teamOf(bundle) {
+  return new Promise((resolve) => {
+    execFile("codesign", ["-dv", "--verbose=2", bundle], { timeout: 60_000 }, (_err, _out, said) => {
+      const m = /^TeamIdentifier=([A-Z0-9]{10})$/m.exec(String(said || ""));
+      resolve(m ? m[1] : "");
+    });
+  });
+}
+
 /** Stream `url` to `file`, hashing as it goes. */
 function download(url, file, onProgress) {
   return new Promise((resolve, reject) => {
@@ -223,6 +233,14 @@ async function prepare(file, t = target(), version = "") {
       if (version) {
         const inside = String(await run("plutil", ["-extract", "CFBundleShortVersionString", "raw", "-o", "-", path.join(staged, "Contents", "Info.plist")]).catch(() => "")).trim();
         if (inside !== version || !newerThan(inside, app.getVersion())) throw new Error("the disk image holds version " + (inside || "?") + ", not a newer " + version);
+      }
+      // Signed by whoever signed this copy, and whole: the checksum says it is what the server named, this says it is ours. Asked
+      // only of a copy that is signed itself (one built by hand has no team).
+      const team = await teamOf(t.bundle);
+      if (team) {
+        await run("codesign", ["--verify", "--deep", "--strict", staged]);
+        const theirs = await teamOf(staged);
+        if (theirs !== team) throw new Error("the new build is not signed by the same developer");
       }
       // Written by this process, not a browser, so it should carry none; if it
       // does, macOS would stop the new build at launch to ask about it.

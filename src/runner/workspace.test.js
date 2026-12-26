@@ -95,7 +95,7 @@ test("THE READ-ONLY TOKEN GOES TO GIT IN ITS ENVIRONMENT ONLY: not in the config
   assert.ok(!fetchCall.args.join(" ").includes(token), "not on the command line");
   assert.ok(!fetchCall.args.join(" ").includes(Buffer.from("x-access-token:" + token).toString("base64")));
   assert.strictEqual(fetchCall.env.GIT_CONFIG_COUNT, "1");
-  assert.strictEqual(fetchCall.env.GIT_CONFIG_KEY_0, "http.extraHeader");
+  assert.strictEqual(fetchCall.env.GIT_CONFIG_KEY_0, "http.https://github.com/.extraHeader");
   assert.strictEqual(fetchCall.env.GIT_CONFIG_VALUE_0, basicHeader(token));
   for (const c of r.calls.filter((x) => x !== fetchCall)) assert.ok(!JSON.stringify(c.env).includes(token), "other git calls do not carry it");
   // Nowhere on disk.

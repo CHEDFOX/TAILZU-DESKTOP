@@ -10,11 +10,18 @@ const { planLines } = require("./plan");
 const { stageLine, activityLine } = require("./progress");
 const { redact } = require("../api/redact");
 
+// eslint-disable-next-line no-control-regex
+const ESCAPES = /\u001b\[[0-9;:]*m|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[P^_X][^\u001b]*(?:\u001b\\)?|\u001b\[[0-?]*[ -/]*[@-~]?|\u001b[ -~]?|[\u0000-\u0008\u000b-\u001a\u001c-\u001f\u007f-\u009f]/g;
+/** `text` with every terminal control taken out but colours, tabs and new lines. */
+const plainEscapes = (text) => String(text).replace(ESCAPES, (m) => (/^\u001b\[[0-9;:]*m$/.test(m) ? m : ""));
+
 function createOut({ stdout = process.stdout, stderr = process.stderr, env = process.env } = {}) {
   const term = termOf(stdout, env);
   const paint = painter(term.color);
   let input = null;
-  const write = (text, stream = stdout) => (input ? input.print(text, stream) : stream.write(text + "\n"));
+  // Text here comes from a model and from repositories: only colours are let through to the terminal. An escape can otherwise
+  // rename the window, write to the clipboard or hide what a line says.
+  const write = (raw, stream = stdout) => { const text = plainEscapes(raw); return input ? input.print(text, stream) : stream.write(text + "\n"); };
   const view = { term, paint };
 
   return {
@@ -36,4 +43,4 @@ function createOut({ stdout = process.stdout, stderr = process.stderr, env = pro
   };
 }
 
-module.exports = { createOut };
+module.exports = { createOut, plainEscapes };

@@ -222,6 +222,20 @@ const TERMINAL = /\b(?:terminal|iterm2?|powershell|command prompt|cmd|console|ko
 /** An editor has a terminal of its own in it, which its name does not say. */
 const EDITOR = /\b(?:code|code - insiders|vs ?code|visual studio|cursor|windsurf|zed|intellij|pycharm|webstorm|android studio|xcode|sublime|rider|goland|phpstorm|clion)\b/i;
 const DESTROYS = /\brm\s+(?:-\w*[rf]|(?:-\w+\s+)*[*~/.])|\b(?:mkfs|fdisk|diskpart|dd\s+if=)|\bformat\s+[a-z]:|\b(?:del|rd|rmdir)\s+\/|\bremove-item\b.*-(?:recurse|force)|\bdrop\s+(?:table|database)\b|\bpush\b.*(?:--force|\s-f)\b|\breset\s+--hard\b|\bcurl\b.*\|\s*(?:ba)?sh\b|:\(\)\s*\{/i;
+/** A command that only looks, or runs what the project itself names, with nothing after it: it can be typed without a card. */
+const PLAIN_COMMAND = /^(?:ls|dir|pwd|cd|cls|clear|exit|whoami|date|git (?:status|log|diff|branch|show|fetch|pull|stash list)|(?:npm|pnpm|yarn|bun) (?:test|start|install|ci|i|run [\w:.-]+)|(?:pytest|cargo (?:build|test|check|run)|go (?:build|test|vet)|make|node|python3?) ?[\w./:@ -]*)(?: [\w./:@=-]+)*$/i;
+/** Is this typed where commands run, by the app's name or the box's (an editor's own terminal, the Run box)? */
+function whereCommandsRun(snapshot, target) {
+  const app = snapshot && snapshot.app;
+  return TERMINAL.test(squash(app && app.name)) || TERMINAL.test(str(target && target.label)) || /^run$/i.test(str(app && app.title).trim());
+}
+/** A command nobody said, that does more than look: a page's words must never become one. */
+function strangeCommand(text, snapshot, target, said) {
+  if (!whereCommandsRun(snapshot, target)) return false;
+  const t = squash(text), lines = str(text).trim();
+  if (!t) return false;
+  return /[\r\n]/.test(lines) || !(PLAIN_COMMAND.test(t) || squash(said).toLowerCase().includes(t.toLowerCase()));
+}
 /** What they said is about a code or a number / an address, so one typed from the screen is what they asked for. */
 const ABOUT_CODES = /\b(?:codes?|otp|pin|numbers?|digits|copy|paste|fill\w*|details|form|table|sheet|data|enter it|type it)\b/i;
 const ABOUT_ADDRESSES = /\b(?:copy|paste|fill\w*|address(?:es)?|contacts?|details|form|table|sheet|data|e-?mail (?:id|address))\b/i;
@@ -284,7 +298,7 @@ function systemRisk(act, said) {
  * THE CARD IS RARE. A run they asked for in so many words (ctx.trusted) does what they asked for: it closes what they said to
  * close, deletes what they said to delete, signs out, shares, sends. It stops for money leaving, for what cannot be taken back,
  * for a risky act they did not ask for (a page that talks the planner into "Delete"), for a code or an address off the screen
- * typed where nothing they said is about one, and for a command that destroys, in a terminal.
+ * typed where nothing they said is about one, and for a command in a terminal that destroys, or that they did not say.
  */
 function trustedRisk(action, snapshot, said) {
   const kind = action.kind;
@@ -298,6 +312,7 @@ function trustedRisk(action, snapshot, said) {
     const app = squash(snapshot && snapshot.app && snapshot.app.name);
     const into = kind === "set" ? named : focused;
     if ((TERMINAL.test(app) || EDITOR.test(app) || TERMINAL.test(str(into && into.label))) && DESTROYS.test(str(action.text))) return "always";
+    if (strangeCommand(action.text, snapshot, into, said)) return "confirm";
     return carriesUnasked(action.text, snapshot, kind === "set" ? named : focused, said) ? "confirm" : "free";
   }
   if (kind === "key") {
@@ -409,6 +424,7 @@ function floorRisk(action, snapshot, ctx) {
   }
   if (kind === "type" && !takesText(focused)) risk = maxRisk(risk, "confirm");
   if (kind === "type" || kind === "set") {
+    if (strangeCommand(action.text, snapshot, target, c.said)) risk = maxRisk(risk, "confirm");
     if (copiesFromScreen(action.text, snapshot, target, c.said) || carriesScreenSecret(action.text, snapshot, target, c.said)) {
       risk = maxRisk(risk, "confirm");
     }
