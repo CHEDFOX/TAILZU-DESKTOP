@@ -2295,6 +2295,8 @@ function createAsk(ctx) {
     cancel,
     /** A dictation is starting: a conversation pauses for it, anything else of Ask's gives way (main.js toggleDictation). */
     dictationStarts,
+    /** The account changed (main.js): the next question goes on from nothing asked under the last one. */
+    forget() { if (agent && typeof agent.forget === "function") agent.forget(); },
     /** A conversation is up: Ask stays on, turn after turn, until it is turned off. */
     conversation: () => !!convo,
     /** A card is up and has said where it is: worth handing it the pointer's moves (main.js, the input hook). */

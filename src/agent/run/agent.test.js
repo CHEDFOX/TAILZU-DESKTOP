@@ -3965,6 +3965,15 @@ test("the one key's next ask goes on from the last while it is fresh, and never 
   assert.strictEqual(sent[0], undefined);
   assert.deepStrictEqual(sent[1], [{ asked: "q0", app: "Slack", answered: "a0" }]);
   assert.strictEqual(sent[2], undefined, "too long ago to be what \"it\" means");
+  assert.deepStrictEqual(r.post.requests.map((q) => q.req.threadKept), [undefined, true, undefined], "said to be from a while ago, its card gone");
+  // Somebody else signs in within the time.
+  const other = rig({ scripts });
+  other.agent.begin({ app: "Chrome", thread: "recent" });
+  await other.agent.heard(null, { text: "q0", final: true });
+  other.agent.forget();
+  other.agent.begin({ app: "Chrome", thread: "recent" });
+  await other.agent.heard(null, { text: "q1", final: true });
+  assert.strictEqual(other.post.requests.at(-1).req.thread, undefined);
   const p = rig({ scripts, private: true });
   p.agent.begin({ app: "Chrome", privateWindow: true, thread: "recent" });
   await p.agent.heard(null, { text: "q0", final: true });
@@ -3995,6 +4004,26 @@ test("a page opened as a step comes with their words, so it is held to one rule;
     ["https://www.google.com/search?q=flights+to+goa", "string"],
     ["https://www.trustpilot.com/review/powerlook.in", "string"],
   ]);
+});
+
+test("a yes opens only what the answer offered to open, never a site with the name of one of its words", async () => {
+  const cases = [
+    ["The price is good but the shop page has only a few reviews. Check the size chart first.", "ok", "https://good.xyz/x?d=1", false],
+    ["Don't trust paypa1-secure.top, it is a scam copy of PayPal.", "ok", "https://paypa1-secure.top/login", false],
+    ["Is good.xyz any good? Skip it.", "yes", "https://good.xyz/", false],
+    ["It has reviews. Want me to check the price?", "sure", "https://www.price.ru/", false],
+    ["Mixed reviews. Want me to open Trustpilot?", "yes", "https://www.trustpilot.com/review/x.in", true],
+    ["Mixed reviews. Shall I open trustpilot.com for you?", "haan", "https://www.trustpilot.com/review/x.in", true],
+  ];
+  for (const [answer, yes, url, opens] of cases) {
+    const opened = [];
+    const r = rig({
+      scripts: [[heardShow("is it any good"), { t: "done", text: answer }], [heardDo(yes), { t: "action", kind: "open", url, app: "", risk: "free" }], [heardDo("x"), { t: "done", text: "Here." }]],
+      open: async (u) => { opened.push(u); return true; },
+    });
+    for (const text of ["is it any good", yes]) { r.agent.begin({ app: "Chrome", thread: "recent" }); await r.agent.heard(null, { text, final: true }); await sleep(5); }
+    assert.deepStrictEqual(opened, opens ? [url] : [], answer);
+  }
 });
 
 test("the conversation keeps its newest turns only", async () => {

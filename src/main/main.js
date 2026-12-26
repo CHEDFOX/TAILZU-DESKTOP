@@ -1256,6 +1256,7 @@ async function refreshAccountTone() {
  *  the per-app "Always for <app>" list emptied. A person who turned pictures
  *  off had turned them off for themselves. */
 function signedOut() {
+  if (ask) ask.forget();
   accountTone = null;
   accountPreset = null;
   accountNickname = "";
@@ -3037,6 +3038,8 @@ ipcMain.handle("app:setSession", (e, v) => {
   // here — and signing out drops the tone too, or the tray would go on
   // showing (and dictating with) the tone of an account nobody is in.
   adoptSession(v && typeof v === "object" ? v : null);
+  // Somebody has just signed in, or out: what was asked here before was not theirs.
+  if (ask) ask.forget();
   if (!signedIn()) signedOut();
   refreshTray();
   void refreshAccountTone();
@@ -3188,6 +3191,7 @@ ipcMain.handle("app:oauth", async (e, provider) => {
   try {
     const raw = await oauthSignIn(String(provider || ""));
     adoptSession(raw);
+    if (ask) ask.forget();
     refreshTray();
     void refreshAccountTone();
     return { ok: true, session: forWindow(authSession) };

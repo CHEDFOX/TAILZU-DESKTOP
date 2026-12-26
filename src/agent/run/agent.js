@@ -86,6 +86,19 @@ const { safeOpenUrl, openableUrl } = require("./openLink.js");
 
 /** Words that take up what the last answer offered or named, and name nothing themselves: "yes", "haan karo", "open it", "take me there". */
 const TAKES_UP = /^(?:(?:yes|yeah|yep|yup|ya|sure|ok(?:ay)?|alright|please|go ahead|do it|do that|sounds good|haa?n?|ji|theek hai|kar ?do|karo|bilkul)[\s,.!]*)+$|^(?:(?:yes|yeah|ok(?:ay)?|sure|please|haa?n)[\s,]+)?(?:open|show|visit|go to|take me to|check)(?: me)? (?:it|that|this|them|there|that one|the (?:link|page|site|website))(?: please)?[\s.!]*$|^take me there[\s.!]*$|^(?:हाँ|हां|जी|ठीक है|कर दो|करो|खोलो|खोल दो)(?:\s+(?:हाँ|हां|जी|कर दो|करो|खोलो|खोल दो))*[\s।!]*$/iu;
+/**
+ * The sites the last answer's closing offer names ("Want me to open trustpilot.com?", "Shall I open Trustpilot?"): all that a yes to it may open. Not
+ * every word of the answer: that is made of what a page says, and "check the reviews.example first" would have been leave to go there.
+ */
+function offeredSites(answer) {
+  const end = /[^.!?।]*(?:\.(?=\S)[^.!?।]*)*\?\s*$/u.exec(String(answer || ""));
+  if (!end) return "";
+  const offer = end[0].trim();
+  const hosts = offer.match(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/gi) || [];
+  // A name with its capital, past the sentence's own first word.
+  const names = offer.split(/\s+/).slice(1).map((w) => w.replace(/[^\p{L}\p{N}.-]/gu, "")).filter((w) => /^\p{Lu}[\p{L}\p{N}]{3,}$/u.test(w));
+  return [...hosts, ...names].join(" ");
+}
 const { appCandidates, siteFor } = require("./apps.js");
 const { isTaskRoute, CARD_BUTTONS, approvalOf } = require("./approval.js");
 const { str, squash, clip, errText, isFrame, elementsOf, focusedOf, within, sleep, WEB_APPS } = require("./helpers.js");
@@ -718,6 +731,8 @@ function createAgent(deps) {
     if (caps.length) req.capabilities = caps;
     if (run.history.length) req.history = run.history.slice(-historyMax()).map((h) => Object.assign({}, h));
     if (run.thread.length) req.thread = run.thread.map((t) => Object.assign({}, t));
+    // Asked a while ago, its card gone: "make it bigger" is about the app in front, not about the card's words.
+    if (run.thread.length && run.threadKept) req.threadKept = true;
     if (run.job) req.job = { goal: run.job.goal, plan: run.job.plan.slice(), done: run.job.done.slice(), notes: run.job.notes.slice() };
     // The whole page, on step 0 only, and never from a screen that must not be read.
     if (run.step === 0 && input.page && !refusal(snap)) {
@@ -1307,12 +1322,13 @@ function createAgent(deps) {
    * OPEN, BY ITS ADDRESS: a web page as one step of a run ("search Google for flights" is its results page, "open
    * github.com/x" that page), in their browser, brought to the front, and the run goes on from it. Only a page
    * openableUrl allows: the known sites and hand-offs, a site's own search, or a site they named themselves (or that the
-   * answer they have just said yes to named, in the words they were shown). Anything
+   * answer they have just said yes to offered to open: offeredSites). Anything
    * else is tried as the site's name, the way an older server's OPEN would have come.
    */
   async function openPage(run, url, name) {
     const last = run.thread.length ? str(run.thread[run.thread.length - 1].answered) : "";
-    const said = saidSoFar(run) + (last && TAKES_UP.test(squash(run.goal || run.said)) ? "\n" + last : "");
+    const offered = last && TAKES_UP.test(squash(run.goal || run.said)) ? offeredSites(last) : "";
+    const said = saidSoFar(run) + (offered ? "\n" + offered : "");
     const page = openableUrl(url, said);
     if (page && typeof d.open === "function") {
       // With their words, so that whoever opens it holds it to the same rule: a page of the web, not only a hand-off's link.
@@ -2376,7 +2392,7 @@ function createAgent(deps) {
       over: false, started: false, stop: "",
       app: clip(squash(o.app), 60), firstApp: "", privateWindow: !!o.privateWindow,
       snapshot: { ok: false, error: "not read yet", elements: [] }, frames: new Map(), byId: new Map(),
-      mode: null, step: 0, history: [], thread: thread.slice(-threadMax()), answer: "", goal: "", said: "", fresh: false, pageSent: false, lastHeard: "", seen: new Map(),
+      mode: null, step: 0, history: [], thread: thread.slice(-threadMax()), threadKept: fresh, answer: "", goal: "", said: "", fresh: false, pageSent: false, lastHeard: "", seen: new Map(),
       plan: null, planDone: 0, job: null, deadline: 0, deadlineTimer: null, snapPromise: null, lookPromise: null, pagePromise: null,
       pointer, look: null, snapSeen: null, lookSeen: null, previewCache: null, previewKey: "", tentative: false,
       acted: false, pictureSent: false, permit: "", pictureFrame: null, marks: 0, says: 0,
@@ -2468,7 +2484,15 @@ function createAgent(deps) {
 
   function active() { return !!current; }
 
-  return { begin, heard, preview, cancel, active };
+  /** Somebody else is signed in now, or nobody: what was asked and answered here was not theirs. */
+  function forget() {
+    if (current) cancel("signed out");
+    thread = [];
+    threadAt = 0;
+    threadPrivate = false;
+  }
+
+  return { begin, heard, preview, cancel, active, forget };
 }
 
 // What ask.js uses: the run, and three of its pieces.
