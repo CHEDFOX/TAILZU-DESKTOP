@@ -208,6 +208,34 @@ test("the screen: lines redrawn in place, printing above them, the cursor where 
   assert.deepStrictEqual(play(out, 30).rows.filter(Boolean), ["● Check", "  · Ran npm test"]);
 });
 
+test("what is typed while it is still starting is there at the first prompt; but it never answers a question", async () => {
+  const tick = () => new Promise((r) => setTimeout(r, 20));
+  const start = () => {
+    const stdin = new PassThrough();
+    const stdout = new Writable({ write(c, e, cb) { cb(); } });
+    return { stdin, input: createInput({ stdin, stdout, env: { XODE_KEYS: "1" }, term: termOf({ isTTY: false }, {}), paint: painter(false) }) };
+  };
+  const a = start();
+  a.stdin.write("\x1b[200~the total is wrong\nwith 3 items\x1b[201~");
+  await tick();
+  a.stdin.write("\r");
+  await tick();
+  a.input.showPrompt(true);
+  assert.deepStrictEqual(await a.input.next(), { type: "line", text: "the total is wrong\nwith 3 items" });
+  a.input.close();
+
+  const b = start();
+  b.stdin.write("1\r");
+  await tick();
+  let answered = false;
+  b.input.pick({ title: "Delete it?", options: ["Yes", "No"] }).then((x) => { answered = x !== null; });
+  await tick();
+  b.input.showPrompt(true);
+  await tick();
+  assert.strictEqual(answered, false);
+  b.input.close();
+});
+
 test("the input layer in keys mode: typing, Ctrl+C clears, a paste is one message, Up brings back the last", async () => {
   const stdin = new PassThrough();
   let text = "";
