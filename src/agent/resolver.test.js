@@ -61,6 +61,11 @@ test("resolverAsk reads what they asked for and the kind of control they named",
   assert.strictEqual(resolverAsk("where is the export constructor").roleHint, undefined);
 });
 
+test("a question asked with kya is a question, and what is asked of Ask itself is an order", () => {
+  for (const q of ["ye pant sahi rahega kya", "kya ye scam hai", "isme kya likha hai", "isko kharid lu", "क्या यह फ़ोन लेना चाहिए", "यह सच है क्या"]) assert.strictEqual(modeOf(q), "show", q);
+  for (const q of ["kya tum chrome khol sakte ho", "chrome khol doge kya", "क्रोम खोल सकते हो क्या", "rahul ko bolo kya haal hai", "play kya baat hai", "mujhe khana chahiye"]) assert.strictEqual(modeOf(q), "do", q);
+});
+
 test("resolve accepts a clear match, a misspoken one included", () => {
   assert.strictEqual(idOf(resolve({ verb: "point", target: "export" }, ELS)), "e3");
   assert.strictEqual(idOf(resolve({ verb: "press", target: "setings" }, ELS)), "e9");
