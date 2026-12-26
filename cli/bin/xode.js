@@ -22,6 +22,7 @@ const COMMANDS = {
   print: () => require("../src/commands/print").print,
   doctor: () => require("../src/commands/doctor").doctor,
   update: () => require("../src/commands/update").update,
+  server: () => require("../src/commands/server").server,
 };
 // The ones that read the keyboard; the others leave stdin alone (-p reads it as piped text).
 const TYPING = new Set(["chat", "login"]);

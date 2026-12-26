@@ -13,7 +13,7 @@ function addSecret(s) {
 function redact(text) {
   let s = String(text == null ? "" : text);
   for (const k of known) s = s.split(k).join("[hidden]");
-  s = s.replace(/xdt_[A-Za-z0-9._~+/=-]+/g, "xdt_[hidden]");
+  s = s.replace(/x(dt|sv)_[A-Za-z0-9._~+/=-]+/g, "x$1_[hidden]");
   s = s.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[hidden]");
   s = s.replace(/([?&](?:ticket|token|secret)=)[^&\s]+/gi, "$1[hidden]");
   // A remote's address can carry a name and a password or token (https://user:token@github.com/...).

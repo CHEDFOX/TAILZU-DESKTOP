@@ -301,6 +301,9 @@ cli/src/ui/editor.js    the line being typed; cli/src/ui/history.js: Up and Down
 cli/src/ui/picker.js    a choice like a permission prompt; cli/src/ui/twoPress.js: "press again"
 cli/src/ui/statusBar.js the spinner, the stage, the time and "esc to stop"; cli/src/ui/welcome.js: the welcome box
 cli/src/ui/             term, paint, wrap, markdown, refs (file:line), box, plan, progress, out
+cli/src/server/         a server connected to X0 (`xode server …`): agent.js the connection, jobs.js what is running, service.js systemd,
+                        ops.js and output.js what is run and how it is said, copied to TAILZU-BACKEND by cli/scripts/copy-ops.js
+                        (TAILZU-BACKEND/docs/servers.md); cli/src/commands/server.js the command
 cli/src/upkeep/updateCheck.js  a newer xode on npm: asked at most once a day in the background (~/.config/xode/update.json)
 cli/src/util/           atomicWrite, sleep, which, shortPath (~ for home)
 cli/src/util/open.js    a link in the browser, with the platform's opener and no shell
@@ -309,6 +312,7 @@ cli/test/               node --test against fakeServer.js (runCli.js runs the re
                         with XODE_KEYS=1)
 cli/test/screen.js      a small terminal: what xode drew, as a person would see it, at a width
 cli/test/gitFixture.js  a bare "GitHub" repository and a clone of it, in a temporary folder
+cli/test/server.test.js the server side, run for real in a temporary folder
 cli/test/chat.test.js   the session: pickers, the job, Esc twice, Ctrl+C twice, "/", "!", history, pastes
 cli/test/look.test.js   60 and 76 columns: boxes, the welcome, the status line redrawn in place, NO_COLOR, plain pipes
 cli/test/prompt.test.js the prompt's parts on their own, and the update check
