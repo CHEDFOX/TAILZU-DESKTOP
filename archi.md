@@ -269,7 +269,7 @@ cli/src/chat/session.js one session: talk (/say), the plan's picker (/approve), 
                         (/work for what is typed meanwhile), "/" and "!" commands, and leaving with the job left running
 cli/src/chat/controls.js       what Ctrl+C, Ctrl+D and Esc mean: cancel what is in flight, Esc twice stops a job, Ctrl+C
                                twice leaves
-cli/src/chat/slash.js   the "/" commands and their list; cli/src/chat/shell.js: "!" commands, their output kept for the next
+cli/src/chat/slash.js   the "/" commands and their list (/localize goes to Xode as typed); cli/src/chat/shell.js: "!" commands, their output kept for the next
                         message; cli/src/chat/diff.js: /diff, the last work branch against the default branch
 cli/src/chat/follow.js  a job to its end, quietly: "● Build" per stage, dim activity lines, the status line; live.js: the job's
                         room, else polling; needs.js: its questions and yeses as pickers

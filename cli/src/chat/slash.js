@@ -1,4 +1,5 @@
 // The commands typed at the prompt after "/": what there is, and which one a line asks for. "/" alone lists them.
+// One that `sends` is Xode's own: the whole line goes to the server as a message, which reads the rest of it.
 
 "use strict";
 
@@ -6,6 +7,7 @@ const COMMANDS = [
   { name: "help", words: "this list" },
   { name: "clear", also: ["new"], words: "a fresh chat for this folder (or /new)" },
   { name: "plan", words: "the plan, to start it" },
+  { name: "localize", also: ["localise", "translate"], sends: true, words: "translate the project: /localize Hindi, Spanish" },
   { name: "diff", words: "what the last work branch changed" },
   { name: "status", words: "who, where, this computer, the job here" },
   { name: "stop", words: "stop the job here" },
@@ -19,12 +21,12 @@ const HIDDEN = ["approve"];
 /** Every name Tab can complete, with its "/". */
 const NAMES = COMMANDS.flatMap((c) => [c.name, ...(c.also || [])]).map((n) => "/" + n);
 
-/** { name } of the command `text` asks for (its main name), { list: true } for "/" alone, or { unknown }. */
+/** { name } of the command `text` asks for (its main name; and `sends` for one the server answers), { list: true } for "/" alone, or { unknown }. */
 function parseSlash(text) {
   const word = String(text).trim().slice(1).split(/\s+/)[0].toLowerCase();
   if (!word) return { list: true };
   const c = COMMANDS.find((x) => x.name === word || (x.also || []).includes(word));
-  if (c) return { name: c.name };
+  if (c) return { name: c.name, ...(c.sends ? { sends: true } : {}) };
   if (HIDDEN.includes(word)) return { name: word };
   return { unknown: word };
 }

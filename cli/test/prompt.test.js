@@ -189,6 +189,7 @@ test("slash commands: names, aliases, the list, unknown ones", () => {
   assert.deepStrictEqual(parseSlash("/quit"), { name: "exit" });
   assert.deepStrictEqual(parseSlash("/new"), { name: "clear" });
   assert.deepStrictEqual(parseSlash("/Diff please"), { name: "diff" });
+  assert.deepStrictEqual(parseSlash("/localize hindi, es"), { name: "localize", sends: true });
   assert.deepStrictEqual(parseSlash("/frobnicate"), { unknown: "frobnicate" });
 });
 
