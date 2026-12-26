@@ -170,7 +170,9 @@ for (const cols of [76, 60]) {
       assert.ok(!rows.some((l) => /esc to stop/.test(l)), "the status line goes with the job");
 
       run.keys("\x03");
-      await pause(80);
+      // Waited for by its words: 80 ms was not enough for a busy machine to have written it.
+      await run.waitFor("Press Ctrl+C again to exit");
+      await pause(60);
       assert.deepStrictEqual(rowsOf(run, cols).slice(-2), [">", "Press Ctrl+C again to exit"]);
       run.keys("\x03");
       const r = await run.done;
