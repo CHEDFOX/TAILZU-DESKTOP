@@ -3161,6 +3161,20 @@ test("a hand-off opens each link of the contract a computer can finish, and no n
   assert.deepStrictEqual(opened, good);
 });
 
+test("a page opened as a step of a run: a site's search, or a site they named, and nothing else", async () => {
+  const opened = [];
+  const h = harness({ openExternal: async (u) => { opened.push(u); return true; } });
+  const open = h.deps().open;
+  const search = "https://www.google.com/search?q=flights+to+goa";
+  assert.strictEqual(await open(search, "search google for flights to goa"), true);
+  assert.strictEqual(await open("https://www.netflix.com/browse", "open netflix"), true);
+  assert.strictEqual(await open("https://evil.test/login", "open netflix"), false);
+  assert.strictEqual(await open("file:///etc/passwd", "open file"), false);
+  // Without their words it is a hand-off's link, held to those alone.
+  assert.strictEqual(await open(search), false);
+  assert.deepStrictEqual(opened, [search, "https://www.netflix.com/browse"]);
+});
+
 // ---- the one key's words, routed to Ask (routing.js), and the Accessibility prompt ----------
 
 test("a question already said (askHeard): no microphone; the app is named and the words go in as the final caption", async () => {

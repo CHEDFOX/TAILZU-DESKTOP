@@ -50,6 +50,10 @@ test("resolverAsk reads what they asked for and the kind of control they named",
   assert.deepStrictEqual(resolverAsk("where's export"), { verb: "point", target: "export", roleHint: undefined });
   assert.deepStrictEqual(resolverAsk("where is the export button"), { verb: "point", target: "export", roleHint: "button" });
   assert.deepStrictEqual(Object.assign({}, resolverAsk("show me where export is"), { roleHint: undefined }), { verb: "point", target: "export", roleHint: undefined });
+  // Something of theirs is the thing itself, never a button that shares its name; named by its kind, it is the button.
+  assert.strictEqual(resolverAsk("where is my order"), null);
+  assert.strictEqual(resolverAsk("find our invoices"), null);
+  assert.strictEqual(resolverAsk("where's my orders tab").target, "orders");
   assert.strictEqual(resolverAsk("click on export").verb, "press");
   assert.strictEqual(resolverAsk("click on export").target, "export");
   assert.strictEqual(resolverAsk("turn on captions"), null);

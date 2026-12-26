@@ -3954,6 +3954,49 @@ test("a conversation's next question carries the questions and answers before it
   assert.strictEqual(fresh.thread, undefined);
 });
 
+test("the one key's next ask goes on from the last while it is fresh, and never to or from a private window", async () => {
+  const scripts = Array.from({ length: 6 }, (_, i) => [heardShow(`q${i}`), { t: "done", text: `a${i}` }]);
+  const r = rig({ scripts, knobs: { "desktop.agent.threadRecentMs": 60 } });
+  const ask = async (i, o) => { r.agent.begin(Object.assign({ app: "Chrome", thread: "recent" }, o)); await r.agent.heard(null, { text: `q${i}`, final: true }); };
+  await ask(0); await ask(1);
+  await sleep(90);
+  await ask(2);
+  const sent = r.post.requests.map((q) => q.req.thread);
+  assert.strictEqual(sent[0], undefined);
+  assert.deepStrictEqual(sent[1], [{ asked: "q0", app: "Slack", answered: "a0" }]);
+  assert.strictEqual(sent[2], undefined, "too long ago to be what \"it\" means");
+  const p = rig({ scripts, private: true });
+  p.agent.begin({ app: "Chrome", privateWindow: true, thread: "recent" });
+  await p.agent.heard(null, { text: "q0", final: true });
+  p.agent.begin({ app: "Chrome", thread: "recent" });
+  await p.agent.heard(null, { text: "q1", final: true });
+  assert.strictEqual(p.post.requests.at(-1).req.thread, undefined);
+});
+
+test("a page opened as a step comes with their words, so it is held to one rule; a yes opens what the answer named", async () => {
+  const opened = [];
+  const openStep = (said, url) => [heardDo(said), { t: "action", kind: "open", url, app: "", risk: "free" }];
+  const done = [heardDo("x"), { t: "done", text: "Here you go." }];
+  const r = rig({
+    scripts: [
+      openStep("search google for flights to goa", "https://www.google.com/search?q=flights+to+goa"), done,
+      [heardShow("is it any good"), { t: "done", text: "Mixed reviews. Want me to open trustpilot.com?" }],
+      openStep("yes", "https://www.trustpilot.com/review/powerlook.in"), done,
+      openStep("what about shoes", "https://www.trustpilot.com/review/other.in"), done,
+    ],
+    open: async (u, said) => { opened.push([u, typeof said]); return true; },
+  });
+  const ask = async (text) => { r.agent.begin({ app: "Chrome", thread: "recent" }); await r.agent.heard(null, { text, final: true }); await sleep(5); };
+  await ask("search google for flights to goa");
+  await ask("is it any good");
+  await ask("yes");
+  await ask("what about shoes");
+  assert.deepStrictEqual(opened, [
+    ["https://www.google.com/search?q=flights+to+goa", "string"],
+    ["https://www.trustpilot.com/review/powerlook.in", "string"],
+  ]);
+});
+
 test("the conversation keeps its newest turns only", async () => {
   const scripts = Array.from({ length: 15 }, (_, i) => [heardShow(`q${i}`), { t: "done", text: `a${i}` }]);
   const r = rig({ scripts });

@@ -82,9 +82,9 @@ function commandText(said, names = NAMES) {
  * open as a polite request counts too. When in doubt this says "show", which
  * is the safe side: a show run never acts.
  */
-const SHOW_OPENING_EN = /^(?:where|how|what|whats|what's|why|which|who|whose|when|is there|are there|is it|is this|is that|does|do i|do you|did|can i|could i|should i|am i|show me|point|find|locate|explain|tell me|help me (?:find|understand)|i can'?t find|i cannot find|i don'?t see|i do not see|look for|wheres|where's|hows|how's)\b/;
-const SHOW_ANYWHERE_EN = /\b(?:kahan|kahaan|kaha|kidhar|kaise|kaisa|kyun|kyu|kaun sa|kaunsa)\b|कहाँ|कहां|किधर|कैसे|क्यों|कौन सा/u;
-const POLITE_REQUEST_EN = /^(?:\W*)(?:hey\s+\S+(?:\s+bot)?[\s,]+)?(?:please\s+)?(?:can|could|would|will) (?:you|u)\b/i;
+const SHOW_OPENING_EN = new RegExp(String.raw`^(?:where|how|what|whats|what's|why|which|who|whose|when|is(?! (?:\S+ ){1,3}(?:ko|ka|ki|ke|pe|par|me|mein|se)\b)(?!.*(?:\b(?:(?:kar|bhej|likh|bhar|daal|dal|laga|hata|mita|bana|badal|khol|chala|rakh|bol) ?(?:do|de|dena|dijiye)|karo|kijiye|bhejo|likho|bharo|daalo|dalo|lagao|hatao|banao|badlo|kholo|chalao|dabao|bolo|puch(?:h?o| ?lo| ?na)|(?!(?:mujhe?|hum(?:e|ein)?|hame)\b)[a-z]+ ko bata ?(?:o|do|dena))\b|\b(?:kar|hai|hain)\b))|are(?! (?:you|u) able to\b)(?! (?:bhai|yaar|yar|baba|haan|nahi|suno|ye|yeh|isko|ise|mer[ae]|are)\b)(?!.*(?:\b(?:(?:kar|bhej|likh|bhar|daal|dal|laga|hata|mita|bana|badal|khol|chala|rakh|bol) ?(?:do|de|dena|dijiye)|karo|kijiye|bhejo|likho|bharo|daalo|dalo|lagao|hatao|banao|badlo|kholo|chalao|dabao|bolo|puch(?:h?o| ?lo| ?na)|(?!(?:mujhe?|hum(?:e|ein)?|hame)\b)[a-z]+ ko bata ?(?:o|do|dena))\b|\b(?:kar|hai|hain)\b))|was(?! (?:wondering|hoping|thinking)\b)|were|isn't|aren't|wasn't|weren't|does|doesn't|do i|do you|do we|do they|did|didn't|has|hasn't|(?:will|would)(?= (?:it|he|she|they|we|i|this|that|these|those|the|there|my|our|his|her|their|an?|any)\b)|any(?! (?:chance|way)\b)|can i|could i|should|shouldn't|am i|show me|point|find|locate|explain|tell me|help me (?:find|understand|decide|choose|pick)|i can'?t find|i cannot find|i don'?t see|i do not see|look for|wheres|where's|hows|how's)\b`, "");
+const SHOW_ANYWHERE_EN = new RegExp(String.raw`^(?!.*\b(?:(?:kar|bhej|likh|bhar|daal|dal|laga|hata|mita|bana|badal|khol|chala|rakh|bol) ?(?:do|de|dena|dijiye)|karo|kijiye|bhejo|likho|bharo|daalo|dalo|lagao|hatao|banao|badlo|kholo|chalao|dabao|bolo|puch(?:h?o| ?lo| ?na)|(?!(?:mujhe?|hum(?:e|ein)?|hame)\b)[a-z]+ ko bata ?(?:o|do|dena))\b).*?(?:\b(?:kahan|kahaan|kaha|kidhar|kaise|kais[ai]|kyun|kyu|kaun s[aie]|kauns[aie]|kitn[aei]|kya (?:\S+ ){0,4}(?:kar[ue]n?|karoon|bolu|bolun|likhu|likhun|pehnu|pehnun|lu|lun|loon|khau|khaun))\b|कहाँ|कहां|किधर|कैस[ेीा]|क्यों|कौन स[ाेी]|कितन[ाेी])`, "u");
+const POLITE_REQUEST_EN = new RegExp(String.raw`^(?:\W*)(?:hey\s+\S+(?:\s+bot)?[\s,]+)?(?:please\s+)?(?:(?:can|could|would|will|why don'?t) (?:you|u)\b|(?:what if|how about|why don'?t) (?:we|you|u)\s+(?:just |also )?(?:make|made|making|try|tried|trying|change|changed|changing|move|moved|moving|add|added|adding|remove|removed|removing|put|putting|use|used|using|turn|turned|turning|switch|switched|switching|set|setting|cut|cutting|crop|cropped|cropping|swap|swapped|swapping|replace|replaced|replacing|delete|deleted|deleting|shorten|shortened|shortening|align|aligned|aligning|cent(?:er|re)(?:ed)?|cent(?:er|r)ing)\b|how about (?:make|made|making|try|tried|trying|change|changed|changing|move|moved|moving|add|added|adding|remove|removed|removing|put|putting|use|used|using|turn|turned|turning|switch|switched|switching|set|setting|cut|cutting|crop|cropped|cropping|swap|swapped|swapping|replace|replaced|replacing|delete|deleted|deleting|shorten|shortened|shortening|align|aligned|aligning|cent(?:er|re)(?:ed)?|cent(?:er|r)ing)\b|can (?:i|we) (?:get|have) (?:this|it|that|these|them) (?:in|as|on|with|without)\b)`, "i");
 
 function modeOf(said, names = NAMES) {
   const clean = commandText(said, names);
@@ -95,6 +95,9 @@ function modeOf(said, names = NAMES) {
 }
 
 // ---- the label resolver -------------------------------------------------------
+
+/** Something of theirs, sought ("where is my order", "find our invoices"): the thing itself, not a button that shares its name. */
+const THEIRS = /^(?:(?:the|all|all of)\s+)?(?:my|our)\s+/;
 
 const POINT_ASK_EN = /^(?:where(?:'s| is| are|s)?|where can i find|where do i find|point (?:at|to)|show me(?: where)?(?: the)?|find|locate|look for|help me find|i can'?t find|i cannot find)\s+(.+)$/;
 const PRESS_ASK_EN = /^(?:click on|click|press|tap on|tap|hit|select|choose|open)\s+(.+)$/;
@@ -166,6 +169,8 @@ function resolverAsk(clean) {
     .replace(/^(?:the|a|an|my|this|that)\s+/, "");
   const last = /\s(\w+)$/.exec(t);
   if (last && hasRoleWord(last[1])) { roleHint = last[1]; t = t.slice(0, last.index); }
+  // Asked for by the control's kind ("where's my orders tab"), it is the control they want.
+  if (verb === "point" && !roleHint && THEIRS.test(rest)) return null;
   t = t.replace(/^(?:the|a|an|my|this|that)\s+/, "").trim();
   if (!t || t.split(" ").length > 6) return null;
   return { verb, target: t, roleHint };
