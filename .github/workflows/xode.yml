@@ -26,16 +26,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Every script parses, and the packed copy (the runner bundled in) starts.
+      # Every script parses, the runner's too, and the packed copy starts and loads the runner bundled in it.
       - name: Check
         working-directory: cli
         env:
           XODE_NO_UPDATE_CHECK: "1"
         run: |
-          git ls-files '*.js' | xargs -n 1 node --check
+          git ls-files '*.js' '../src/runner/*.js' | xargs -n 1 node --check
           npm pack --silent
           npm install -g ./*.tgz
           xode --version
+          LOAD="$(npm root -g)/@xooteqlab/xode/src/computer/load.js" node -e 'if (typeof require(process.env.LOAD).loadCreateRunner() !== "function") throw new Error("no runner in the packed copy")'
 
   publish:
     if: ${{ github.event_name == 'workflow_dispatch' }}
