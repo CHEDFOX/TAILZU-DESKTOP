@@ -38,4 +38,4 @@ function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
 }
 
-module.exports = { writeFileAtomic, ensureDir, readJson };
+module.exports = { writeFileAtomic, readJson };

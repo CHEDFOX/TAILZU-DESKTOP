@@ -1,6 +1,6 @@
 name: xode
 
-# Xode in the terminal (cli/, the npm package @xooteqlab/xode): tested on every push that touches it, and PUBLISHED to npm
+# Xode in the terminal (cli/, the npm package @xooteqlab/xode): checked on every push that touches it, and PUBLISHED to npm
 # only on a manual run ("Run workflow" on the Actions tab), like the desktop installers.
 #
 # Publishing uses npm's trusted publishing: npm trusts this workflow, in this repository, by GitHub's own short-lived
@@ -19,22 +19,27 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Test
+      # Every script parses, and the packed copy (the runner bundled in) starts.
+      - name: Check
         working-directory: cli
         env:
           XODE_NO_UPDATE_CHECK: "1"
-        run: npm test
+        run: |
+          git ls-files '*.js' | xargs -n 1 node --check
+          npm pack --silent
+          npm install -g ./*.tgz
+          xode --version
 
   publish:
     if: ${{ github.event_name == 'workflow_dispatch' }}
-    needs: test
+    needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: read

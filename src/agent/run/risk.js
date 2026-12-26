@@ -432,4 +432,4 @@ function floorRisk(action, snapshot, ctx) {
   return risk;
 }
 
-module.exports = { maxRisk, appWords, sameApp, classifyRisk, floorRisk, askedRisk, trustedRisk, systemRisk };
+module.exports = { maxRisk, appWords, sameApp, classifyRisk, floorRisk, askedRisk };

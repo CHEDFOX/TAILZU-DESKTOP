@@ -975,4 +975,4 @@ function checkPathInside(root, rel, o) {
   return { ok: true, abs };
 }
 
-module.exports = { checkCommand, checkPathInside, makeContext, parseCommand, refusalText };
+module.exports = { checkCommand, checkPathInside, makeContext, refusalText };

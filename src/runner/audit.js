@@ -77,4 +77,4 @@ function createAudit(o) {
   };
 }
 
-module.exports = { createAudit, dayOf };
+module.exports = { createAudit };

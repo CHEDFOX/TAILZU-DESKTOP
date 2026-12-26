@@ -33,8 +33,7 @@
 // failure leaves the app as it is: nothing is installed, and the next attempt is the next check. What happens is
 // written to store-update.log in the app's data folder, so a Store copy that does not update can say why.
 //
-// Nothing here touches Electron: main.js hands in the PowerShell runner, the clock, idle and busy, and the quit, so
-// the whole flow is played in storeUpdate.test.js.
+// Nothing here touches Electron: main.js hands in the PowerShell runner, the clock, idle and busy, and the quit.
 
 const DEFAULTS = Object.freeze({
   enabled: true,
@@ -443,4 +442,4 @@ function helperTemplate() {
   return m ? m[1] : "";
 }
 
-module.exports = { createStoreUpdate, scriptFor, readAnswer, compareVersions, helperTemplate, DEFAULTS, MIN_GAP_MS };
+module.exports = { createStoreUpdate, scriptFor, readAnswer, compareVersions, helperTemplate, DEFAULTS };

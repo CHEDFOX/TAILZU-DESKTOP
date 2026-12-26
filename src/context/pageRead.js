@@ -414,4 +414,4 @@ function pointerOver(tree) {
   }
 }
 
-module.exports = { readPage, needsWhole, reducePage, pageDeps, splitLines, overlap, offsetFrom };
+module.exports = { readPage, needsWhole, pageDeps, overlap };

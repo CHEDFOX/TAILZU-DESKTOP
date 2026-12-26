@@ -376,8 +376,7 @@ function aboutPicture(text, names = NAMES) {
 
 module.exports = {
   match, isVisualQuestion, aboutPicture,
-  commandText, modeOf, plainWords, resolverAsk, resolve, labelScore, nameWords,
-  ACCEPT_AT, MARGIN, NAMES,
+  commandText, modeOf, resolve, labelScore, NAMES,
   // run/video.js asks the same of a question about something moving.
   FIND_OR_ACT, HOW_TO_DO,
 };

@@ -66,4 +66,4 @@ function withAttachments(text, attachments) {
   return attachments.length ? `${attachments.join("\n\n")}\n\n${text}` : text;
 }
 
-module.exports = { runShell, withAttachments, cleanLines, SHOW, SEND };
+module.exports = { runShell, withAttachments, SHOW, SEND };

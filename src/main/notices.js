@@ -346,4 +346,4 @@ function createNotices(d) {
   return { sync, away, back, stop, client, shownCount: () => shown.size };
 }
 
-module.exports = { createNotices, cleanNotice, buttonsFor, actKey, retryable, socketOf };
+module.exports = { createNotices, actKey };

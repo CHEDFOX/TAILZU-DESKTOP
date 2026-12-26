@@ -47,43 +47,6 @@
   in keeps the keyboard), click-through except while the pointer is over the
   card, and kept out of screenshots. Every size, colour, timing and word is a
   knob (desktop.guide.*); the literals below are only for the first frame.
-
-    guide.html               the window main.js opens
-    guide.html?demo          a scripted run over a mock app, for review
-    guide.html?demo=<scene>  one scene held still (listening, thinking, point,
-                             steps, confirm, approval, always, done, error, signIn), for screenshots;
-                             and the hard cases: tall (a confirm with everything
-                             at its longest), top (a target at the window's top
-                             edge), menubar (a Mac's File menu), long (a URL and
-                             a path with nowhere to break), threadConfirm (a
-                             conversation's confirm with the chip: the header at
-                             its fullest), headFull (the same with a long app's
-                             name and the longest chip); and the picture
-                             layer: tentative (a guess ringed while they talk),
-                             permission (the picture card), growing (an answer
-                             about a picture, a sentence at a time); and the
-                             pill and the pen: dock (the birth, then listening,
-                             thinking, an answer), slide (a ring by the pill:
-                             the card goes aside, the tether bends), fold (an
-                             answer, then away, over and over), draw (a right
-                             triangle explained with marks on it); and the
-                             peek while you dictate: peek (Blip over a chat's
-                             message box at the cursor as the words land),
-                             peekdoc (over the cursor's line in a document);
-                             and the one key's flows: brainSend, brainSent,
-                             brainScreen, brainWeb, brainJob, brainYourTurn,
-                             brainJobDone, brainMoney
-    …&capture               the same on a virtual clock: window.__step(ms)
-                             moves it on, for frame-exact screenshots
-    …&dark                   over a dark app instead of a light one
-    …&bots                   the Bots look (bots.app), as core.js says
-    …&ts=1.5                 the words at another size (0.75 to 2), the card as
-                             wide as it was; with &wide the card grows too
-    …&pill=seed | off        no pill on this display (the guide's own seed), or
-                             not tied to one at all (as before it had a pill)
-
-  Every scene has a mock pill at the bottom centre, drawn over this window as
-  main keeps the real one, with the dock message pointing at it.
 -->
 <html>
 <head>
@@ -154,7 +117,7 @@
      chip (#badge) goes to a row of its own under the state's word when it does not fit beside it with that much of
      the app's name; its row runs under the buttons too, the card's whole width, and it is cut short only when it is
      wider than that. The state's word is cut last, when it alone is too long. A conversation's confirm with "Say yes
-     or no" on it once put the ✕ outside the card (guide.html?demo=threadConfirm, headFull; &ts= for bigger words).
+     or no" on it once put the ✕ outside the card.
        --hh the row's height at the usual text size, --hr as it is now (the state's word may be taller),
        --he the state's word's line at the usual size, --hg the gap, --hl the lamp, --hb a button, --hn how many
        buttons there are (the microphone's only in a conversation), --hx the room they take beside #title. */
@@ -430,85 +393,6 @@
   :root.bots #turns .a { font:400 calc(14px * var(--ts))/1.45 var(--sans); }
   :root.bots #speak:hover { background:var(--ink-2); box-shadow:none; }
   :root.bots #mute:hover, :root.bots #mute[aria-pressed="true"] { background:var(--ink-2); box-shadow:none; }
-
-  /* THE REVIEW PAGE ONLY: an app to point at, and the pill under it all. */
-  body.demo { background:#E9E5DE; }
-  body.demo #mockpill { position:fixed; left:0; top:0; pointer-events:none; }
-  body.demo .mock { position:fixed; left:50%; top:46px; transform:translateX(-50%); width:880px; height:560px; background:#fff; border-radius:12px; overflow:hidden;
-    box-shadow:0 1px 0 rgba(0,0,0,.05), 0 18px 40px rgba(0,0,0,.14); font:13px/1.4 -apple-system,"Segoe UI",system-ui,sans-serif; color:#1B1712; }
-  body.demo .mock .bar { height:38px; border-bottom:1px solid #ECE7DF; background:#FAF8F4; display:flex; align-items:center; gap:7px; padding:0 14px; }
-  body.demo .mock .bar i { width:11px; height:11px; border-radius:50%; background:#E2DBD1; }
-  body.demo .mock .bar b { margin-left:14px; font-weight:600; color:#6B6258; }
-  body.demo .mock .tools { position:absolute; top:48px; right:16px; display:flex; gap:8px; }
-  body.demo .mock .tools span { padding:7px 12px; border-radius:7px; background:#F3EFE8; color:#3A332C; font-weight:500; }
-  body.demo .mock .tools span.primary { background:#2F6BFF; color:#fff; }
-  body.demo .mock .side { position:absolute; left:0; top:38px; bottom:0; width:190px; border-right:1px solid #ECE7DF; background:#FBFAF7; padding:14px 12px; box-sizing:border-box; }
-  body.demo .mock .side p { margin:0 0 6px; padding:6px 8px; border-radius:6px; color:#4A4239; }
-  body.demo .mock .side p.on { background:#ECE6DC; color:#1B1712; font-weight:600; }
-  body.demo .mock .page { position:absolute; left:214px; top:96px; right:24px; }
-  body.demo .mock .page h2 { margin:0 0 10px; font-size:calc(22px * var(--ts)); }
-  body.demo .mock .page .ln { height:10px; border-radius:5px; background:#EFEAE2; margin:10px 0; }
-  body.demo .mock .composer { position:absolute; left:214px; right:24px; bottom:22px; height:46px; border:1px solid #DDD5C9; border-radius:10px; display:flex; align-items:center; padding:0 12px; color:#9A9083; }
-  body.demo .menubar { position:fixed; left:0; top:0; right:0; height:25px; background:rgba(246,243,238,.92); display:flex; align-items:center; gap:2px; padding:0 10px;
-    font:13px/1 -apple-system,"Segoe UI",system-ui,sans-serif; color:#1B1712; box-shadow:0 1px 0 rgba(0,0,0,.08); }
-  body.demo .menubar b, body.demo .menubar span { padding:4px 8px; border-radius:4px; }
-  body.demo .mock .composer em { margin-left:auto; padding:6px 12px; border-radius:7px; background:#1B1712; color:#fff; font-style:normal; font-weight:600; }
-  /* A picture on the page: an equation, as a slide or a scan would have it. */
-  body.demo .mock .fig { margin-top:20px; width:330px; height:128px; border-radius:8px; background:#FBFAF7; box-shadow:inset 0 0 0 1px #ECE7DF;
-    display:grid; place-items:center; font:italic 400 30px/1 Georgia,"Times New Roman",serif; color:#1B1712; letter-spacing:.01em; }
-  body.demo .mock .fig sup, body.demo .mock .fig sub { font-size:.5em; line-height:0; }
-  /* A picture to explain: a right triangle, as a worksheet has it. */
-  body.demo .mock .tri { margin-top:10px; width:480px; height:250px; color:#1B1712; }
-  body.demo .mock .tri svg { display:block; }
-  body.demo .mock .tri text { font:italic 400 24px/1 Georgia,"Times New Roman",serif; fill:currentColor; }
-  /* Something by the pill: a slideshow's controls at the bottom of the screen. */
-  body.demo .dockbar { position:fixed; left:50%; bottom:132px; transform:translateX(-50%); display:flex; align-items:center; gap:4px; padding:5px;
-    border-radius:12px; background:rgba(255,255,255,.94); box-shadow:0 1px 0 rgba(0,0,0,.05), 0 10px 28px rgba(0,0,0,.16);
-    font:500 calc(13px * var(--ts))/1 -apple-system,"Segoe UI",system-ui,sans-serif; color:#3A332C; }
-  body.demo .dockbar span { padding:8px 11px; border-radius:8px; }
-  body.demo .dockbar span.n { color:#8A8076; font-variant-numeric:tabular-nums; }
-  body.demo .dockbar span.primary { background:#2F6BFF; color:#fff; font-weight:600; }
-  /* Dictating (?demo=peek, peekdoc): a chat's message box that grows a line
-     at a time from the bottom up, as chat apps' do, and a document. */
-  body.demo .mock.chat .page { top:62px; }
-  body.demo .mock .msg { display:flex; gap:12px; margin:0 0 16px; }
-  body.demo .mock .msg i { flex:none; width:36px; height:36px; border-radius:8px; color:#fff; font:600 calc(15px * var(--ts))/36px -apple-system,"Segoe UI",system-ui,sans-serif; font-style:normal; text-align:center; }
-  body.demo .mock .msg b { font-size:calc(14.5px * var(--ts)); }
-  body.demo .mock .msg time { margin-left:8px; font-size:calc(12px * var(--ts)); color:#9A9083; }
-  body.demo .mock .msg p { margin:3px 0 0; font-size:calc(14.5px * var(--ts)); }
-  body.demo .mock.chat .composer { height:auto; min-height:46px; box-sizing:border-box; align-items:flex-end; padding:11px 8px 8px 14px; color:#1B1712; font-size:calc(14.5px * var(--ts)); line-height:22px; }
-  body.demo .mock.chat .composer .text { position:relative; flex:1; min-width:0; padding-bottom:2px; }
-  body.demo .mock.chat .composer .ph { position:absolute; left:3px; top:0; color:#9A9083; pointer-events:none; }
-  body.demo .mock.chat .composer em { flex:none; margin-left:12px; }
-  body.demo .mock .caret { display:inline-block; width:1.5px; height:19px; margin-left:1px; vertical-align:-4px; background:currentColor; animation:caret 1.06s steps(1) infinite; }
-  @keyframes caret { 50% { opacity:0; } }
-  body.demo .mock.doc .page { top:56px; bottom:22px; }
-  body.demo .mock .sheet { height:100%; box-sizing:border-box; padding:24px 34px; border-radius:8px; background:#fff; box-shadow:inset 0 0 0 1px #ECE7DF; font:15px/25px -apple-system,"Segoe UI",system-ui,sans-serif; color:#2A241E; overflow:hidden; }
-  body.demo .mock .sheet h2 { font-size:calc(22px * var(--ts)); margin:0 0 12px; color:#1B1712; }
-  body.demo .mock .sheet p { margin:0 0 14px; }
-  /* …and over a dark app: a code editor's colours. */
-  body.demo.dark { background:#141619; }
-  body.demo.dark .mock { background:#1E2125; color:#DCD7CE; box-shadow:0 0 0 1px rgba(255,255,255,.06), 0 18px 40px rgba(0,0,0,.5); }
-  body.demo.dark .mock .bar { background:#23272C; border-bottom-color:#2F3339; }
-  body.demo.dark .mock .bar i { background:#3A3F46; }
-  body.demo.dark .mock .bar b { color:#9AA0A8; }
-  body.demo.dark .mock .tools span { background:#2A2F35; color:#D3CEC5; }
-  body.demo.dark .mock .tools span.primary { background:#2F6BFF; color:#fff; }
-  body.demo.dark .mock .side { background:#1A1D21; border-right-color:#2B2F35; }
-  body.demo.dark .mock .side p { color:#A9A49B; }
-  body.demo.dark .mock .side p.on { background:#2B3036; color:#F1ECE3; }
-  body.demo.dark .mock .page .ln { background:#2A2E34; }
-  body.demo.dark .mock .composer { border-color:#363B42; color:#7D8288; }
-  body.demo.dark .mock .composer em { background:#F1ECE3; color:#15171A; }
-  body.demo.dark .mock .fig { background:#23272C; box-shadow:inset 0 0 0 1px #30353B; color:#E6E1D8; }
-  body.demo.dark .mock .tri { color:#E6E1D8; }
-  body.demo.dark .dockbar { background:rgba(40,44,50,.96); color:#D3CEC5; box-shadow:0 0 0 1px rgba(255,255,255,.06), 0 10px 28px rgba(0,0,0,.5); }
-  body.demo.dark .menubar { background:rgba(30,33,37,.92); color:#E6E1D8; }
-  body.demo.dark .mock .msg time { color:#7D8288; }
-  body.demo.dark .mock.chat .composer { color:#E6E1D8; }
-  body.demo.dark .mock.chat .composer .ph { color:#7D8288; }
-  body.demo.dark .mock .sheet { background:#23272C; box-shadow:inset 0 0 0 1px #30353B; color:#C9C4BB; }
-  body.demo.dark .mock .sheet h2 { color:#F1ECE3; }
 </style>
 </head>
 <body>
@@ -566,6 +450,5 @@
 <script src="speech.js"></script>
 <script src="messages.js"></script>
 <script src="body.js"></script>
-<script src="demo.js"></script>
 </body>
 </html>

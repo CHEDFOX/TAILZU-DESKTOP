@@ -16,7 +16,7 @@
  * (`loudMs`), for whoever needs "was anything there at all".
  *
  * Plain JavaScript with no dependencies, like knobs.js: recorder.html loads it
- * as a <script> (window.TailzuSpeech), and node --test requires it.
+ * as a <script> (window.TailzuSpeech).
  */
 (function (root, factory) {
   const api = factory();

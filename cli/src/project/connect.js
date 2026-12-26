@@ -108,4 +108,4 @@ async function connectRepo({ client, found, input, out, pollMs = 1500, platform 
   throw new Error(`${shown} didn't show up in Xode within ${Math.round(waitMs / 60_000)} minutes. Run xode again once it's connected.`);
 }
 
-module.exports = { connectRepo, connectLink, matchProject };
+module.exports = { connectRepo, matchProject };

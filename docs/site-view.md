@@ -28,6 +28,3 @@ partition, cookies, storage, navigation rules), `src/app/liveViewMain.js` (the w
 Decisions the contract left open: a save with no cookies in the partition is skipped (it must not wipe the account's session); a
 cookie keeps host-only vs domain by the leading dot of its domain; cookies outside `hosts` from the server are ignored; the signin
 slot is `calc(100vh - 150px)` high (min 420 px) unless the node gives `height`.
-
-Tests: `src/app/siteView.test.js` (rules, main-process half against a stand-in session, gate, capabilities). Never run in this repo's
-tests: a real `<webview>` loading a real https site (it needs Electron and the real internet).

@@ -11,7 +11,7 @@
  *
  * A download goes to a ".part" file and is renamed only once it is whole, so a computer switched off mid-download never
  * leaves a half model that the listener would fail on forever. Two asks for the same model share one download.
- * Loaded by the main process and node --test.
+ * Loaded by the main process.
  */
 const fs = require("fs");
 const path = require("path");

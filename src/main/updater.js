@@ -384,4 +384,4 @@ function claim() { if (busy) return false; busy = true; return true; }
 /** That install did not go ahead: the button works again. */
 function release() { busy = false; }
 
-module.exports = { update, canSelfUpdate, newerThan, prepare, commit, discard, netGet, claim, release };
+module.exports = { update, canSelfUpdate, prepare, commit, discard, netGet, claim, release };

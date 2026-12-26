@@ -45,4 +45,4 @@ function pollMs(env = process.env) {
   return Number.isFinite(n) && n >= 10 ? n : 1500;
 }
 
-module.exports = { serverUrl, hostOf, configDir, cacheDir, pollMs, DEFAULT_SERVER };
+module.exports = { serverUrl, hostOf, configDir, cacheDir, pollMs };

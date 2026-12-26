@@ -139,4 +139,4 @@ function openableUrl(raw, said) {
   return named ? u.href : null;
 }
 
-module.exports = { safeOpenUrl, openableUrl, SEARCH_LINKS };
+module.exports = { safeOpenUrl, openableUrl };

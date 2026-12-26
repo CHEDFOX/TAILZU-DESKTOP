@@ -35,4 +35,4 @@ function welcomeLines({ repo, folder, term, paint, home }) {
   ];
 }
 
-module.exports = { welcomeLines, TIP };
+module.exports = { welcomeLines };

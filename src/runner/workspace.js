@@ -205,4 +205,4 @@ function tarExtract(file, folder, { spawn = childProcess.spawn } = {}) {
   });
 }
 
-module.exports = { createWorkspaces, tarExtract, defaultUrlPolicy, branchOk };
+module.exports = { createWorkspaces, tarExtract };

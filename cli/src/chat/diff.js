@@ -49,4 +49,4 @@ async function branchDiff({ top, remote = "origin", branch, base, paint }) {
   return { lines: [paint.dim(`${branch} against ${b}`), ...body.split("\n").map((l) => paintDiffLine(l, paint))] };
 }
 
-module.exports = { branchDiff, paintDiffLine };
+module.exports = { branchDiff };

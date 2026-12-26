@@ -43,4 +43,4 @@ function createOut({ stdout = process.stdout, stderr = process.stderr, env = pro
   };
 }
 
-module.exports = { createOut, plainEscapes };
+module.exports = { createOut };

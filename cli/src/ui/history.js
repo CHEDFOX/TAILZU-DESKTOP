@@ -42,4 +42,4 @@ function createHistory(folder, env = process.env) {
   };
 }
 
-module.exports = { createHistory, keepable, MAX };
+module.exports = { createHistory, MAX };

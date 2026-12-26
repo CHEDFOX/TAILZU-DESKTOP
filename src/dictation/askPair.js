@@ -67,4 +67,4 @@ function createAskPair(o) {
   };
 }
 
-module.exports = { createAskPair, codesFor };
+module.exports = { createAskPair };

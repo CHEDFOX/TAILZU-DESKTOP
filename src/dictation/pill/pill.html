@@ -53,11 +53,6 @@
     pill.html                 the window main.js opens (transparent, click-through
                               until the pointer is over the pill, as wide as the
                               screen so the pill can come apart across it)
-    pill.html?demo            a scripted run over a mock document, for review
-    pill.html?demo=ask        only the question: rest, listening, thinking,
-                              showing, closing, rest
-    pill.html?demo&capture    the same on a virtual clock: window.__step(ms)
-    pill.html?demo&bots       the same in the Bots look
 
   THE BOTS LOOK (DeskPill). With the Bots app switched on (bootstrap flag
   bots.app, which the knobs carry), the pill is the app's: one white pill
@@ -75,9 +70,7 @@
   (bots.js blipFor): wakes, listens, thinks, flips as something is sent, runs
   on a job, covers his eye when it is your turn, a thumbs-up when it is done.
   The white grows out from under him only when there are words. A press on
-  the pill finishes; Esc throws a dictation away. The review page also takes
-  a state of its own: window.__pill({ state, label, alt, kind }), and talk
-  mode's: window.__pill({ state: "talk", phase, heard, said, gesture }).
+  the pill finishes; Esc throws a dictation away.
 -->
 <html>
 <head>
@@ -92,17 +85,6 @@
   /* The Bots look's faces (pill/, bots.app): Geist, from this app's own files. */
   @font-face { font-family: "Tailzu Geist"; font-weight: 100 900; src: url(../../../assets/fonts/geist-400.woff2) format("woff2"); }
   @font-face { font-family: "Tailzu Geist Medium"; font-weight: 100 900; src: url(../../../assets/fonts/geist-500.woff2) format("woff2"); }
-  /* The review page only: a document being written into, so the pill is seen
-     where it lives. */
-  body.demo { background: #DAD6CF; font: 15px/1.6 -apple-system, "Segoe UI", system-ui, sans-serif; }
-  .doc { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); width: 620px; height: 250px; background: #FFFFFF;
-    border-radius: 12px; box-shadow: 0 1px 0 rgba(0,0,0,.05), 0 12px 32px rgba(0,0,0,.12); padding: 26px 34px; box-sizing: border-box; color: #1B1712; }
-  .doc .bar { position: absolute; left: 0; right: 0; top: 0; height: 30px; border-bottom: 1px solid #EEE9E1; border-radius: 12px 12px 0 0; background: #FAF8F4; }
-  .doc .bar i { position: absolute; top: 11px; width: 9px; height: 9px; border-radius: 50%; background: #DDD6CC; }
-  .doc h4 { margin: 18px 0 8px; font-size: 13px; font-weight: 600; color: #8A8175; letter-spacing: .06em; text-transform: uppercase; }
-  .doc p { margin: 0 0 8px; }
-  .doc .caret { display: inline-block; width: 2px; height: 18px; background: #1B1712; vertical-align: -3px; margin-left: 1px; animation: b 1s steps(1) infinite; }
-  @keyframes b { 50% { opacity: 0; } }
 </style>
 </head>
 <body>
@@ -121,6 +103,5 @@
 <script src="pointer.js"></script>
 <script src="voice.js"></script>
 <script src="start.js"></script>
-<script src="demo.js"></script>
 </body>
 </html>

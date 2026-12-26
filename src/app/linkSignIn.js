@@ -103,7 +103,6 @@ function linkSection() {
   const steps = Array.isArray(LINK.props.steps) ? LINK.props.steps : ["Open the camera on your phone", "Point it at this code", "Tap Approve in X0 Bot"];
   let qr;
   if (r && r.qr) {
-    const n = r.qr.size;
     qr = linkQrSvg(r.qr, esc(linkWord("qrLabel", "Sign-in code for your phone")));
   } else {
     qr = '<span class="d-qr-blank" aria-hidden="true"></span>';

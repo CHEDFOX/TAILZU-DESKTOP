@@ -218,4 +218,4 @@ async function runSafety({ api, input, out, rest = "", startFollow, signal, bar 
   }
 }
 
-module.exports = { runSafety, plain, OFF, USAGE, GOES_ON };
+module.exports = { runSafety, plain, OFF };

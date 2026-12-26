@@ -72,4 +72,4 @@ function createGit({ execFile = childProcess.execFile, real = process.env, home,
   return { run, detect };
 }
 
-module.exports = { createGit, gitEnv, basicHeader };
+module.exports = { createGit };

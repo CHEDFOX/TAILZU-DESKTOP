@@ -126,7 +126,7 @@ function shapeCaret(r) {
 
 /** The helper script, found in dev (native/) and in the packaged app
  *  (process.resourcesPath, via the build.extraResources entry). Resolved
- *  without requiring electron, so this module loads under plain `node --test`. */
+ *  without requiring electron, so this module loads without it. */
 function scriptPath() {
   try {
     if (process.resourcesPath) {
@@ -456,8 +456,5 @@ module.exports = {
   look: instance.look,
   page: instance.page,
   caret: instance.caret,
-  createUiaDriver,
-  scriptPath,
   defaultCommand,
-  loaderText,
 };

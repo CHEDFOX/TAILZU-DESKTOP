@@ -14,7 +14,7 @@
  */
 /* eslint-env browser */
 
-// ------------------------------------------------------------------------- the core (pure; outbox.test.js)
+// ------------------------------------------------------------------------- the core (pure)
 
 const OUTBOX_MAX = 20;
 const OUTBOX_KEEP_SENT_MS = 24 * 3600000;
@@ -156,7 +156,7 @@ function makeOutbox(io, o) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { makeOutbox, outboxRetryable, outboxClock };
+  
 }
 
 // ------------------------------------------------------------------------- the window

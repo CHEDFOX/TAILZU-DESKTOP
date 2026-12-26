@@ -83,7 +83,7 @@ function targets() {
 }
 
 let last = 0, running = false;
-function wake() { if (!running && !CAPTURE) { running = true; last = clock(); requestAnimationFrame(loop); } }
+function wake() { if (!running) { running = true; last = clock(); requestAnimationFrame(loop); } }
 function loop() { const settled = frame(); if (settled && (S.name === "rest" || S.name === "ask")) { running = false; return; } requestAnimationFrame(loop); }
 
 /** One frame. Returns true when nothing is moving. */

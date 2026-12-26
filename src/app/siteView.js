@@ -32,7 +32,7 @@ const SITE_BAR_H = 30;
 const SITE_SCRIPT_MAX = 100000;
 const SITE_TEXT_MAX = 400000;
 
-// ------------------------------------------------------------------------- the rules (pure; siteView.test.js)
+// ------------------------------------------------------------------------- the rules (pure)
 
 const SITE_HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -133,7 +133,7 @@ function siteNext(shape, st, hasHome) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { siteSourceOf, siteKey, siteExpr, siteShapeOf, siteReadOf, siteNext, siteHostAllowed, siteHttpsHost, siteValidHost, siteSessionAt };
+  
 }
 
 // ------------------------------------------------------------------------- the window

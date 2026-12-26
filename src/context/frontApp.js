@@ -731,6 +731,6 @@ function shutDown() { if (ps) { try { ps.stdin.end(); ps.kill(); } catch { /* go
 
 module.exports = {
   frontInfo, focusedField, surroundings, psOcr, warmUp, shutDown,
-  label, infoFrom, pictureKey, kindOf, fieldOf, windowsField, macFieldOf, macFieldScript,
-  isPrivate, privateWindowsOk, offLimits, looksSensitive, joinSurroundings, mergeScreen, windowsSurroundings, macSurroundingsScript, PS,
+  label, pictureKey, kindOf, windowsField, macFieldScript,
+  isPrivate, privateWindowsOk, offLimits, looksSensitive, mergeScreen, windowsSurroundings, macSurroundingsScript, PS,
 };

@@ -17,7 +17,7 @@ the Mac App Store.
 
 | Piece | Where |
 | --- | --- |
-| Which copy this is, and what the store's copy may not do | `src/main/edition.js` (tests beside it) |
+| Which copy this is, and what the store's copy may not do | `src/main/edition.js` |
 | The sandbox's permissions, each with its reason | `build/entitlements.mas.plist`; for the helpers, `build/entitlements.mas.inherit.plist` |
 | The build's settings | `package.json`, `build.mas`; `npm run dist:mas` |
 | The workflow: build, sign, check, send to App Store Connect | `.github/workflows/mac-store.yml` (what must be set is at its top) |

@@ -1,16 +1,14 @@
 // pill.html's scripts: the pill, drawn on its canvas (see pill.html for the
 // states). This file holds what the rest share (the clock, colours, knobs, the
 // split, the state); frame.js, capsule.js, bots.js, pointer.js and start.js
-// follow it, and demo.js (the review page) comes last. They are classic
+// follow it. They are classic
 // scripts sharing the page's global scope, loaded in that order.
 "use strict";
 const K = window.TailzuKnobs;
-const q = new URLSearchParams(location.search), DEMO = q.has("demo"), CAPTURE = q.has("capture");
-const bridge = DEMO ? null : window.tailzu;
+const bridge = window.tailzu;
 
 // ---- time -----------------------------------------------------------------------
-let virtual = 0;
-const clock = () => (CAPTURE ? virtual : performance.now());
+const clock = () => performance.now();
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const ease = (cur, tgt, k, dt) => cur + (tgt - cur) * (1 - Math.exp(-k * dt));
 const outCubic = (t) => 1 - Math.pow(1 - clamp(t), 3);
@@ -47,8 +45,8 @@ const BARS = () => Math.max(5, Math.min(31, Math.round(K.num("desktop.pill.bars"
 // screen for it (main.js, desktop.pill.split).
 const SP = window.TailzuPillSplit;
 // THE BOTS LOOK (pill.html, DeskPill): the Bots app's switch, as the bootstrap's flags carry it. On, the pill is one
-// white pill (no split, no capsule) drawn by drawBots; every state, press and hit is the same. ?demo&bots shows it.
-const BOTS = () => K.bool("bots.app", false) || (DEMO && q.has("bots"));
+// white pill (no split, no capsule) drawn by drawBots; every state, press and hit is the same.
+const BOTS = () => K.bool("bots.app", false);
 const SPLIT = () => !BOTS() && K.bool("desktop.pill.split", true);
 const INSET = () => K.num("desktop.pill.splitInset", 22);
 const threadOpts = () => ({

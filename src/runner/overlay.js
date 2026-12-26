@@ -112,4 +112,4 @@ async function layOverlay(cwd, overlay, laid, git, fs = nodeFs) {
   return lay;
 }
 
-module.exports = { overlayPathOk, applyOverlay, resetCheckout, layOverlay, isTailzuPath };
+module.exports = { layOverlay, isTailzuPath };

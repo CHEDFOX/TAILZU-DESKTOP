@@ -16,7 +16,7 @@
  * all. A question mark or an exclamation stays where it is: it says what the
  * sentence was. So does a stop that belongs to its word ("Dr.", "e.g.", "A.").
  *
- * Loaded by recorder.html (window.TailzuHeld) and by node --test.
+ * Loaded by recorder.html (window.TailzuHeld).
  */
 (function (root, factory) {
   const api = factory();

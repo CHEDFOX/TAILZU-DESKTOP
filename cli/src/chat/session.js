@@ -359,4 +359,4 @@ async function runSession(o) {
   return exitCode;
 }
 
-module.exports = { runSession, KEEPS_WORKING };
+module.exports = { runSession };

@@ -2,7 +2,7 @@
 // ✕ to one edge of the screen and ✓ to the other, and the body between them
 // stretches into a thread the voice plucks. On stop the halves glide back and
 // the pill is whole again where it started. Geometry and motion only, no
-// drawing, so pillSplit.test.js can hold it to the design.
+// drawing.
 //
 // Why a thread. The bars and the waves before it only metered the voice. A
 // meter says how loud. A string held between the two things you can do next (throw

@@ -70,4 +70,4 @@ function createStatusBar({ input, paint, everyMs = 100, now = Date.now }) {
   };
 }
 
-module.exports = { createStatusBar, elapsed, barLine, FRAMES };
+module.exports = { createStatusBar, elapsed };

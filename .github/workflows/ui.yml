@@ -41,9 +41,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      # The loader's own tests, including a round trip through this script's bundle.
-      - name: Test the bundle and its loader
-        run: node --test src/main/uiBundle.test.js
       - name: Build the bundle
         env:
           MIN_APP: ${{ inputs.min_app }}

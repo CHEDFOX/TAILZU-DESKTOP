@@ -114,4 +114,4 @@ function settleNeed(need, { jobId, jobs, input, out }) {
   };
 }
 
-module.exports = { needOf, settleNeed, approvalLine, OWN };
+module.exports = { needOf, settleNeed, OWN };

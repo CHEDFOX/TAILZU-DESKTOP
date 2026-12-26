@@ -66,4 +66,4 @@ async function print({ server, store, out, cwd, env, args, stdin = process.stdin
   }
 }
 
-module.exports = { print, readPiped, questionOf, LIMIT };
+module.exports = { print };

@@ -18,4 +18,4 @@ function termOf(stream = process.stdout, env = process.env) {
   };
 }
 
-module.exports = { termOf, MIN_WIDTH };
+module.exports = { termOf };

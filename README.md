@@ -30,7 +30,7 @@ Where everything lives, and how the parts connect: [archi.md](archi.md).
   the Bots look, Blip (**src/shared/blip.js** `createPerformer`) stands in it
   and shows each moment with his own body (`desktop.pill.blip`).
 - **src/shared/speechMeter.js** — tells a voice from a breath, a keyboard or a
-  hum, so a pause writes only speech and silence is never uploaded (node --test).
+  hum, so a pause writes only speech and silence is never uploaded.
 - **src/dictation/pasteJoin.js** — the space (or none) between two pasted stretches.
 - **src/app/app.html** + **src/app/sdui/** — the app window, drawn from the
   server's screens.
@@ -46,7 +46,7 @@ Where everything lives, and how the parts connect: [archi.md](archi.md).
     microphone, the guide's window, the agent's hands.
   - **src/agent/run/agent.js** is the run loop. It reads the screen through the
     driver, asks `POST /v1/agent`, points, says, and acts. It asks first before
-    anything that sends, deletes or pays (node --test). **src/agent/resolver.js**
+    anything that sends, deletes or pays. **src/agent/resolver.js**
     matches a question to the screen on the device, for the instant answers.
   - **src/agent/driver/driver.js** picks **axDriver.js** + `native/tzax.swift`
     on a Mac (the accessibility tree) or **uiaDriver.js** on Windows (UI
@@ -415,9 +415,6 @@ exit code and duration. Every command also goes into an audit log under
 is killed when the session closes, on Stop, when the app quits, when the process exits
 or an uncaught error ends it, and, through a small watchdog process, when the app is
 killed outright (it holds a pipe to the app and kills the groups when it closes).
-
-Tests: `node --test src/runner/*.test.js` (a fake Worker and room over real sockets, real bash
-and git; a local bare repository stands in for GitHub; the battery source is stubbed).
 
 ## What comes from the backend
 

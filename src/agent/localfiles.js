@@ -1145,4 +1145,4 @@ function createLocalFiles(opts) {
 const RANK = { "": 0, read: 1, write: 2, destructive: 3 };
 const higher = (a, b) => ((RANK[a] || 0) >= (RANK[b] || 0) ? a : b);
 
-module.exports = { looseScore, createLocalFiles, higher, fill, EN_WORDS, RISK, MAX_FILES, KIND_FOLDER };
+module.exports = { createLocalFiles, higher, fill, EN_WORDS, MAX_FILES };

@@ -47,7 +47,7 @@
     bridge.bounds({ x: d.work.x, y: d.work.y, width: Math.round(d.work.width * a), height: d.work.height });
   }
   // AT REST ON WINDOWS IT IS SMALL, NOT HIDDEN. A window of ours hidden there and shown again hears the pointer move and never
-  // hears it press, so from the second drawing on its × did nothing (scripts/boardDraws.js, on a real Windows). One clear
+  // hears it press, so from the second drawing on its × did nothing (seen on a real Windows). One clear
   // pixel that takes no click is kept instead; opened, it has its full size again at once, before the window's own word of it.
   const KEPT = /Windows/i.test(navigator.userAgent);
   let small = false;

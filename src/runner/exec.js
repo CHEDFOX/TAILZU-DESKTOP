@@ -172,4 +172,4 @@ function firstRefusal(commands, guardOpts, check = checkCommand) {
   return null;
 }
 
-module.exports = { runCommands, createSpawner, hostShell, firstRefusal };
+module.exports = { runCommands, createSpawner, firstRefusal };
