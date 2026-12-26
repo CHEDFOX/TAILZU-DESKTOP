@@ -2,7 +2,7 @@
 // connect link and the repositories it lets Xode see, and the runner's side (its ticket and the presence socket a computer says
 // hello on). Scripted, so a test (or a demo) knows what happens next. Only fake tokens: they are made here, for here.
 //
-//   createFakeServer({ linkOutcome, approveAfterPolls, live, stepMs, repos, github, onJobEnd, ... })
+//   createFakeServer({ linkOutcome, approveAfterPolls, live, stepMs, repos, github, safety, onJobEnd, ... })
 //     -> { url, calls, tokens, addToken(t), jobs, devices, close() }
 
 "use strict";
@@ -34,6 +34,16 @@ function defaultScript() {
   ];
 }
 
+/** What a safety check finds (`safety: { findings: demoFindings() }`): two to fix now, one to fix soon, one for the person. */
+function demoFindings() {
+  return [
+    { no: 1, severity: "now", title: "Someone else's data can be reached in read.ts", at: "src/orders/read.ts:41", sure: "Confirmed", who: "xode", how: "Anyone signed in can read any order: the id comes from the address, and nobody checks whose it is." },
+    { no: 2, severity: "now", title: "No sign-in is asked for in export.ts", at: "src/admin/export.ts:12", sure: "Confirmed", who: "xode", how: "The export answers whoever asks." },
+    { no: 3, severity: "soon", title: "Something with no limit on it in codes.ts", at: "src/auth/codes.ts:8", sure: "Likely", who: "xode", how: "A sign-in code can be guessed as often as someone likes." },
+    { no: 4, severity: "now", title: "Make a new Stripe key", at: "src/pay.ts:3", sure: "Confirmed", who: "person", how: "The key is in the code, so whoever can read the project has it." },
+  ];
+}
+
 function createFakeServer(opts = {}) {
   const o = {
     linkOutcome: "approved", approveAfterPolls: 2, pollHoldMs: 0, pollMs: 20, live: false, stepMs: 40, sayDelayMs: 0,
@@ -43,6 +53,8 @@ function createFakeServer(opts = {}) {
     // GitHub as Xode sees it: not connected, and no repository visible, unless a test says otherwise.
     github: { configured: true, connected: false, installations: [] }, repos: [],
     installUrl: "https://github.com/apps/x0bot-test/installations/new?state=signed-state",
+    // The safety check is off for this account, unless a test gives { findings, files, step (files read by each look) }.
+    safety: null,
     ...opts,
   };
   const calls = [];
@@ -140,6 +152,110 @@ function createFakeServer(opts = {}) {
     const set = viewers.get(j.id);
     if (set) for (const c of set) { try { c.close(1000, "over"); } catch { /* gone */ } }
     viewers.delete(j.id);
+  }
+
+  // ------------------------------------------------------------------ the safety check
+
+  const safe = { run: null, runs: 0 };
+  const LIVE_CHECK = ["starting", "auditing"];
+
+  /** A look at the page moves the check on a little, so a test sees it go. */
+  function safetyMoves(look) {
+    const r = safe.run;
+    if (!r) return;
+    if (look && LIVE_CHECK.includes(r.state)) {
+      r.state = "auditing";
+      if (r.read >= o.safety.files) { r.state = "ready"; r.v += 1; }
+      r.read = Math.min(o.safety.files, r.read + o.safety.step);
+    }
+    const j = r.fixJobId && jobs.get(r.fixJobId);
+    if (r.state === "fixing" && j && ["done", "failed", "cancelled"].includes(j.state)) { r.state = "checked"; r.v += 1; }
+  }
+
+  function safetyPage() {
+    const r = safe.run;
+    const files = o.safety.files;
+    if (!r) return { project: { id: PROJECT_ID, name: "storefront", branch: "main" }, state: "new", estimate: { files, minutes: "about 20 minutes", share: "about a quarter of this month's usage" } };
+    return {
+      project: { id: PROJECT_ID, name: "storefront", branch: "main" }, state: r.state,
+      run: { id: r.id, v: r.v, partial: false, when: now(), jobId: r.jobId, ...(r.fixJobId ? { fixJobId: r.fixJobId } : {}) },
+      progress: { read: r.read, of: files }, steps: [{ words: "Read the project", state: r.read < files ? "now" : "done" }, { words: "Write it up", state: r.read < files ? "next" : "now" }],
+    };
+  }
+
+  function safetyLines() {
+    const r = safe.run;
+    if (!r) {
+      return {
+        lines: [`Safety check of storefront (main, ${o.safety.files} files). About 20 minutes, about a quarter of this month's usage.`, "I only read the code. I never touch your live site."],
+        choices: [{ id: "start", words: "Yes" }, { id: "later", words: "Not now" }],
+      };
+    }
+    if (LIVE_CHECK.includes(r.state)) return { lines: ["I'm checking storefront."], choices: [{ id: "stop", words: "Stop" }, { id: "later", words: "Later" }] };
+    if (r.state === "stopped") return { lines: ["Stopped. Here is what I found so far."], choices: [{ id: "carry-on", words: "Read the rest" }, { id: "later", words: "Later" }] };
+    if (r.state === "fixing") return { lines: [`I'm fixing ${r.picked.length} of them.`], choices: [] };
+    const row = (f) => `  ${String(f.no).padStart(2)}  ${f.title}  ${f.at}  ${r.state === "checked" && r.picked.includes(f.no) ? "Closed on the branch" : f.sure}`;
+    const group = (title, list) => (list.length ? [title, ...list.map(row)] : []);
+    const mine = o.safety.findings.filter((f) => f.who === "xode");
+    const open = mine.filter((f) => !(r.picked || []).includes(f.no) && ["now", "soon"].includes(f.severity));
+    return {
+      lines: [
+        `${o.safety.findings.length} things to look at. I read ${o.safety.files} of ${o.safety.files} files.`,
+        ...group("FIX NOW", mine.filter((f) => f.severity === "now")), ...group("FIX SOON", mine.filter((f) => f.severity === "soon")),
+        ...group("YOURS TO DO", o.safety.findings.filter((f) => f.who === "person")), "NOT COVERED", "      Your live site, your host's settings. Other branches.",
+      ],
+      choices: [
+        ...(open.length ? [{ id: `fix:${open.map((f) => f.no).join(" ")}`, words: `Fix the ${open.length} marked fix now and fix soon` }] : []),
+        { id: "choose", words: "Choose" }, { id: "look", words: "Look at one" }, { id: "later", words: "Later" },
+      ],
+    };
+  }
+
+  /** "1 2 5-7", as the server reads it. */
+  const safetyPicks = (text) => String(text).split(/[\s,]+/).flatMap((w) => {
+    const [, a, b] = /^(\d+)(?:-(\d+))?$/.exec(w) || [];
+    return a ? Array.from({ length: Number(b || a) - Number(a) + 1 }, (_, i) => Number(a) + i) : [];
+  });
+
+  function safetyRoute(req, res, url, body) {
+    const p = url.pathname;
+    if (!o.safety) return send(res, 404, { code: "safety_off", message: "This isn't switched on yet." });
+    const asLines = url.searchParams.get("as") === "lines";
+    const r = safe.run;
+    if (p.endsWith("/safety")) {
+      if (!p.includes(PROJECT_ID)) return send(res, 404, { code: "not_found", message: "No such project" });
+      if (req.method === "GET") { safetyMoves(!asLines); return send(res, 200, asLines ? safetyLines() : safetyPage()); }
+      if (r && [...LIVE_CHECK, "fixing"].includes(r.state)) return send(res, 409, { code: "safety_running", message: "A check of this project is already going.", run: r.id });
+      safe.runs += 1;
+      safe.run = { id: crypto.randomUUID(), v: 1, state: "starting", read: 0, jobId: crypto.randomUUID(), picked: [] };
+      return send(res, 200, { run: safe.run.id, jobId: safe.run.jobId });
+    }
+    const tail = p.split("/").slice(6).join("/");
+    if (!r || p.split("/")[5] !== r.id) return send(res, 404, { code: "not_found", message: "No such check" });
+    if (req.method === "GET" && tail === "coverage") return send(res, 200, { lines: [`What I read, page ${url.searchParams.get("page")} of 2`, "      src/orders/read.ts  read closely"] });
+    const one = /^findings\/(\d+)$/.exec(tail);
+    if (req.method === "GET" && one) {
+      const f = o.safety.findings.find((x) => x.no === Number(one[1]));
+      if (!f) return send(res, 404, { code: "not_found", message: `There is no number ${one[1]} in this check.` });
+      return send(res, 200, { lines: [`${f.no}  ${f.title}`, f.at, `How someone gets in: ${f.how}`] });
+    }
+    if (req.method === "POST" && tail === "stop") {
+      if (!LIVE_CHECK.includes(r.state)) return send(res, 409, { code: "safety_state", message: "Nothing is going right now." });
+      r.state = "stopped";
+      return send(res, 200, { run: r.id });
+    }
+    if (req.method === "POST" && tail === "carry-on") { r.state = "auditing"; return send(res, 200, { run: r.id, jobId: r.jobId }); }
+    if (req.method === "POST" && tail === "fix") {
+      if (body.v !== r.v) return send(res, 409, { code: "safety_changed", message: "The list changed since you looked.", v: r.v });
+      const picks = safetyPicks(body.picks).filter((n) => o.safety.findings.some((f) => f.no === n));
+      if (!picks.length) return send(res, 400, { code: "no_picks", message: "Pick at least one, by its number." });
+      const mine = picks.filter((n) => o.safety.findings.find((f) => f.no === n).who === "xode");
+      if (!mine.length) return send(res, 400, { code: "nothing_for_xode", message: "These are yours to do. The steps are on each one." });
+      const j = makeJob(PROJECT_ID, "Tidy up the code");
+      Object.assign(r, { state: "fixing", v: r.v + 1, picked: [...new Set([...r.picked, ...mine])], fixJobId: j.id });
+      return send(res, 200, { jobId: j.id, findings: mine });
+    }
+    return send(res, 404, { code: "not_found", message: `No route ${req.method} ${p}` });
   }
 
   function makeJob(projectId, task) {
@@ -245,6 +361,8 @@ function createFakeServer(opts = {}) {
       return send(res, 200, { url: `${base.replace(/^http/, "ws")}/v1/devices/connect`, ticket, expiresAt: now() + 120_000 });
     }
     if (req.method === "POST" && p === "/v1/code/runner/heartbeat") return send(res, 200, { ok: true, onlineForSec: 60, leasesRenewed: 0 });
+
+    if (/^\/v1\/bots\/code\/(?:projects\/[^/]+\/safety|safety\/.+)$/.test(p)) return safetyRoute(req, res, url, body);
 
     let k;
     if ((k = m(/^\/v1\/bots\/code\/flow\/([^/]+)\/(gate|plan|say|approve|work|vision)$/))) {
@@ -390,6 +508,7 @@ function createFakeServer(opts = {}) {
         jobs,
         devices,
         options: o,
+        safety: safe,
         projectId: PROJECT_ID,
         /** A device token the server accepts, as if a sign-in had been approved. */
         addToken(t, name = "test-box") { tokens.set(t, { id: crypto.randomUUID(), name, platform: "linux", createdAt: now(), lastUsedAt: now() }); },
@@ -404,4 +523,4 @@ function createFakeServer(opts = {}) {
   });
 }
 
-module.exports = { createFakeServer, defaultScript, PROJECT_ID };
+module.exports = { createFakeServer, defaultScript, demoFindings, PROJECT_ID };

@@ -1,5 +1,13 @@
 # Being built right now (read before you start)
 
+## 24 Dec: /safety IN THE TERMINAL (needs an npm release of the CLI)
+
+`/safety` in Xode's terminal opens the project's safety check: what it will read and how long, Start, the findings, pick what to fix. All of
+it is the server's (TAILZU-BACKEND docs/code-safety.md); the terminal prints lines and sends picks. Older terminals say "Unknown command."
+
+Holds: `cli/src/chat/{safety,safetyApi}.js` (new), `cli/src/chat/{slash,session}.js`, `cli/test/{safety.test,fakeServer}.js`,
+`cli/dev/demo-server.js`. Remove this item when it lands.
+
 ## 22 Dec: THE ASK CARD'S ✕ STAYS IN THE CARD, WHATEVER THE HEADER HAS TO SAY
 
 A conversation's card (so the microphone's button is there) asking about something that cannot be undone, with the chip
