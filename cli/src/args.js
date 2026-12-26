@@ -1,34 +1,12 @@
 // The command line: words to start the session with, -p for one answer, a command (doctor, update, and the older login,
-// logout, status, stop, help), and the flags. `xode server` has words and flags of its own.
+// logout, status, stop, help), and the flags.
 
 "use strict";
 
 const COMMANDS = new Set(["login", "logout", "status", "stop", "help", "chat", "doctor", "update"]);
-const SERVER_WAYS = ["connect", "run", "status", "remove"];
-
-/** What follows `xode server`: { command: "server", sub, name, lookOnly, noService } or { error }. */
-function serverArgs(argv) {
-  const out = { command: "server", sub: "", name: "", lookOnly: false, noService: false };
-  for (let i = 0; i < argv.length; i += 1) {
-    const a = argv[i];
-    if (a === "--name" || a.startsWith("--name=")) {
-      out.name = a === "--name" ? argv[++i] || "" : a.slice("--name=".length);
-      if (!out.name.trim() || out.name.startsWith("-")) return { error: "--name needs a name." };
-    } else if (a === "--look-only") out.lookOnly = true;
-    else if (a === "--no-service") out.noService = true;
-    else if (a === "--help" || a === "-h") return { command: "help" };
-    else if (a.startsWith("-") || out.sub) return { error: `Unknown option ${a}. Try xode --help.` };
-    else out.sub = a;
-  }
-  if (!SERVER_WAYS.includes(out.sub)) return { error: `xode server takes one of: ${SERVER_WAYS.join(", ")}.` };
-  if (out.sub !== "connect" && (out.name || out.lookOnly || out.noService)) return { error: `Those options are for xode server connect.` };
-  return out;
-}
 
 /** { command, message, project, fresh, noRunner, help, version } or { error }. command "print" for -p. */
 function parseArgs(argv) {
-  // "xode server is down" is a sentence for Xode; "xode server status" is this command.
-  if (argv[0] === "server" && (argv.length === 1 || SERVER_WAYS.includes(argv[1]) || argv[1].startsWith("-"))) return serverArgs(argv.slice(1));
   const out = { command: "chat", message: "", project: "", fresh: false, noRunner: false, help: false, version: false, print: false };
   const words = [];
   let forced = false;

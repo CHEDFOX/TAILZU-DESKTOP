@@ -1,8 +1,7 @@
 // Signing in with the phone: ask the server for a code, then wait while the person approves it in X0 Bot.
 //
-//   POST /v1/auth/link       { kind: "cli" | "server", deviceName, platform } -> { token, secret, code, url, expiresAt, ttlMs, pollMs, deviceUrl, deviceUrlWithCode }
-//   POST /v1/auth/link/poll  { token, secret, wait }                 -> { status } or { status: "approved", deviceToken, deviceId },
-//                                                                                  or for a server { status: "approved", serverToken, serverId }
+//   POST /v1/auth/link       { kind: "cli", deviceName, platform } -> { token, secret, code, url, expiresAt, ttlMs, pollMs, deviceUrl, deviceUrlWithCode }
+//   POST /v1/auth/link/poll  { token, secret, wait }                 -> { status } or { status: "approved", deviceToken, deviceId }
 
 "use strict";
 
@@ -20,7 +19,7 @@ function platformName(p = process.platform) {
 /** Asks for a sign-in code. */
 async function startLink(client, o = {}) {
   const r = await client.post("/v1/auth/link", {
-    kind: o.kind || "cli",
+    kind: "cli",
     deviceName: (o.deviceName || os.hostname() || "This computer").slice(0, 80),
     platform: platformName(o.platform),
   }, { signal: o.signal, auth: false });
@@ -62,10 +61,6 @@ async function waitForApproval(client, link, o = {}) {
       continue;
     }
     const status = r && typeof r.status === "string" ? r.status : "failed";
-    if (status === "approved" && typeof r.serverToken === "string" && r.serverToken) {
-      addSecret(r.serverToken);
-      return { status, serverToken: r.serverToken, serverId: r.serverId || null };
-    }
     if (status === "approved") {
       if (typeof r.deviceToken !== "string" || !r.deviceToken) return { status: "failed" };
       addSecret(r.deviceToken);
