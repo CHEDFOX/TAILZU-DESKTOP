@@ -1,10 +1,10 @@
 # Publishing the desktop app
 
-> **Main is the release.** Every push to `main` runs the tests, builds all three installers, gives the build its own
+> **Main is the release.** Every push to `main` checks that every script parses, builds all three installers, gives the build its own
 > version (`<major>.<minor>` from `package.json`, then 1000 + the run's number), and publishes it: the website's
 > download is the new build at once, and every installed copy hears of it within a minute
 > (`GET /v1/app/desktop/latest`, `desktop.update.checkMs`) and puts it in the moment it is not in use
-> (`desktop.update.idleMinutes`, 0). A failing test publishes nothing. Merge to `main` only what every user should
+> (`desktop.update.idleMinutes`, 0). A script that does not parse publishes nothing. Merge to `main` only what every user should
 > have in the next few minutes; what follows about manual runs still holds for publishing from another branch.
 
 ### The Microsoft Store copy updates itself

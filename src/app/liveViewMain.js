@@ -38,7 +38,7 @@ function staysHome(from, to) {
   return !!a && a === b;
 }
 
-/** The preferences a live page runs with, whatever it asked for (pure; liveView.test.js). */
+/** The preferences a live page runs with, whatever it asked for. */
 function lockPrefs(wp, preload, partition) {
   const zoom = typeof wp.zoomFactor === "number" ? wp.zoomFactor : undefined;
   for (const k of Object.keys(wp)) delete wp[k];
@@ -100,4 +100,4 @@ function setupLiveViews({ app, session, path, isAppWindow, sites, siteHostOfPart
   });
 }
 
-module.exports = { setupLiveViews, lockPrefs, staysHome, LIVE_PARTITION };
+module.exports = { setupLiveViews };

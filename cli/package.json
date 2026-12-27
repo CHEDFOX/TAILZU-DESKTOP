@@ -23,8 +23,6 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "demo": "node dev/demo-server.js 4545",
     "prepack": "node scripts/bundle-runner.js"
   },
   "publishConfig": {

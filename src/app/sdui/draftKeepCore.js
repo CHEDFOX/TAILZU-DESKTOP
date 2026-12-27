@@ -1,4 +1,4 @@
-// THE TYPE BOX REMEMBERS (capability DraftKeep): the rules, with nothing of the window in them (draftKeepCore.test.js).
+// THE TYPE BOX REMEMBERS (capability DraftKeep): the rules, with nothing of the window in them.
 //
 // A box the server marks with `keep: { box, path }` keeps what was typed in it and not sent: on this computer (a record per
 // account and box, which is what survives a quit) and on the server (GET / PUT `path`), so the person's phone and their other
@@ -247,5 +247,5 @@ class DraftKeeper {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { DraftKeeper, dkNorm, dkText, dkMention, dkShape, dkKey, dkSame, dkEmpty, dkRecord, DK_QUIET_MS };
+  module.exports = { DraftKeeper, dkSame, dkEmpty, dkRecord, DK_QUIET_MS };
 }

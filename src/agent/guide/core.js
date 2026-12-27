@@ -2,7 +2,7 @@
 // the pill, and the marks it draws on the screen. This file holds what the
 // rest share (the page's elements, its clock, its state); placement.js,
 // card.js, ring.js, tether.js, peek.js, pen.js, frame.js, speech.js and
-// messages.js follow it, and demo.js (the review page) comes last. They are
+// messages.js follow it. They are
 // classic scripts sharing the page's global scope, loaded in that order.
 //
 // The main process says what to show (channel "guide", see agent.js and
@@ -22,16 +22,10 @@
 "use strict";
 const K = window.TailzuKnobs;
 const params = new URLSearchParams(location.search);
-const DEMO = params.has("demo");
-// Frame-exact review (?demo=<scene>&capture): the page's clock stands still
-// and moves only when window.__step(ms) says, as pill.html's does, so a
-// screenshot is of exactly that moment of a bloom or a fold rather than of
-// whenever the browser got round to it.
-const CAPTURE = DEMO && params.has("capture");
 // TWO WINDOWS (ask.js, desktop.guide.companion): this page is loaded twice, each drawing its own half. "card" is the small
 // window that takes its own clicks: Blip over the pill, his antenna, and the card hanging from it. "marks" is the window over
 // the whole screen that never takes a click: the rings, the pen's marks and the peek over a text box. No layer: one window
-// draws all of it, as before (and the review page).
+// draws all of it, as before.
 const LAYER = params.get("layer") === "card" || params.get("layer") === "marks" ? params.get("layer") : "";
 const CARD_LAYER = LAYER === "card", MARKS_LAYER = LAYER === "marks";
 /**
@@ -51,10 +45,9 @@ function tellGone() {
   try { bridge.note("guide", { shows: null }); } catch { /* the next question ends it */ }
 }
 if (LAYER) document.documentElement.dataset.layer = LAYER;
-let mouseCalls = 0;     // the review page: how often it asked for the pointer (a peek never does)
-const bridge = window.tailzuGuide || fakeBridge();
+const bridge = window.tailzuGuide;
 // Served with its query (?layer=card) by the app's loader, which says so (bridge.pageQueryOk): this page may then come from
-// the server's bundle (TAILZU-DESKTOP scripts/ui-bundle.js names it only for that).
+// the server's bundle. Never read here: scripts/ui-bundle.js finds the name in this line and asks the app for it.
 const SERVED_WITH_QUERY = typeof bridge.pageQueryOk === "function";
 const reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const TAU = Math.PI * 2;
@@ -65,15 +58,13 @@ const wctx = wave.getContext("2d");
 // THE BOTS LOOK (DeskAsk), behind the switch the window learns from its bootstrap (flag bots.app, which the
 // knobs carry): a white card with an ink line, Geist, ink buttons, clay (Keylessbord's colour) for the open microphone,
 // an ink ring and ink marks with a white edge. Off, or before the first bootstrap: the guide as it was. Only how it
-// looks changes; what it does is the same. ?demo&bots shows it on the review page.
-const BOTS = () => K.bool("bots.app", false) || (DEMO && params.has("bots"));
+// looks changes; what it does is the same.
+const BOTS = () => K.bool("bots.app", false);
 const look = () => document.documentElement.classList.toggle("bots", BOTS());
 const blip = window.TailzuBlip.createBlip({ height: K.num("desktop.guide.blipHeight", 84) });
 
 // ---- time -----------------------------------------------------------------------
-let virtual = 0;
-/** Milliseconds on the page's clock: a virtual one under ?capture. */
-const now = () => (CAPTURE ? virtual : performance.now());
+const now = () => performance.now();
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, k) => a + (b - a) * k;
 const outCubic = (k) => 1 - Math.pow(1 - clamp(k), 3);
@@ -142,14 +133,3 @@ const S = {
   inset: { top: 0, right: 0, bottom: 0, left: 0 },
 };
 let dpr = 1, W = 0, H = 0;
-
-// The bridge's stand-in on the review page (guide.html?demo), opened with no
-// main process behind it.
-function fakeBridge() {
-  let cb = () => {};
-  return {
-    onGuide: (f) => { cb = f; }, send: (m) => cb(m),
-    confirm: (y) => console.log("confirm", y), permit: (c) => console.log("permit", c), mouse: () => { mouseCalls++; }, spoken: () => {}, dismiss: () => console.log("dismiss"),
-    offer: (k) => console.log("offer", k), mute: () => console.log("mute"),
-  };
-}

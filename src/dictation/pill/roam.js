@@ -1,5 +1,4 @@
-// Blip strolling along the bottom of the screen (pill/ draws him): where he is and where he is going, no drawing,
-// so roam.test.js can hold it to the rules.
+// Blip strolling along the bottom of the screen (pill/ draws him): where he is and where he is going, no drawing.
 //
 // The pill's window is as wide as the screen and click-through but for the pill, so the strip it spans is his to
 // walk. He walks while nothing is asked of him: at rest with no hint open (wander), and while a task runs (work). A

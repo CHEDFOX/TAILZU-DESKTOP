@@ -92,4 +92,4 @@ function apply(text, pos, start, typed, hits, after, isPath = false) {
   return { text, pos, options };
 }
 
-module.exports = { createCompleter, projectPaths, pathMatches, commonStart };
+module.exports = { createCompleter };

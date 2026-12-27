@@ -9,6 +9,7 @@
 "use strict";
 
 const childProcess = require("child_process");
+const { programPath } = require("./which.js");
 
 /** The registry. `sys` is for tests: { kill(pid, sig), spawnSync, platform }. */
 function createProcs({ platform = process.platform, kill = process.kill.bind(process), spawnSync = childProcess.spawnSync, spawn = childProcess.spawn, watchdog = null } = {}) {
@@ -18,7 +19,7 @@ function createProcs({ platform = process.platform, kill = process.kill.bind(pro
 
   function signalGroup(pid, sig, child) {
     if (win) {
-      try { spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5000 }); } catch { /* gone */ }
+      try { spawnSync(programPath("taskkill"), ["/pid", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5000 }); } catch { /* gone */ }
       return;
     }
     try { kill(-pid, sig); } catch { try { if (child) child.kill(sig); else kill(pid, sig); } catch { /* already gone */ } }
@@ -26,8 +27,8 @@ function createProcs({ platform = process.platform, kill = process.kill.bind(pro
   function killContainer(name, sync) {
     if (!name) return;
     try {
-      if (sync) spawnSync("docker", ["kill", name], { windowsHide: true, timeout: 8000, stdio: "ignore" });
-      else spawn("docker", ["kill", name], { windowsHide: true, stdio: "ignore", detached: true }).on("error", () => {}).unref();
+      if (sync) spawnSync(programPath("docker"), ["kill", name], { windowsHide: true, timeout: 8000, stdio: "ignore" });
+      else spawn(programPath("docker"), ["kill", name], { windowsHide: true, stdio: "ignore", detached: true }).on("error", () => {}).unref();
     } catch { /* no docker, or the container is gone */ }
   }
 

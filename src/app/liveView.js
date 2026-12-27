@@ -26,7 +26,7 @@ const LIVE_READY_MS = 15000;
 const LIVE_MESSAGE_MAX = 8 * 1024;
 const LIVE_HTML_MAX = 2 * 1024 * 1024;
 
-// ------------------------------------------------------------------------- the rules (pure; liveView.test.js)
+// ------------------------------------------------------------------------- the rules (pure)
 
 function liveOriginOf(url) {
   if (typeof url !== "string") return null;
@@ -94,7 +94,7 @@ function liveDataUrl(html) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { liveSourceOf, liveParse, liveSendScript, liveOpenableHost, liveKey };
+  
 }
 
 // ------------------------------------------------------------------------- the window

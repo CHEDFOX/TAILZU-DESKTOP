@@ -20,7 +20,7 @@
 // The server answers the same question for each stretch (`joinWithSpace`,
 // against the context the recorder sent) by the same rule; this is what
 // decides when an older server does not say.
-// Split out of main.js so it can be tested (node --test) without Electron.
+// Split out of main.js so it needs nothing of Electron.
 
 /** Marks that belong to the word before them. */
 const ATTACH = /^[\p{Pe}\p{Pf}.,!?;:%…‼⁇⁈⁉।॥،؛؟۔።፣፤፥፦፧፨၊။\u037E\u0589\u3001\u3002\uFF01\uFF0C\uFF0E\uFF1A\uFF1B\uFF1F]/u;

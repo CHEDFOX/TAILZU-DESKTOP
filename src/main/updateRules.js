@@ -53,4 +53,4 @@ function compareVersions(a, b) {
   return 0;
 }
 
-module.exports = { HOSTS, FILES, MIN_BYTES, trusted, checkRelease, compareVersions };
+module.exports = { FILES, MIN_BYTES, trusted, checkRelease, compareVersions };

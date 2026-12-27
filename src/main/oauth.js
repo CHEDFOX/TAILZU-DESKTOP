@@ -75,6 +75,13 @@ function awaitLoopbackCode(openUrl) {
       let u;
       try { u = new URL(req.url, base); } catch { u = null; }
       if (!u || u.pathname !== "/cb") { res.writeHead(404).end(); return; }
+      // A page open in the browser can call this address too. One with neither a code nor an error, or one a page fetched
+      // (a navigation says so), ends nothing: only the provider's own redirect does.
+      const from = req.headers["sec-fetch-mode"];
+      if (req.method !== "GET" || (from && from !== "navigate") || !(u.searchParams.has("code") || u.searchParams.has("error") || u.searchParams.has("error_description"))) {
+        res.writeHead(400, { Connection: "close" }).end();
+        return;
+      }
       // Connection: close, or the browser's keep-alive socket holds the
       // server open after close() for as long as the browser likes.
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", Connection: "close" });

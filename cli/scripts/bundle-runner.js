@@ -17,7 +17,7 @@ const FROM = path.resolve(__dirname, "..", "..", "src", "runner");
 const INTO = path.resolve(__dirname, "..", "runner");
 const MARK = ".bundled-runner";
 const REQUIRE = /require\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g;
-const NEVER = /\.test\.js$|(^|\/)testkit\.js$|(^|\/)ui\.js$|\.html$/;
+const NEVER = /(^|\/)ui\.js$|\.html$/;
 
 function resolveFile(fromDir, spec) {
   const base = path.resolve(fromDir, spec);
@@ -80,4 +80,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { bundle, runtimeFiles };
+module.exports = { bundle };

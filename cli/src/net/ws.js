@@ -206,6 +206,8 @@ function connectWs(url, { headers = {}, timeoutMs = 15000, maxPayload = 8 * 1024
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (d) => { if (body.length < 4096) body += d; });
+      // Cut off before its end: a refusal all the same, and never a promise that settles nowhere.
+      res.on("close", () => fail(Object.assign(new Error("The server refused the connection (" + res.statusCode + ")."), { status: res.statusCode, code: "refused" })));
       res.on("end", () => {
         let j = null;
         try { j = JSON.parse(body); } catch { /* not JSON */ }

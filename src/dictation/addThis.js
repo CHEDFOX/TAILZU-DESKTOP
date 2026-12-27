@@ -127,4 +127,4 @@ function createAddThis(d) {
   return { slug: PLAN, on: () => { try { return !!d.on(); } catch { return false; } }, points: pointsAtScreen, read, send, undo };
 }
 
-module.exports = { createAddThis, seenOf, boxBody, replyOf, PLAN };
+module.exports = { createAddThis, PLAN };

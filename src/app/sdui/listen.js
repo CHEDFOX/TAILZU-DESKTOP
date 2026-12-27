@@ -32,8 +32,6 @@ function voiceLevel() {
   return age > 600 ? 0 : VOICE_LEVEL.v * Math.max(0, 1 - Math.max(0, age - 120) / 480);
 }
 
-/** He listens on this screen: listenWhen, and the box shows only the words. */
-const voiceListening = () => !!VOICE;
 
 /** statePath, written, and the screen drawn again holding what the person was doing (the field, the scroll). */
 function voiceState(action, v) {

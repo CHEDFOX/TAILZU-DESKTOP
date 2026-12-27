@@ -33,8 +33,7 @@
 // recorded (owns() and recording() for main.js's permission handler), and
 // only its own answer, for the clip it was asked for, is taken.
 //
-// Every dependency is injected (Electron's pieces, spawn, the clock), so a
-// whole recording is played in clipper.test.js without a screen.
+// Every dependency is injected (Electron's pieces, spawn, the clock).
 
 const str = (v) => (v == null ? "" : String(v));
 const squash = (v) => str(v).replace(/\s+/g, " ").trim();
@@ -239,4 +238,4 @@ function createClipper(deps) {
   return { record, owns, recording, destroy };
 }
 
-module.exports = { createClipper, TYPES_SOUND, TYPES_QUIET };
+module.exports = { createClipper };

@@ -264,4 +264,4 @@ function createSession(o) {
   };
 }
 
-module.exports = { createSession, sessionAddress };
+module.exports = { createSession };

@@ -145,4 +145,4 @@ function promptChars(el) {
   return n;
 }
 
-module.exports = { MAX_ELEMENTS, SCREEN_CHARS, regionOf, frameMap, ADDRESS_BAR, stripUrls, HAS_URL_TAIL, URL_LINE, toRequestElements };
+module.exports = { MAX_ELEMENTS, SCREEN_CHARS, frameMap, ADDRESS_BAR, stripUrls, HAS_URL_TAIL, URL_LINE, toRequestElements };

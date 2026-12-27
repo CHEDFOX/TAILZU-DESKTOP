@@ -35,4 +35,4 @@ function restsNow(s) {
   return !!(s && s.on && s.pillOn && s.pillState === "rest" && (s.idleMs == null || s.idleMs >= (s.afterMs || 0)));
 }
 
-module.exports = { restBounds, pointerNear, restsNow, REST_W, REST_H, REST_AT, NEAR_PX };
+module.exports = { restBounds, pointerNear, restsNow, REST_H, NEAR_PX };
