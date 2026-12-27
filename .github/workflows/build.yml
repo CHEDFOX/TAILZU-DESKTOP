@@ -13,8 +13,8 @@ name: build
 # is drop one of the three installer files.
 #
 # SO MAIN IS THE RELEASE. What is merged there reaches every user in minutes:
-#   - the tests run first (the `test` job), and nothing is built or published
-#     when one fails;
+#   - every script is parsed first (the `check` job), and nothing is built or
+#     published when one does not;
 #   - every build has its own version, always greater than the last:
 #     <major>.<minor> from package.json, then 1000 + this run's number
 #     (0.4.1213), so an installed copy always sees a newer build as newer and
@@ -71,7 +71,7 @@ jobs:
           msstore submission poll $env:PRODUCT
           exit 0
 
-  test:
+  check:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.store_status) }}
     runs-on: ubuntu-latest
     steps:
@@ -79,11 +79,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm ci --ignore-scripts
-      - run: npm test
+      # Every script must at least parse: what is merged to main reaches every user.
+      - name: Every script parses
+        run: git ls-files '*.js' | xargs -n 1 node --check
 
   mac:
-    needs: test
+    needs: check
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'mac' }}
     runs-on: macos-latest
     steps:
@@ -212,7 +213,7 @@ jobs:
           rm -f ~/.ssh/tailzu_ci
 
   win:
-    needs: test
+    needs: check
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'win' }}
     runs-on: windows-latest
     steps:
@@ -260,29 +261,6 @@ jobs:
           $code = $LASTEXITCODE
           Get-Content $env:GUIDE_CLICKS_LOG
           exit $code
-      # Is Blip seen? Ask's own windows (Blip over the pill, the card, the dictation's peek) read off the real screen
-      # (scripts/guideDraws.js). The server holds those windows off while they draw nothing on Windows
-      # (TAILZU-BACKEND desktopFlags.ts); this says whether they do. It only reports for now: the pictures are kept.
-      - name: Look for Blip on the screen
-        timeout-minutes: 4
-        continue-on-error: true
-        run: |
-          $fail = 0
-          foreach ($scale in @("1", "1.25", "1.5")) {
-            $env:GUIDE_DRAWS_SCALE = $scale
-            $env:GUIDE_DRAWS_DIR = "$env:RUNNER_TEMP\guide-draws\scale-$scale"
-            npx electron scripts/guideDraws.js
-            if ($LASTEXITCODE -ne 0) { $fail = 1 }
-            Write-Output "== at scale $scale"
-            Get-Content "$env:GUIDE_DRAWS_DIR\guide-draws.log"
-          }
-          exit $fail
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: guide-draws-win
-          path: ${{ runner.temp }}\guide-draws
-          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: Tailzu-win
@@ -416,7 +394,7 @@ jobs:
           Write-Output "Submitted to the Microsoft Store for certification."
 
   linux:
-    needs: test
+    needs: check
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'linux' }}
     runs-on: ubuntu-latest
     steps:

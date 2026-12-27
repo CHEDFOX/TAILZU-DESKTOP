@@ -84,7 +84,7 @@ function readFromTree(cwd, fs) {
 async function changesAgainst(baseSha, cwd, git, fs = nodeFs) {
   // Make new files show up in the diff (they are not tracked yet); what .gitignore hides stays hidden.
   await git.run(["add", "-A", "-N"], { cwd, timeoutMs: 120000 });
-  const r = await git.run(["-c", "core.fileMode=false", "diff", "--name-status", "--no-renames", "-z", baseSha], { cwd, timeoutMs: 120000, maxBuffer: 256 * 1024 * 1024 });
+  const r = await git.run(["-c", "core.fileMode=false", "diff", "--name-status", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "-z", baseSha], { cwd, timeoutMs: 120000, maxBuffer: 256 * 1024 * 1024 });
   if (r.code !== 0) throw new Error("git could not say what changed");
   return collectChanges(parseNameStatus(r.stdout), readFromTree(cwd, fs));
 }

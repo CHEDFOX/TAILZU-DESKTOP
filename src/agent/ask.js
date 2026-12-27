@@ -1624,9 +1624,12 @@ function createAsk(ctx) {
     // The server's `open` (a hand-off for the person to finish: an email in
     // Gmail, a message, a search or a route): only a link safeOpenUrl allows,
     // checked here again, and opened by main. Anything else is not opened,
-    // whatever asked.
-    open: (url) => {
-      const link = agentCore.safeOpenUrl(url);
+    // whatever asked. A page opened as a step of a run comes with their words
+    // (`said`) and is held to the run's own rule, openablePage: a site's search,
+    // or a site they named. Held to safeOpenUrl it was refused after all, and
+    // "search Google for flights" never opened.
+    open: (url, said) => {
+      const link = typeof said === "string" ? agentCore.openablePage(url, said)?.url : agentCore.safeOpenUrl(url);
       return link && typeof ctx.openExternal === "function" ? ctx.openExternal(link) : false;
     },
     // An ASK's answer. NOT the microphone at once (desktop.agent.askOpensMic, off): straight after an answer it
@@ -2113,7 +2116,7 @@ function createAsk(ctx) {
       return false;
     }
     pictureApp = { label: info.label || "", key: typeof info.pictureKey === "string" && info.pictureKey.trim() ? info.pictureKey : null };
-    agent.begin({ app: info.label || "", privateWindow: !!info.private, sensitive: !!info.sensitive, pointer, trusted: !!(o && o.trusted === true) });
+    agent.begin({ app: info.label || "", privateWindow: !!info.private, sensitive: !!info.sensitive, pointer, trusted: !!(o && o.trusted === true), thread: "recent" });
     if (!agent.active()) return false;     // refused: a bank (a private window, with them off)
     void agent.heard(null, { text: words, final: true });
     return true;
@@ -2292,6 +2295,8 @@ function createAsk(ctx) {
     cancel,
     /** A dictation is starting: a conversation pauses for it, anything else of Ask's gives way (main.js toggleDictation). */
     dictationStarts,
+    /** The account changed (main.js): the next question goes on from nothing asked under the last one. */
+    forget() { if (agent && typeof agent.forget === "function") agent.forget(); },
     /** A conversation is up: Ask stays on, turn after turn, until it is turned off. */
     conversation: () => !!convo,
     /** A card is up and has said where it is: worth handing it the pointer's moves (main.js, the input hook). */

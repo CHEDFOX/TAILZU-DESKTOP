@@ -130,4 +130,4 @@ if (require.main === module) {
   try { main(process.argv.slice(2)); } catch (e) { console.error("ui-bundle: " + ((e && e.message) || e)); process.exit(1); }
 }
 
-module.exports = { build, collect, commitVersion, usedBridge };
+module.exports = { build, collect };

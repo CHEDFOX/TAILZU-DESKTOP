@@ -261,7 +261,6 @@ function pointerNear(rc) {
 
 // ---- the frame --------------------------------------------------------------
 let raf = 0;
-let demoFrame = null;   // the review page's mock pill, drawn on the same clock
 function frame() {
   raf = 0;
   const ms = now(), t = ms / 1000;
@@ -269,9 +268,6 @@ function frame() {
   S.lastFrame = t;
   S.level += (S.levelTo - S.level) * (1 - Math.exp(-dt * 14));
   S.lineMix += ((S.state === "listening" ? 1 : 0) - S.lineMix) * (reduced ? 1 : 1 - Math.exp(-dt * 10));
-  // Under ?capture nothing waits for the page to lay itself out: the
-  // card's height is read on the frame it changes.
-  if (CAPTURE && S.shown && S.box && inner.offsetHeight !== S.box.h) place(false);
   moveCard(dt);
   const o = lifeAt(ms);
   if (!S.shown && o.over && card.classList.contains("on")) gone();
@@ -345,10 +341,9 @@ function frame() {
   // The card's voice dots: there is no card while it peeks, and a peek
   // can last minutes.
   if (!peeking && !MARKS_LAYER) drawWave(t);
-  const demoMoving = demoFrame ? demoFrame(t, dt) : false;
   hitTest();
-  const busy = S.shown || !o.over || marks.length > 0 || blip.shown() || bodyUp() || (S.hideAt && t - S.hideAt < .6) || PK.on || demoMoving;
-  if (busy) { if (!CAPTURE) raf = requestAnimationFrame(frame); }
+  const busy = S.shown || !o.over || marks.length > 0 || blip.shown() || bodyUp() || (S.hideAt && t - S.hideAt < .6) || PK.on;
+  if (busy) raf = requestAnimationFrame(frame);
   else ctx.clearRect(0, 0, W, H);
 }
-function wake() { if (!raf && !CAPTURE) raf = requestAnimationFrame(frame); }
+function wake() { if (!raf) raf = requestAnimationFrame(frame); }

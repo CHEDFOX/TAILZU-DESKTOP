@@ -23,7 +23,7 @@
  *   • a greeting alone ("hey", "hello")                                         too weak to count: people say it to people
  *
  * Every word list and every score is the server's (desktop.wake.*): a new way of calling it is a knob, not a release.
- * Loaded by the listener's page, the main process and node --test.
+ * Loaded by the listener's page and the main process.
  */
 (function (root, factory) {
   const api = factory();

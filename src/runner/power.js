@@ -146,4 +146,4 @@ function createSystemSource({ platform = process.platform, execFile = childProce
   };
 }
 
-module.exports = { createPowerGate, createSystemSource, parsePmsetBatt, parsePmsetSettings, parseSysfs, parseWinBattery };
+module.exports = { createPowerGate, createSystemSource };

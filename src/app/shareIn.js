@@ -16,8 +16,7 @@
  * this window is never a share. Files dropped on a type box that takes pasted
  * files (a chat's box) go on the message being written instead, as a paste.
  *
- * The parts that decide (planDrop, shareParams, sendDrop) are pure and tested
- * in shareIn.test.js; install() wires them to the page, reading the window's
+ * The parts that decide (planDrop, shareParams, sendDrop) are pure; install() wires them to the page, reading the window's
  * own session and navigation from sdui/, loaded before this file.
  */
 (function (root, factory) {

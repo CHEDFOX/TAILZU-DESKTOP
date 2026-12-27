@@ -498,6 +498,6 @@ function createUiBundle(o) {
 }
 
 module.exports = {
-  createUiBundle, verifyBundle, references, bridgeNames, compareVersions, checkComplete,
-  PAGES, surfacePath, SCHEME, SCHEME_PRIVILEGES, CSP, FORMAT, V_RE, VERSION_RE, TYPES, MAX_BYTES,
+  createUiBundle, verifyBundle, references, bridgeNames, compareVersions,
+  PAGES, surfacePath, SCHEME, SCHEME_PRIVILEGES, FORMAT, V_RE, VERSION_RE, TYPES, MAX_BYTES,
 };

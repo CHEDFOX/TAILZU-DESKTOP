@@ -43,8 +43,8 @@ function createWakeListener(deps) {
 
   /**
    * The phrases and scores, the server's (desktop.wake.*), and the names it answers to; made again when they change.
-   * The fallbacks are calling.js's DEFAULTS, written out here so the knob manifest carries them (calling.test.js checks
-   * the two say the same).
+   * The fallbacks are calling.js's DEFAULTS, written out here so the knob manifest carries them: keep
+   * the two the same.
    */
   function callingNow() {
     const o = {
@@ -206,7 +206,5 @@ function createWakeListener(deps) {
   };
 }
 
-/** The model a listener uses until the server names another: Vosk's small US English model, as the browser engine reads it. */
-const DEFAULT_MODEL = "https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz";
 
-module.exports = { createWakeListener, DEFAULT_MODEL };
+module.exports = { createWakeListener };

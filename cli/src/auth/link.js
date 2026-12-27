@@ -71,4 +71,4 @@ async function waitForApproval(client, link, o = {}) {
   }
 }
 
-module.exports = { startLink, waitForApproval, platformName, deadlineOf };
+module.exports = { startLink, waitForApproval };

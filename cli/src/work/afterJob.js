@@ -51,4 +51,4 @@ async function afterJob({ state, view, project, out, server, env }) {
   return r;
 }
 
-module.exports = { afterJob, prOf, branchOf, hasWork };
+module.exports = { afterJob, prOf, hasWork };

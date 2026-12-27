@@ -79,4 +79,4 @@ function errorOf(status, body, { host, signedIn }) {
   return new ApiError(said || `${host} said no (${status}).`, { status, code: code || "error", body });
 }
 
-module.exports = { createClient, ApiError };
+module.exports = { createClient };

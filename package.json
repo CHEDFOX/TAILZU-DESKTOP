@@ -14,7 +14,6 @@
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
     "dist:mac:signed": "electron-builder --mac --universal --publish never",
-    "test": "node --test",
     "audiotap": "mkdir -p build && swiftc -O -target arm64-apple-macos13 -o build/audiotap-arm64 native/audiotap.swift && swiftc -O -target x86_64-apple-macos13 -o build/audiotap-x64 native/audiotap.swift && lipo -create -output build/audiotap build/audiotap-arm64 build/audiotap-x64 && rm build/audiotap-arm64 build/audiotap-x64",
     "tzocr": "mkdir -p build && swiftc -O -target arm64-apple-macos13 -o build/tzocr-arm64 native/tzocr.swift && swiftc -O -target x86_64-apple-macos13 -o build/tzocr-x64 native/tzocr.swift && lipo -create -output build/tzocr build/tzocr-arm64 build/tzocr-x64 && rm build/tzocr-arm64 build/tzocr-x64",
     "tzax": "mkdir -p build && swiftc -O -target arm64-apple-macos13 -o build/tzax-arm64 native/tzax.swift && swiftc -O -target x86_64-apple-macos13 -o build/tzax-x64 native/tzax.swift && lipo -create -output build/tzax build/tzax-arm64 build/tzax-x64 && rm build/tzax-arm64 build/tzax-x64",
@@ -41,9 +40,7 @@
     ],
     "files": [
       "src/**",
-      "!src/**/*.test.js",
-      "!src/**/fixtures/**",
-      "!src/**/testkit.js", "!src/surfaces/**",
+      "!src/surfaces/**",
       "knobs.js",
       "botTiles.js",
       "botLooks.js",

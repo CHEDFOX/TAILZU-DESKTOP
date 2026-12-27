@@ -9,7 +9,7 @@
  * its caret. The new state is written over the old except what was changed on this screen since it loaded (a half-typed field
  * keeps its words), and never while the person is typing. A burst of changes is one reload.
  *
- * The rules are the phone's (app/src/sdui/liveCore.ts) and are tested here on their own (live.test.js): the socket signs in with
+ * The rules are the phone's (app/src/sdui/liveCore.ts): the socket signs in with
  * its first message (never a token in the URL), answers pings, reconnects with backoff (1 s, 2 s, 4 s … 30 s), drops a socket
  * that has gone quiet; a reload waits 300 ms after the last event (at most a second after the first) and 1.2 s after the last
  * keystroke (at most 15 s).

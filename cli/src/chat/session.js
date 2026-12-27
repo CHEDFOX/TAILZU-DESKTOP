@@ -19,6 +19,8 @@ const { createControls } = require("./controls");
 const { parseSlash, helpLines } = require("./slash");
 const { runShell, withAttachments } = require("./shell");
 const { branchDiff } = require("./diff");
+const { safetyApi } = require("./safetyApi");
+const { runSafety } = require("./safety");
 const { createStatusBar } = require("../ui/statusBar");
 const { folderState, saveFolderState } = require("../state/folders");
 const { afterJob, hasWork } = require("../work/afterJob");
@@ -51,6 +53,7 @@ async function runSession(o) {
   let thinking = null; // the AbortController of a message in flight
   let running = null; // a "!" command
   let attachments = [];
+  const safetySeen = {}; // the safety check whose list was last shown here
   let leaving = false;
   let exitCode = 0;
   const quit = new AbortController();
@@ -114,6 +117,12 @@ async function runSession(o) {
     job = me;
   }
 
+  /** The job that fixes what a safety check found. With another job on the screen it goes on without being followed. */
+  function followFix(jobId) {
+    if (!job || job.over) startFollow(jobId, { resume: true });
+    else if (job.id !== jobId) out.note("Xode fixes them on its own branch. /safety shows how it goes.");
+  }
+
   async function stopJob() {
     if (!job || job.over) return;
     out.note("Stopping the job…");
@@ -149,9 +158,9 @@ async function runSession(o) {
     if (r === 0 && !leaving) await approve(p);
   }
 
-  /** Sends what is to go with a message, and forgets it once sent. */
+  /** Sends what is to go with a message, and forgets it once sent. A command goes alone, or the server would not see it as one: they wait for the next message. */
   async function sending(text, send) {
-    const kept = attachments;
+    const kept = text.startsWith("/") ? [] : attachments;
     const r = await send(withAttachments(text, kept));
     attachments = attachments.filter((a) => !kept.includes(a));
     return r;
@@ -252,6 +261,20 @@ async function runSession(o) {
         await report({ client, server, cwd, env, out, extra: [`Project: ${project.name}`, `This computer: ${here}`] });
         return;
       }
+      case "safety": {
+        // Esc or Ctrl+C leaves the page, as it cancels a message in flight. The check itself goes on.
+        thinking = new AbortController();
+        try {
+          await runSafety({
+            api: safetyApi(client, project.id), input, out, pollMs, rest: c.rest, startFollow: followFix, signal: thinking.signal, seen: safetySeen,
+            // A job's own status line stays its own.
+            bar: job && !job.over ? null : bar,
+          });
+        } finally {
+          thinking = null;
+        }
+        return;
+      }
       case "stop": {
         if (job && !job.over) await stopJob();
         else await stopHere({ client, server, cwd, env, out });
@@ -277,7 +300,7 @@ async function runSession(o) {
 
   async function handle(text) {
     const t = text.trim();
-    if (t.startsWith("/")) return slash(t);
+    if (t.startsWith("/") && !parseSlash(t).sends) return slash(t);
     if (t.startsWith("!")) return shell(t.slice(1).trim());
     if (job && !job.over) return work(text.trim());
     return say(text.trim());
@@ -336,4 +359,4 @@ async function runSession(o) {
   return exitCode;
 }
 
-module.exports = { runSession, KEEPS_WORKING };
+module.exports = { runSession };

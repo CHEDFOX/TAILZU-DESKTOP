@@ -54,8 +54,7 @@
 // behaviour, the whole of it.
 //
 // Nothing here touches Electron. Everything it needs is handed in (the clock,
-// the timers, the idle time, what is running, the GET, the install), so the
-// whole flow is played in silentUpdate.test.js without a computer to update.
+// the timers, the idle time, what is running, the GET, the install).
 
 const fsDefault = require("fs");
 const path = require("path");

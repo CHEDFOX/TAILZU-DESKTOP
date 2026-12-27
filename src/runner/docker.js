@@ -10,6 +10,7 @@
 "use strict";
 
 const childProcess = require("child_process");
+const { programPath } = require("./which.js");
 
 const DEFAULT_IMAGE = "node:22-bookworm";
 
@@ -19,7 +20,7 @@ function dockerStatus({ execFile = childProcess.execFile, env = process.env, tim
   const missing = () => txt("desktop.runner.dockerMissing", "Docker is not installed on this computer.");
   return new Promise((resolve) => {
     try {
-      execFile("docker", ["version", "--format", "{{.Server.Version}}"], { timeout: timeoutMs, windowsHide: true, env }, (err, stdout, stderr) => {
+      execFile(programPath("docker", env.PATH || env.Path), ["version", "--format", "{{.Server.Version}}"], { timeout: timeoutMs, windowsHide: true, env }, (err, stdout, stderr) => {
         if (!err) { resolve({ installed: true, running: true, version: String(stdout || "").trim().slice(0, 40), reason: "" }); return; }
         if (err.code === "ENOENT") { resolve({ installed: false, running: false, version: "", reason: missing() }); return; }
         resolve({ installed: true, running: false, version: "", reason: /permission denied/i.test(String(stderr))
@@ -45,6 +46,7 @@ function dockerClientEnv(real, loginPath) {
  * The arguments of `docker run` for one command.
  *   image, name       the image, and the container's name (so it can be killed)
  *   workspace         the folder on this computer, mounted at /workspace
+ *   gitDir            the workspace's .git, mounted read only (none when it is not a repository)
  *   cache             a folder on this computer, mounted at /cache: the tool caches, kept from job to job
  *   command           the shell line, run with `bash -c`
  *   env               extra variables for the container (PORT, HOST, ... for a dev server); never this app's
@@ -52,10 +54,12 @@ function dockerClientEnv(real, loginPath) {
  *   uid, gid          who the command runs as (the person, so the workspace's files stay theirs); none on Windows
  * Nothing is inherited from this app's environment: the container gets exactly what is listed here.
  */
-function dockerRunArgs({ image = DEFAULT_IMAGE, name, workspace, cache, command, env = {}, ports = [], uid, gid, lang = "C.UTF-8" }) {
+function dockerRunArgs({ image = DEFAULT_IMAGE, name, workspace, gitDir, cache, command, env = {}, ports = [], uid, gid, lang = "C.UTF-8" }) {
   const args = ["run", "--rm", "--init", "--name", name, "--workdir", "/workspace",
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "4096",
-    "-v", workspace + ":/workspace"];
+    // The repository's own .git is read here, by the app, after the command: a command that could write its config or its hooks
+    // could have this computer run something. It is mounted over the workspace, read only.
+    "-v", workspace + ":/workspace", ...(gitDir ? ["-v", gitDir + ":/workspace/.git:ro"] : [])];
   if (cache) args.push("-v", cache + ":/cache");
   if (Number.isInteger(uid) && Number.isInteger(gid)) args.push("--user", uid + ":" + gid);
   for (const p of ports) if (Number.isInteger(p) && p > 0 && p < 65536) args.push("-p", "127.0.0.1:" + p + ":" + p);

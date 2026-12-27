@@ -591,4 +591,4 @@ function createRunner(o) {
   };
 }
 
-module.exports = { createRunner, repoName };
+module.exports = { createRunner };

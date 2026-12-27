@@ -95,4 +95,4 @@ function startComputer(o) {
   return { runner, stop, get stopped() { return stopped; } };
 }
 
-module.exports = { startComputer, wanted, authorizedFetch, terminalName };
+module.exports = { startComputer, wanted, authorizedFetch };

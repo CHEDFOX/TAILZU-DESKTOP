@@ -148,6 +148,10 @@ function createInput({ stdin = process.stdin, stdout = process.stdout, stderr = 
   // ------------------------------------------------------------------ keys
 
   let pendingReturn = null;
+  /** What was typed while it was still starting, for the first prompt. null once a prompt or a question has been shown: a key pressed then is
+   *  for what was on the screen, and must never answer the next question. */
+  let early = [];
+  const EARLY_MOST = 2000;
 
   function onKey(k) {
     if (closed) return;
@@ -178,7 +182,7 @@ function createInput({ stdin = process.stdin, stdout = process.stdout, stderr = 
     }
     if (k.ctrl && k.name === "z" && keys && keys.raw) { suspend(); return; }
     if (k.ctrl && k.name === "l" && screen) { stdout.write("\x1b[2J\x1b[H"); screen.clear(); render(); return; }
-    if (!m) return;
+    if (!m) { if (early && early.length < EARLY_MOST) early.push(k); return; }
     if (m.kind === "pick") {
       const r = pickerKey(k, { at: m.at, count: m.options.length });
       if (!r) return;
@@ -289,7 +293,14 @@ function createInput({ stdin = process.stdin, stdout = process.stdout, stderr = 
     render,
 
     /** Shows the prompt ("> ") from now on, or hides it. */
-    showPrompt(on) { promptOn = !!on; render(); },
+    showPrompt(on) {
+      promptOn = !!on;
+      render();
+      if (!promptOn || !early) return;
+      const typed = early;
+      early = null;
+      for (const k of typed) onKey(k);
+    },
     /** The next message sent at the prompt: { type: "line", text }, or { type: "end" } once input has ended. */
     next() {
       if (queue.length) return Promise.resolve({ type: "line", text: queue.shift() });
@@ -305,6 +316,7 @@ function createInput({ stdin = process.stdin, stdout = process.stdout, stderr = 
       const p = new Promise((resolve) => {
         if (!keysMode && queue.length) { const line = queue.shift(); if (prompt.trim().length > 1) print(prompt.trimEnd()); resolve(line); return; }
         if (ended || closed) { resolve(null); return; }
+        early = null;
         m = { kind: "ask", prompt, editor: createEditor(), resolve, escCancels: !!o.escCancels };
         modes.push(m);
         if (screen) render();
@@ -322,6 +334,7 @@ function createInput({ stdin = process.stdin, stdout = process.stdout, stderr = 
       let m = null;
       const p = new Promise((resolve) => {
         if (closed || (ended && (keysMode || !queue.length))) { resolve(null); return; }
+        early = null;
         m = { kind: "pick", title: String(title), options: options.slice(), at: 0, resolve, freeText };
         if (!screen) {
           print(paint.bold(m.title));

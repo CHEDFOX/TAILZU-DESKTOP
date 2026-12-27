@@ -218,4 +218,4 @@ function createSurfaces(o) {
   return { sync, reload, event, deliver, knobsChanged, displaysChanged, names: () => [...wins.keys()], isSurface: (e) => !!sOf(e) };
 }
 
-module.exports = { createSurfaces, plain, NAME_RE, API_RE, ACTS, MAX_REPLY };
+module.exports = { createSurfaces, plain, NAME_RE, ACTS, MAX_REPLY };

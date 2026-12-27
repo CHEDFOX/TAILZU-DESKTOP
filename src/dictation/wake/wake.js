@@ -54,7 +54,7 @@
  * microphone open with nothing written down). The interface it must meet is at
  * the foot of this file.
  *
- * Loaded by the main process and by node --test.
+ * Loaded by the main process.
  */
 (function (root, factory) {
   const api = factory();

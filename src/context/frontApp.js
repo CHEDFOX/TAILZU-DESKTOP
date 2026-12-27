@@ -470,9 +470,14 @@ function psProcess() {
       try { done(JSON.parse(line)); } catch { done(null); }
     }
   });
-  const fail = () => { ps = null; while (psWaiting.length) psWaiting.shift()(null); };
+  const mine = ps;
+  // One that has been replaced already answers for nobody.
+  const fail = () => { if (ps && ps !== mine) return; ps = null; while (psWaiting.length) psWaiting.shift()(null); };
   ps.on("exit", fail);
   ps.on("error", fail);
+  // A pipe that breaks says so as an event of its own, and one nobody listens to ends the app.
+  ps.stdin.on("error", fail);
+  ps.stdout.on("error", fail);
   return ps;
 }
 function psAsk(q) {
@@ -726,6 +731,6 @@ function shutDown() { if (ps) { try { ps.stdin.end(); ps.kill(); } catch { /* go
 
 module.exports = {
   frontInfo, focusedField, surroundings, psOcr, warmUp, shutDown,
-  label, infoFrom, pictureKey, kindOf, fieldOf, windowsField, macFieldOf, macFieldScript,
-  isPrivate, privateWindowsOk, offLimits, looksSensitive, joinSurroundings, mergeScreen, windowsSurroundings, macSurroundingsScript, PS,
+  label, pictureKey, kindOf, windowsField, macFieldScript,
+  isPrivate, privateWindowsOk, offLimits, looksSensitive, mergeScreen, windowsSurroundings, macSurroundingsScript, PS,
 };
