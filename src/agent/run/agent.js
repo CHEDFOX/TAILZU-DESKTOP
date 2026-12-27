@@ -83,6 +83,22 @@ const resolver = require("../resolver.js");
 const localFiles = require("../localfiles.js");
 const { TEXT } = require("./text.js");
 const { safeOpenUrl, openablePage } = require("./openLink.js");
+
+/** Words that take up what the last answer offered or named, and name nothing themselves: "yes", "haan karo", "open it", "take me there". */
+const TAKES_UP = /^(?:(?:yes|yeah|yep|yup|ya|sure|ok(?:ay)?|alright|please|go ahead|do it|do that|sounds good|haa?n?|ji|theek hai|kar ?do|karo|bilkul)[\s,.!]*)+$|^(?:(?:yes|yeah|ok(?:ay)?|sure|please|haa?n)[\s,]+)?(?:open|show|visit|go to|take me to|check)(?: me)? (?:it|that|this|them|there|that one|the (?:link|page|site|website))(?: please)?[\s.!]*$|^take me there[\s.!]*$|^(?:हाँ|हां|जी|ठीक है|कर दो|करो|खोलो|खोल दो)(?:\s+(?:हाँ|हां|जी|कर दो|करो|खोलो|खोल दो))*[\s।!]*$/iu;
+/**
+ * The sites the last answer's closing offer names ("Want me to open trustpilot.com?", "Shall I open Trustpilot?"): all that a yes to it may open. Not
+ * every word of the answer: that is made of what a page says, and "check the reviews.example first" would have been leave to go there.
+ */
+function offeredSites(answer) {
+  const end = /[^.!?।]*(?:\.(?=\S)[^.!?।]*)*\?\s*$/u.exec(String(answer || ""));
+  if (!end) return "";
+  const offer = end[0].trim();
+  const hosts = offer.match(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/gi) || [];
+  // A name with its capital, past the sentence's own first word.
+  const names = offer.split(/\s+/).slice(1).map((w) => w.replace(/[^\p{L}\p{N}.-]/gu, "")).filter((w) => /^\p{Lu}[\p{L}\p{N}]{3,}$/u.test(w));
+  return [...hosts, ...names].join(" ");
+}
 const { appCandidates, siteFor } = require("./apps.js");
 const { isTaskRoute, CARD_BUTTONS, approvalOf } = require("./approval.js");
 const { str, squash, clip, errText, isFrame, elementsOf, focusedOf, within, sleep, WEB_APPS } = require("./helpers.js");
@@ -284,6 +300,14 @@ function createAgent(deps) {
    * movie?" reached it with no "it" at all. A question that is not the next turn of a conversation starts it afresh.
    */
   let thread = [];
+  /** When its last turn ended, and whether any of it was asked over a private window, which nothing afterwards is told of. */
+  let threadAt = 0;
+  let threadPrivate = false;
+  /**
+   * How long an answer goes on being what "it" means to the one key, whose every ask is a run of its own (begin's thread: "recent"). "Tell me
+   * about these pants", then "should I buy them?" a minute later, used to arrive as a question about nothing.
+   */
+  const recentMs = () => Math.max(0, num("desktop.agent.threadRecentMs", 5 * 60_000));
   // The server keeps the newest few whole and folds the rest into a line, as Talk does (prompt.ts threadBlock): twelve is plenty.
   const threadMax = () => Math.max(0, Math.min(12, Math.round(num("desktop.agent.threadTurnsMax", 12))));
   /** A finished run's question and answer, onto the conversation (a run with no question of its own adds nothing). */
@@ -296,6 +320,8 @@ function createAgent(deps) {
     const app = clip(squash(run.firstApp || run.app), 60);
     thread.push(Object.assign({ asked }, app ? { app } : {}, answered ? { answered } : {}));
     while (thread.length > threadMax()) thread.shift();
+    threadAt = Date.now();
+    threadPrivate = threadPrivate || !!run.privateWindow;
   }
   /** Words the person reads (desktop.*, through `d.txt`, the knobs' reader); the English here without it. */
   function txt(key, fallback, vars) {
@@ -705,6 +731,8 @@ function createAgent(deps) {
     if (caps.length) req.capabilities = caps;
     if (run.history.length) req.history = run.history.slice(-historyMax()).map((h) => Object.assign({}, h));
     if (run.thread.length) req.thread = run.thread.map((t) => Object.assign({}, t));
+    // Asked a while ago, its card gone: "make it bigger" is about the app in front, not about the card's words.
+    if (run.thread.length && run.threadKept) req.threadKept = true;
     if (run.job) req.job = { goal: run.job.goal, plan: run.job.plan.slice(), done: run.job.done.slice(), notes: run.job.notes.slice() };
     // The whole page, on step 0 only, and never from a screen that must not be read.
     if (run.step === 0 && input.page && !refusal(snap)) {
@@ -1290,16 +1318,26 @@ function createAgent(deps) {
     }
   }
 
+  /** The words that say which site a page may be of: theirs, and the site the last answer offered to open, when these say yes to it. */
+  function sitesNamed(run) {
+    const last = run.thread.length ? str(run.thread[run.thread.length - 1].answered) : "";
+    const offered = last && TAKES_UP.test(squash(run.goal || run.said)) ? offeredSites(last) : "";
+    return saidSoFar(run) + (offered ? "\n" + offered : "");
+  }
+
   /**
    * OPEN, BY ITS ADDRESS: a web page as one step of a run ("search Google for flights" is its results page, "open
    * github.com/x" that page), in their browser, brought to the front, and the run goes on from it. Only a page
-   * openablePage allows: the known sites and hand-offs, a site's own search, or a site they named themselves. Anything
+   * openablePage allows: the known sites and hand-offs, a site's own search, or a site they named themselves (or that the
+   * answer they have just said yes to offered to open: offeredSites). Anything
    * else is tried as the site's name, the way an older server's OPEN would have come.
    */
   async function openPage(run, url, name) {
-    const page = openablePage(url, saidSoFar(run))?.url;
+    const said = sitesNamed(run);
+    const page = openablePage(url, said)?.url;
     if (page && typeof d.open === "function") {
-      try { if ((await d.open(page)) !== false) return { ok: true, page: true }; } catch (e) { log(`agent ${run.tag}: page open failed: ${errText(e)}`); }
+      // With their words, so that whoever opens it holds it to the same rule: a page of the web, not only a hand-off's link.
+      try { if ((await d.open(page, said)) !== false) return { ok: true, page: true }; } catch (e) { log(`agent ${run.tag}: page open failed: ${errText(e)}`); }
       return { ok: false, error: "open failed" };
     }
     log(`agent ${run.tag}: a page this app does not open as a step; trying the site's name`);
@@ -1408,7 +1446,7 @@ function createAgent(deps) {
     // does know (flowTrust) has the same rules, and its word stands. "always" stands whoever says it.
     const serverRisk = run.trusted === true && !run.flowTrust && a.risk === "confirm" && mine === "free" ? "free" : a.risk;
     // A page that is not plainly the site they meant: they see its address first.
-    const page = a.kind === "open" && a.url ? openablePage(str(a.url), saidSoFar(run)) : null;
+    const page = a.kind === "open" && a.url ? openablePage(str(a.url), sitesNamed(run)) : null;
     const doubtful = !!page && !page.sure;
     const risk = maxRisk(maxRisk(serverRisk, mine), doubtful || bool("desktop.agent.confirmAll", false) ? "confirm" : "free");
 
@@ -2326,10 +2364,11 @@ function createAgent(deps) {
    * is refused too. Otherwise the guide starts listening and the screen is
    * read at the same time, while they are still speaking: the tree, and a
    * look at the window (its text and its picture), in parallel.
-   * @param {{ app?: string, privateField?: boolean, privateWindow?: boolean, sensitive?: boolean, pointer?: { x: number, y: number }, trusted?: boolean, thread?: boolean }} [opts]
+   * @param {{ app?: string, privateField?: boolean, privateWindow?: boolean, sensitive?: boolean, pointer?: { x: number, y: number }, trusted?: boolean, thread?: boolean|"recent" }} [opts]
    *        `pointer` in the driver's units (Windows: physical pixels); `trusted`: the person asked for this
    *        task or message in so many words, so its ordinary steps are not asked about (classifyRisk); `thread`: this is
-   *        the next question of a conversation (ask.js), so the questions and answers before it go with it
+   *        the next question of a conversation (ask.js), so the questions and answers before it go with it; "recent":
+   *        asked by itself (the one key), so they go with it only while they are fresh, and never to or from a private window
    * @returns {boolean} whether a run began
    */
   function begin(opts) {
@@ -2352,7 +2391,8 @@ function createAgent(deps) {
     const p = o.pointer;
     const pointer = p && typeof p.x === "number" && typeof p.y === "number" && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x, y: p.y } : null;
     // The next turn of a conversation carries the ones before it; any other question starts a new one.
-    if (o.thread !== true) thread = [];
+    const fresh = o.thread === "recent" && !o.privateWindow && !threadPrivate && Date.now() - threadAt <= recentMs();
+    if (o.thread !== true && !fresh) { thread = []; threadPrivate = false; }
     const controller = new AbortController();
     const id = crypto.randomUUID().replace(/-/g, "");
     const run = {
@@ -2361,7 +2401,7 @@ function createAgent(deps) {
       over: false, started: false, stop: "",
       app: clip(squash(o.app), 60), firstApp: "", privateWindow: !!o.privateWindow,
       snapshot: { ok: false, error: "not read yet", elements: [] }, frames: new Map(), byId: new Map(),
-      mode: null, step: 0, history: [], thread: thread.slice(-threadMax()), answer: "", goal: "", said: "", line: "", fresh: false, pageSent: false, lastHeard: "", seen: new Map(),
+      mode: null, step: 0, history: [], thread: thread.slice(-threadMax()), threadKept: fresh, answer: "", goal: "", said: "", line: "", fresh: false, pageSent: false, lastHeard: "", seen: new Map(),
       plan: null, planDone: 0, job: null, deadline: 0, deadlineTimer: null, snapPromise: null, lookPromise: null, pagePromise: null,
       pointer, look: null, snapSeen: null, lookSeen: null, previewCache: null, previewKey: "", tentative: false,
       acted: false, pictureSent: false, permit: "", pictureFrame: null, marks: 0, says: 0,
@@ -2453,8 +2493,16 @@ function createAgent(deps) {
 
   function active() { return !!current; }
 
-  return { begin, heard, preview, cancel, active };
+  /** Somebody else is signed in now, or nobody: what was asked and answered here was not theirs. */
+  function forget() {
+    if (current) cancel("signed out");
+    thread = [];
+    threadAt = 0;
+    threadPrivate = false;
+  }
+
+  return { begin, heard, preview, cancel, active, forget };
 }
 
 // What ask.js uses: the run, and three of its pieces.
-module.exports = { createAgent, safeOpenUrl, isTaskRoute, makePost };
+module.exports = { createAgent, safeOpenUrl, openablePage, isTaskRoute, makePost };
