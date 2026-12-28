@@ -10,6 +10,18 @@ function fit() {
 }
 window.addEventListener("resize", fit);
 
+/**
+ * A TASK FROM THE PHONE is done with no Blip (surfaces/tasks says when, a note). Resting at the screen's edge, he is called into the pill
+ * for any question: not for this one. He stays out (`stayedOut`) until main has him at the edge again, or somebody here uses the pill or Ask.
+ */
+let quietTask = false, stayedOut = false;
+window.onNote = (from, d) => { if (from === "surface:tasks" && d && typeof d.quiet === "boolean") quietTask = d.quiet; };
+function restAwayTo(away, walkMs) {
+  stayedOut = quietTask && !away && blipResting;
+  if (!stayedOut) blipRestAway(away, walkMs);
+}
+function comeIn() { if (stayedOut) { stayedOut = false; blipRestAway(false, 0); } }
+
 // ---- the main process -----------------------------------------------------------
 function onPill(m) {
   if (!m || typeof m !== "object") return;
@@ -18,9 +30,10 @@ function onPill(m) {
   if (m.unhover) { pointer = null; hovered = false; overCancel = false; wake(); }
   if (typeof m.hint === "string") hint = m.hint;
   if (typeof m.rest === "boolean") restShown = m.rest;
+  if ((m.state && m.state !== "rest") || m.blipAway === true) comeIn();
   // Blip has gone to peek over the text box (ask.js): the pill draws him again once he is back.
   // At rest Blip is at the edge of the screen (dictation/rest/): the pill shows him only once it is in use.
-  if (typeof m.restAway === "boolean") { blipRestAway(m.restAway, Number(m.walkMs) || 0); wake(); if (!m.state) return; }
+  if (typeof m.restAway === "boolean") { restAwayTo(m.restAway, Number(m.walkMs) || 0); wake(); if (!m.state) return; }
   if (typeof m.blipAway === "boolean") { blipAwayAt = m.blipAway ? clock() : 0; blipHeld = !!(m.blipAway && m.blipHeld); wake(); if (!m.state) return; }
   // Ask's card opened (or closed) under the same phase: only whether Blip stands alone changes.
   if (typeof m.askBare === "boolean") { if (S.name === "ask") S.data.bare = m.askBare; wake(); if (!m.state) return; }

@@ -29,9 +29,6 @@
  * cursor is while the dictation runs (main.js wires it to dictation's
  * moments); the peek itself only ever shows when no question has the guide.
  *
- * A task asked on the phone (askQuiet) is the same run with none of that: no
- * Blip, no card, no voice, no microphone. Its answer is read on the phone.
- *
  * Beside it: pillAsk.js (what a question may do with the pill) and
  * askSetup.js (the main process's side of Ask's one-time setup card in the
  * app window: what is allowed on this computer, and the card's buttons).
@@ -140,17 +137,6 @@ function createAsk(ctx) {
   // learn which app is in front can tell it has been overtaken.
   let asking = 0;
   let naming = 0;          // the question whose app is being named, until its run begins
-  /**
-   * A QUIET RUN (askQuiet): a task or a question sent to this computer from the phone (TAILZU-BACKEND src/computer, the
-   * tasks surface). Nobody asked Ask anything HERE, so nothing of Ask's comes out: no Blip, no card, no ring, no voice, no
-   * microphone. The answer goes to the chat it was asked in. The run and every rule of it are the same as any other's; only
-   * what the guide is told is held back (hushed), except a card that needs an answer: what pays, sends or deletes is
-   * still asked about on this screen, and the card goes away again once it has been answered.
-   *
-   * { goal, last, asked, out, left }: `last` is the last thing it said, `asked` that it stopped on a question, `out` that a
-   * card of its is up, `left` that the last card was not agreed to. Null when no quiet run is on.
-   */
-  let hush = null;
   let confirmWait = null;  // the card's Do it / Not now, while it is up
   let confirmAt = 0;       // when that card was put up
   let permitWait = null;   // the picture card's Allow once / Always / Not now, while it is up
@@ -881,9 +867,6 @@ function createAsk(ctx) {
     if (mic.take && onAudio === mic.take) { dropListening(); send({ type: "badge", text: "" }); }
   }
 
-  /** How long a card waits for its answer: longer for a task from the phone, whose person has to come to it (agent.js `answered`). */
-  function answerMs() { return Math.max(0, hush ? num("desktop.tasks.confirmMs", 5 * 60000) : num("desktop.agent.confirmMs", 60000)); }
-
   function holdCard(message, pick, silent, opts) {
     if (confirmWait) confirmWait(false);
     // A card that needs an answer is always drawn: what it would do has to be seen.
@@ -900,12 +883,11 @@ function createAsk(ctx) {
         resolve(pick(yes));
       };
       confirmWait = answer;
-      // A quiet run's card is answered by hand: nobody said anything here, so no microphone opens for it.
-      if (!(opts && opts.noVoice) && !hush) voiceCard(answer, { edit: !!(opts && opts.edit), no: opts && opts.no !== undefined ? opts.no : false });
+      if (!(opts && opts.noVoice)) voiceCard(answer, { edit: !!(opts && opts.edit), no: opts && opts.no !== undefined ? opts.no : false });
       // The agent stops waiting after confirmMs, and so does the card: a
       // wait left open would take the next Alt twice, meant as a new
       // question, as the answer to one nobody is asking any more.
-      timer = soft(setTimeout(() => answer(false), answerMs()));
+      timer = soft(setTimeout(() => answer(false), Math.max(0, num("desktop.agent.confirmMs", 60000))));
     }).then((v) => v, () => silent);
   }
   const guide = {
@@ -1176,8 +1158,7 @@ function createAsk(ctx) {
     clearTimeout(goneTimer);
     goneTimer = soft(setTimeout(() => {
       goneTimer = null;
-      // (A quiet run goes on without its card: hushed.)
-      if (shown || (agent.active() && !hush)) return;
+      if (shown || agent.active()) return;
       // A peek that took the window meanwhile keeps it (peek clears this
       // timer itself; this is the second lock). The pill is still let go:
       // the dictation has it, so nothing of it changes, and the question no
@@ -1360,7 +1341,7 @@ function createAsk(ctx) {
         resolve(c);
       };
       permitWait = answer;
-      timer = soft(setTimeout(() => { if (permitWait === answer) permitGone(); }, answerMs()));
+      timer = soft(setTimeout(() => { if (permitWait === answer) permitGone(); }, Math.max(0, num("desktop.agent.confirmMs", 60000))));
     });
   }
   /** The picture card's question, settled without a click: nobody answered
@@ -1610,8 +1591,7 @@ function createAsk(ctx) {
   // otherwise.
   const agent = (ctx.createAgent || agentCore.createAgent)({
     driver,
-    // Everything the run tells the guide, kept back while it is a quiet one (hushed).
-    guide: Object.fromEntries(Object.keys(guide).map((k) => [k, (...a) => (hush ? hushed(k, a) : guide[k](...a))])),
+    guide,
     post: agentCore.makePost({ baseUrl: ctx.baseUrl, token: ctx.token, fetch: ctx.fetch || ((...a) => fetch(...a)) }),
     approveElsewhere: () => txt("desktop.agent.approveElsewhere", "I need your OK in X0 Bot first."),
     // "This computer": the person's own files, done here by localfiles.js and
@@ -1660,8 +1640,6 @@ function createAsk(ctx) {
     // for there, and an ASK that waited for a key would be the one turn of it that did not listen.
     // The server may say which (flow askReplyMic, o.mic); a muted conversation's microphone stays shut whatever it says.
     listen: (o) => new Promise((resolve) => {
-      // A quiet run's question is asked in the chat (hushed kept its words), and the run ends with it.
-      if (hush) { hush.asked = true; resolve(null); return; }
       const mic = o && (o.mic === "open" || o.mic === "key") ? o.mic : "";
       const open = convo && convo.muted ? false : mic ? mic === "open" : askOpensMic();
       if (open) {
@@ -1703,10 +1681,10 @@ function createAsk(ctx) {
     // The picture path: whether this app's pictures may go, the card that
     // asks, and the crop of the part asked about.
     pictures,
-    permit: (app, about) => (hush ? cardOut(() => permit(app, about)) : permit(app, about)),
+    permit,
     crop,
     // A run is over: in a conversation the card stays for the next question (convoEnded).
-    onEnd: (end) => (hush ? quietOver(end) : convoEnded(end)),
+    onEnd: (end) => convoEnded(end),
     // And the clip, for something moving: only where main can record one.
     ...(typeof ctx.recordClip === "function" ? { clip } : {}),
   });
@@ -1733,8 +1711,6 @@ function createAsk(ctx) {
    *  item that says ask must not send or delete anything. */
   async function tap(opts) {
     const menu = !!(opts && opts.menu);
-    // Someone here is asking: a task from the phone gives way, and the phone is told (quietOver).
-    if (hush && !hush.out) cancel("asked here");
     diag("tap from " + (opts && typeof opts.why === "string" ? opts.why : menu ? "the tray menu" : "somewhere unnamed") + (shown ? ", a question up" : "") + (agent.active() ? ", at work" : ""));
     if (confirmWait) {
       if (agent.active()) {
@@ -2145,78 +2121,6 @@ function createAsk(ctx) {
     void agent.heard(null, { text: words, final: true });
     return true;
   }
-  /**
-   * A TASK FROM THE PHONE: the same run as askHeard's, quietly (hush). Answers { ok: true } once it has begun, or
-   * { ok: false, why }: "busy" (Ask or a dictation is in use here: theirs is never cut short for it), "signed_out",
-   * "unknown_window", or "private" / "sensitive" (what is in front is not to be read).
-   */
-  async function askQuiet(text) {
-    const words = squash(text);
-    if (!words) return { ok: false, why: "empty" };
-    if (hush || shown || busy() || (ctx.dictating && ctx.dictating())) return { ok: false, why: "busy" };
-    if (!ctx.requireAccount()) return { ok: false, why: "signed_out" };
-    const mine = ++asking;
-    naming = mine;
-    let info = await front();
-    if (!info && mine === asking) info = await front();
-    // A question or a dictation began here while the app was being named.
-    if (mine !== asking) return { ok: false, why: "busy" };
-    naming = 0;
-    if (ctx.dictating && ctx.dictating()) return { ok: false, why: "busy" };
-    if (!info) return { ok: false, why: "unknown_window" };
-    diag("a task from the phone");
-    pictureApp = { label: info.label || "", key: typeof info.pictureKey === "string" && info.pictureKey.trim() ? info.pictureKey : null };
-    hush = { goal: words, last: "", asked: false, out: false, left: false };
-    agent.begin({ app: info.label || "", privateWindow: !!info.private, sensitive: !!info.sensitive, pointer: null, trusted: true, thread: "recent", quiet: true });
-    if (!agent.active()) { hush = null; return { ok: false, why: info.sensitive ? "sensitive" : "private" }; }
-    quietEvent({ on: true });
-    void agent.heard(null, { text: words, final: true });
-    return { ok: true };
-  }
-  /** How the quiet run goes, for the surface that began it: { on: true }, { needs: true } (a card is up here), and at its end
-   *  { on: false, how, text }: "done", "ask" (`text` is its question), "left" (a card was not agreed to), "error" or "stopped". */
-  function quietEvent(data) { if (typeof ctx.event === "function") { try { ctx.event("quiet", data); } catch { /* theirs only */ } } }
-  /** What a quiet run tells the guide: its last words kept, a card that needs an answer drawn, and nothing else. */
-  function hushed(method, args) {
-    const h = hush;
-    // A long answer comes a sentence at a time (`append`), as guide.say has it.
-    if (method === "say" && args[0]) h.last = args[1] && args[1].append && h.last ? h.last + " " + args[0] : String(args[0]);
-    if (method === "error" && args[0]) h.last = String(args[0]);
-    if (method === "state" && args[0] === "done" && args[1]) h.last = String(args[1]);
-    if (method === "confirm" || method === "approve") return cardOut(() => guide[method](...args));
-    // The run was called off (agent.js cancel): the only end that comes this way.
-    if (method === "hide") { quietOver({ how: "stopped" }); return undefined; }
-    return undefined;
-  }
-  /** A quiet run's card: Ask comes out for this one question, with what was asked over it, and goes again once it is answered. */
-  async function cardOut(question) {
-    const h = hush;
-    h.out = true;
-    h.left = true;     // until it is answered: one that could not even be drawn was not agreed to
-    quietEvent({ needs: true });
-    guide.show("showing", { app: pictureApp ? pictureApp.label : "" });
-    guide.heard(h.goal);
-    try {
-      const answer = await question();
-      h.left = !answer || answer === "deny" || answer === "no";
-      return answer;
-    } finally {
-      h.out = false;
-      if (hush === h) hide();
-    }
-  }
-  /** The quiet run is over. True: there is no card of its to put away later (agent.js keptBy). */
-  function quietOver(end) {
-    const h = hush;
-    if (!h) return true;
-    // agent.js ends a run nobody answered "quiet": here that is its question, which the chat asks instead.
-    // One it stopped itself (its time was up, the same step again and again) ends "done" there, with why in its words.
-    const how = end.how === "quiet" ? (h.asked ? "ask" : "error") : end.how !== "done" ? end.how : h.left ? "left" : end.stop ? "error" : "done";
-    if (h.out) hide();
-    hush = null;
-    quietEvent({ on: false, how, text: String(h.last || "").slice(0, 1500) });
-    return true;
-  }
   /** The one key, as it is bound (main.js), or "" when the old keys are in use. */
   function oneKeyName() { try { return (typeof ctx.oneKey === "function" && ctx.oneKey()) || ""; } catch { return ""; } }
 
@@ -2388,11 +2292,6 @@ function createAsk(ctx) {
   return {
     tap,
     askHeard,
-    askQuiet,
-    /** A task from the phone is being done, with nothing of Ask's on the screen: the keys here are still the person's. */
-    quiet: () => !!hush && !hush.out,
-    /** Stop, on the tasks surface's card: that task and nothing else of Ask's. */
-    stopQuiet() { if (hush) cancel("stopped here"); },
     cancel,
     /** A dictation is starting: a conversation pauses for it, anything else of Ask's gives way (main.js toggleDictation). */
     dictationStarts,

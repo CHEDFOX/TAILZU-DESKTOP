@@ -13,9 +13,8 @@
  *   shape/mouse   say what it has drawn: the system gives it the clicks there and the app below every other (where
  *                 shapes are not offered, a Mac, it says when the pointer is on something of its own instead)
  *   note          a note (plain data, 4 KB) to another of our pages: "pill", "guide", "surface:<name>"
- *   act           one of the app's own actions: "ask" (a question, as Alt twice), "askQuiet" (a task from the phone, done
- *                 with nothing of Ask's on the screen) and "askStop" (that task, stopped), "dictate" (start or stop),
- *                 "openApp" (the app's window), "openUrl" (https only, in the browser)
+ *   act           one of the app's own actions: "ask" (a question, as Alt twice), "dictate" (start or stop), "openApp"
+ *                 (the app's window), "openUrl" (https only, in the browser)
  *   request       POST to our own API, as the signed-in user, under /v1/surface/ only: a new thing's data comes from
  *                 the server's endpoints for it, and the page never sees the token
  * and what it is told: "hello" (its name, the displays, its own settings, desktop.surface.<name>), "event" (the app at
@@ -29,7 +28,7 @@
  */
 const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 const API_RE = /^\/v1\/surface\/[A-Za-z0-9._~\-/]{1,160}$/;
-const ACTS = new Set(["ask", "askQuiet", "askStop", "dictate", "openApp", "openUrl"]);
+const ACTS = new Set(["ask", "dictate", "openApp", "openUrl"]);
 const MAX_NOTE = 4096, MAX_REPLY = 256 * 1024, MAX_SURFACES = 8;
 
 /** Plain data of at most `max` bytes as JSON, or undefined. */
@@ -86,8 +85,8 @@ function createSurfaces(o) {
     }));
   }
   // What this app is and can do (`app`: its version, and what a surface may rely on it for, as words: "askText" an "ask" act
-  // with words runs them, "askQuiet" it runs them with nothing on the screen, "machine" the lock/unlock events, "act" the act
-  // results), so a page of the bundle can be written for apps with and without a feature.
+  // with words runs them, "machine" the lock/unlock events, "act" the act results), so a page of the bundle can be written for
+  // apps with and without a feature.
   const hello = (name) => ({ type: "hello", name, displays: displays(), config: plain(o.knobs.obj("desktop.surface." + name, {}), 16384) || {},
     app: { version: String(o.appVersion || ""), can: Array.isArray(o.can) ? o.can.slice(0, 32) : [] } });
 

@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       min_app:
-        description: "Oldest app version the bundle may run in (default: package.json's version)"
+        description: "Oldest app version the bundle may run in (default: scripts/ui-bundle.js PAGE_QUERY_APP)"
         type: string
         default: ""
 
