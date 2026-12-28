@@ -4,12 +4,13 @@
 // A dictation's words come back a stretch at a time (a pause writes what was
 // said so far). Its first words decide how the rest is handled:
 //
-//   type   a text box has focus and nothing says otherwise: every stretch is
-//          pasted the moment it is written, exactly as dictation always was.
-//          Nothing here waits for anything first.
-//   hold   the words may be for somewhere else ("Tailzu, …", "take notes",
-//          a question with no text box in front): nothing is pasted, and when
-//          the person stops, router.route() decides on all of it.
+//   type   they are writing in a text box: every stretch is pasted the moment
+//          it is written, exactly as dictation always was.
+//   hold   the words may be for somewhere else: nothing is pasted, and when
+//          the person stops, it is decided on all of it.
+//
+// Who says which: the server's brain (THE BRAIN, below), and router.js's word
+// lists only where it cannot be asked, or was late.
 //
 // What a held session can become:
 //   type / rewrite   pasted after all, in order (a selection's rewrite is the
@@ -31,9 +32,9 @@
 // run in the tests with fakes:
 //   d.on()                   routing is on (the one key: a Mac, Windows or Linux)
 //   d.signals()              { names, askOn, notesOn, bots }
-//   d.type(sid, chunks)      paste these, in order, the usual way → Promise
+//   d.type(sid, chunks, o)   paste these, in order, the usual way → Promise. o.more: the session is still running
 //   d.undo(times)            the app in front's own undo, `times` times → Promise
-//   d.ask(message)           hand the words to Ask → true when it took them
+//   d.ask(message, o)        hand the words to Ask → true when it took them. o: { trusted, sends } (ask.js askHeard)
 //   d.askCancel()            put Ask's question away
 //   d.notes(start)           start (true) or stop (false) meeting notes
 //   d.whichBot(message, slug)  { slug, name, confidence } or null (the backend's pick)
@@ -48,13 +49,20 @@
 //                            selection, else the page in front, read as the route is decided (while it is still the screen
 //                            they meant) and sent only if Nudj is the bot. Its answer's Undo is the pill's alternative.
 //
-// THE BRAIN (d.decide, desktop.route.brain, off until the server turns it on
-// with its knobs, once /v1/ask/decide is there): with it, every session's words are
-// held until the stop (none pasted as they come, unless it is our own window or
-// a sensitive app's), and the brain says what they were: write (typed), send, task
-// and answer (Ask, a task or a message trusted as asked for), routine, notes, or
-// a bot. In any language: no word list decides. Not back in brainMs, or off,
-// and the word lists below decide as before. The last three asks go with it,
+// THE BRAIN (d.decide, desktop.route.decide, on unless the server turns it off): it
+// says what the words were: write (typed), send, task and answer (Ask, a task or a
+// message trusted as asked for), routine, notes, or a bot. In any language: no word
+// list decides, nor is asked first. Not back in brainMs, down, or off, and the word
+// lists decide as they always did; as they do for our own window and a sensitive
+// app's words, which never go to it.
+//
+// WORDS STILL APPEAR AS THEY COME (look, desktop.route.brainEarly). A long dictation
+// comes a stretch at a time; its first is held and the brain asked about it there
+// and then, while they go on talking. "write", with a text box in front: what was
+// held is pasted, every stretch after it is pasted as it comes, and the stop asks
+// nothing. Anything else: held to the stop, and asked again about all of it. Nothing
+// is typed on a guess and taken back afterwards: the app's own undo may land in
+// another window, or after an Enter. The last three asks go with it,
 // so "send it to Dev too" is understood. A private (incognito) window is asked
 // about like any other, marked privateWindow so the server keeps nothing of
 // it, and its asks are not among the last three either (desktop.agent.privateWindows
@@ -84,9 +92,10 @@ function createRouting(d) {
 
   function session(sid) { return sessions.get(sid) || null; }
 
-  /** The brain decides this session: it is on, it can be asked, and nothing here is off limits. */
+  /** The brain decides this session: it is on, it can be asked, and nothing here is off limits. A window that could not be told may be a
+   *  bank's: its words go to no model, and the lists decide. */
   function brainFor(s) {
-    return !!s && typeof d.decide === "function" && bool("desktop.route.brain", false) && !s.ours && !s.off;
+    return !!s && s.app !== undefined && typeof d.decide === "function" && bool("desktop.route.decide", true) && !s.ours && !s.off;
   }
 
   /** A dictation began. Any alternative still offered is over: the next
@@ -127,10 +136,29 @@ function createRouting(d) {
     if (s.mode === null) {
       if (!words(c)) return "type";        // nothing said yet: nothing to decide on
       s.mode = brainFor(s) ? "hold" : router.firstLook(input(s, heardOf(s)));
+      if (s.mode === "hold" && brainFor(s) && bool("desktop.route.brainEarly", true)) void look(sid, s);
     }
     if (s.mode === "hold") { s.chunks.push(c); return "hold"; }
     typed(s, c);
     return "type";
+  }
+  /**
+   * The brain, asked about the first stretch of a session that is still running (WORDS STILL APPEAR, above). Only "write"
+   * changes anything, and only where typing is plainly right: a text box in front, or one that could not be read; never over a
+   * selection, where the words may be about it. No answer in time: the lists' own first look, as before.
+   */
+  async function look(sid, s) {
+    const dec = await decided(s, heardOf(s));
+    // Stopped, or thrown away, while it was asked: the stop decides on all of it.
+    if (session(sid) !== s || s.mode !== "hold" || !brainFor(s)) return;
+    const writes = dec ? dec.do === "write" : router.firstLook(input(s, heardOf(s))) === "type";
+    if (!writes || s.field === null || (s.field && s.field.selection)) return;
+    s.mode = "type";
+    s.wrote = dec;
+    const held = s.chunks.splice(0).filter((c) => c && c.text);
+    for (const c of held) typed(s, c);
+    log("route: writing, by the first stretch");
+    if (held.length) void Promise.resolve(d.type(sid, held, { more: true })).catch(() => { /* the next paste is its own */ });
   }
   /** Pasted by main as it came: counted (for the undo), and kept (for typing it again). */
   function typed(s, c) {
@@ -160,10 +188,11 @@ function createRouting(d) {
     if (s.mode === "type") {
       typed(s, c);
       if (!current || !all) return "type";
+      if (s.wrote && !s.privateWindow) remember(all, s.wrote);
       // Typed as it came. Said so only when it was a close call, with the
       // other thing beside it.
-      const r = router.route(input(s, all));
-      const other = r.to === "ask" || r.to === "unclear" ? "ask" : r.to === "bot" ? "bot" : r.close ? r.alt : null;
+      const r = s.wrote ? fromDecision(s.wrote, router.route(input(s, all)), s) : router.route(input(s, all));
+      const other = s.wrote ? (r.close ? r.alt : null) : r.to === "ask" || r.to === "unclear" ? "ask" : r.to === "bot" ? "bot" : r.close ? r.alt : null;
       if (!other || (other === "ask" && !signals().askOn)) return "type";
       // Nothing typed, nothing to take back; too much, and the app's undo is not to be trusted with it.
       if (!s.typed || s.typed > Math.max(1, num("desktop.route.undoMaxPastes", 3))) return "type";
@@ -177,22 +206,30 @@ function createRouting(d) {
 
   // ---- the brain ----------------------------------------------------------------------
 
+  /** The brain's decision on these words, or null when it had none in time. The same words are asked about once: a stop with nothing
+   *  said since the first stretch waits for the answer already on its way (look). */
+  function decided(s, all) {
+    if (s.asked && s.asked.words === all) return s.asked.answer;
+    const sig = signals();
+    const answer = within(Promise.resolve().then(() => d.decide({
+      words: all, app: s.app || undefined, title: s.title || undefined,
+      field: s.field === undefined ? undefined : s.field, notesOn: !!sig.notesOn, last: recent.slice(),
+      ...(s.privateWindow ? { privateWindow: true } : {}),
+    })), Math.max(300, num("desktop.route.brainMs", 2500)))
+      .then((dec) => (dec && typeof dec === "object" && typeof dec.do === "string" ? dec : null), (e) => {
+        log("route: the brain could not say: " + ((e && e.message) || e));
+        return null;
+      });
+    s.asked = { words: all, answer };
+    return answer;
+  }
+
   /** Ask the brain, then do what it said; the lists' own route when it cannot say in time. */
   async function decideThen(s, sid, chunks, all, current) {
-    const local = router.route(input(s, all));
-    // Said in the words the lists know for certain ("take notes"): nothing to ask.
-    if (local.to === "notesStart" || local.to === "notesStop") return perform(local, sid, chunks, current, s);
     if (current) d.pill("writing");
-    let dec = null;
-    try {
-      const sig = signals();
-      dec = await within(Promise.resolve().then(() => d.decide({
-        words: all, app: s.app || undefined, title: s.title || undefined,
-        field: s.field === undefined ? undefined : s.field, notesOn: !!sig.notesOn, last: recent.slice(),
-        ...(s.privateWindow ? { privateWindow: true } : {}),
-      })), Math.max(300, num("desktop.route.brainMs", 2500)));
-    } catch (e) { dec = null; log("route: the brain could not say: " + ((e && e.message) || e)); }
-    const r = dec && typeof dec === "object" && typeof dec.do === "string" ? fromDecision(dec, local, s) : local;
+    const dec = await decided(s, all);
+    const local = router.route(input(s, all));
+    const r = dec ? fromDecision(dec, local, s) : local;
     // Not remembered from a private window, here or on the server.
     if (!s.privateWindow) remember(all, dec);
     return perform(r, sid, chunks, current, s);
@@ -212,7 +249,7 @@ function createRouting(d) {
         return { to: "type", message: local.message, alt: askOn ? "ask" : null, close: Number(dec.sure) < 0.7, why };
       case "answer": case "task": case "send":
         if (!askOn) return Object.assign({}, local, { why: why + ":no-ask" });
-        return { to: "ask", message: goal, alt: "type", close: false, why, trusted, missing, kind: dec.do, risk: dec.risk || "none" };
+        return { to: "ask", message: goal, alt: "type", close: false, why, trusted, sends: trusted && dec.do === "send", missing, kind: dec.do, risk: dec.risk || "none" };
       case "routine":
         if (typeof d.routine !== "function") return Object.assign({}, local, { why: why + ":no-routines" });
         return { to: "routine", message: goal, alt: "type", close: false, why };
@@ -312,7 +349,7 @@ function createRouting(d) {
       if (offer !== mine) return;
     }
     let took = false;
-    try { took = !!(await d.ask(r.message, r.trusted ? { trusted: true } : undefined)); } catch { took = false; }
+    try { took = !!(await d.ask(r.message, r.trusted ? { trusted: true, ...(r.sends ? { sends: true } : {}) } : undefined)); } catch { took = false; }
     // Refused (a bank, a private window with them off, not signed in): its card says why.
     if (!took && offer === mine && mine) { offer = null; cancelTimer(labelTimer); d.pillRest(); }
   }

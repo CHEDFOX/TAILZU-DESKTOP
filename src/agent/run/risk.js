@@ -182,23 +182,49 @@ function carriesScreenSecret(text, snapshot, target, said) {
 
 /** The press that sends what is written, or sends a form in. */
 const SEND_PRESS = /^\W*(?:send(?!\s+(?:feedback|later|to\s+(?:back|front)))|post|submit|tweet|repl(?:y|y all)|comment)\b/i;
-/** Words of theirs that ask for something to be sent… */
-const SENDING = /\b(?:sen[dt]|sending|post|submit|tweet|repl(?:y|ied)|respond|answer|comment|message|msg|text|tell|ask|e-?mail|mail|ping|dm|wish|thank|congratulate|inform|remind|follow up|invite|schedul\w*|rsvp|accept|decline|report|let \w+ (?:\w+ )?know|say|write (?:to|back)|drop \w+|forward|share|apply|register|sign (?:me )?(?:up|in)|log ?(?:me )?in|search|book|vote|finish|complete|chat ?gpt|claude|gemini|copilot|bhej\w*|bol\w*|bata\w*|jawab|poocho|pucho|env[ií]\w*|manda\w*|escrib\w*|envo\w*|répond\w*|dis à|invia\w*|scriv\w*|schick\w*|sende\w*|antwort\w*|kirim\w*)\b|भेज|बता/iu;
+/** Words of theirs that ask for something to be sent, in English and Hinglish: the two these rules can also read a "no" in (told)… */
+const SENDING = /\b(?:sen[dt]|post|submit|tweet|repl(?:y|ied)|respond|answer|comment|message|msg|text|tell|ask|e-?mail|mail|ping|dm|wish|thank|congratulate|inform|remind|follow up|invite|schedul\w*|rsvp|accept|decline|report|let \w+ (?:\w+ )?know|say|write (?:to|back)|drop \w+|forward|share|apply|register|sign (?:me )?(?:up|in)|log ?(?:me )?in|search|book|vote|finish|complete|chat ?gpt|claude|gemini|copilot|bhej\w*|bol\w*|bata\w*|jawab|poocho|pucho)\b/i;
 /** …but not as the name of what is there ("summarise this email", "draft a reply"), nor when they want to see it first. */
 const A_MESSAGE = /\b(?:an?|this|that|the|my|these|those|every|each|last|latest|new|unread|his|her|their|your)\s+(?:\w+\s+)?(?:e-?mails?|mails?|messages?|msgs?|texts?|comments?|posts?|repl(?:y|ies)|tweets?|answers?|reports?|chats?|invites?)\b/gi;
 const NOT_YET = /\b(?:don[’']?t|do not|without) (?:send|post|submit)\w*|\blet me (?:check|see|review|read|look)\b|\bbefore (?:you |i |we )?(?:send|post|submit)\w*|\bi(?:[’']ll| will) (?:send|post|submit)\b/i;
-/** Not in the Latin alphabet: these words cannot be read here, and a command of theirs is taken as asking. */
-const OTHER_SCRIPT = /^[^a-z]*[^\x00-\u024f\s][^a-z]*$/i;
-const asksToSend = (said) => OTHER_SCRIPT.test(str(said)) || (!NOT_YET.test(str(said)) && SENDING.test(str(said).replace(A_MESSAGE, " ")));
+/** Letters of another alphabet than ours: no rule here can read those words, their "don't" least of all. */
+const UNREAD = /[^\P{L}\p{Script=Latin}]/u;
+/** A "no", to the end of its sentence: a comma may only be a breath in it ("don't, whatever they say, send this")… */
+const TOLD_NOT = /\b(?:don[’']?t|do not|never|not|no|without|instead of)\b[^.;!?\n]*/gi;
+/** …and Hinglish's, which stands beside the verb it takes back, before it or after: with one in them, the words are the model's to read. */
+const NAHI = /\b(?:mat|nahi|nahin|na)\b/i;
+/** What they said, a line each, the same words once. */
+const linesOf = (t) => [...new Set(t.split("\n").map((l) => squash(l).toLowerCase()).filter(Boolean))];
+/**
+ * WHAT THEY TOLD IT TO DO, AS FAR AS THESE RULES CAN READ IT, or "": then nothing was asked for that a rule knows of, and the act asks
+ * first. "Don't delete it" is no leave to delete. A "no" said later in the run puts all of it in doubt.
+ */
+function told(said) {
+  const [first = "", ...since] = linesOf(str(said));
+  if (UNREAD.test(str(said)) || NAHI.test(str(said)) || since.some((l) => l.search(TOLD_NOT) >= 0)) return "";
+  return [first, ...since].join("\n").replace(TOLD_NOT, " ");
+}
+/**
+ * DID THEY ASK FOR IT TO BE SENT? The model that heard them says so, in any language: `sends`, the very words it read as a message to
+ * send. That is their yes for those words and no others, so with anything said since it is no longer one. With no such reading (no
+ * model was asked, or it was late) the words below stand in, and only for what they can read: a sentence in another alphabet used to
+ * count as asking, whatever it said, and "इसे मत भेजो" (don't send this) pressed Send.
+ */
+function asksToSend(said, sends) {
+  if (NOT_YET.test(str(said))) return false;
+  const asked = linesOf(str(sends))[0], all = linesOf(str(said));
+  if (asked && all.length === 1 && all[0] === asked) return true;
+  return SENDING.test(told(str(said)).replace(A_MESSAGE, " "));
+}
 
-/** Each risky act by the words on a control, and the words of theirs that ask for it. Asked for: done. Not: the card. */
+/** Each risky act by the words on a control, and the words of theirs that ask for it (told). Asked for: done. Not: the card. `raw`: a "don't" is how it is asked for. */
 const ACTS = [
   { on: /\b(?:share|invite)\b/i, said: /\b(?:shar(?:e|ing)|invit\w*|access|collaborat\w*|add|send)\b/i, else: "confirm" },
   { on: /\b(?:publish|merge|deploy)\b/i, said: /\b(?:publish\w*|merg\w*|deploy\w*|releas\w*|ship|live|launch|push|post)\b/i, else: "confirm" },
   { on: /\b(?:sign[\s-]*out|log[\s-]*out)\b/i, said: /\b(?:sign|log)\w*\b.{0,24}\b(?:out|off)\b|\blog-?out\b|\b(?:switch|change|another|other)\b.{0,16}\b(?:user|account|profile)\b/i, else: "confirm" },
   { on: /\buninstall\b/i, said: /\b(?:un-?install\w*|remov\w*|delet\w*|get rid|hata\w*)\b/i, else: "confirm" },
-  { on: /\bclose\s+without\s+saving\b|\bdon[’']?t\s+save\b|^\W*discard\b|^\W*leave(?:\s+(?:site|page|anyway))?\W*$/i, said: /\bwithout saving\b|\b(?:leav\w*|exit|end|hang up)\b|\bdon[’']?t (?:need to )?save\b|\bdiscard\w*\b|\bno need to save\b/i, else: "confirm" },
-  { on: /\b(?:delete|remove|erase)\b/i, said: /\b(?:delet\w*|remov\w*|eras\w*|(?:clear|clean)\w*\s+(?:up|out|off|all|my|the|this|these|those|that|it|them|old|every\w*)|trash\w*|bin|get rid|throw\w* (?:\w+ ){0,3}(?:away|out)|toss\w*|discard\w*|unsubscrib\w*|un-?install\w*|wipe|take (?:it |that |this |them )?(?:off|out)|hata\w*|mita\w*|nikal\w*)\b|हटा|मिटा/iu, else: "always" },
+  { on: /\bclose\s+without\s+saving\b|\bdon[’']?t\s+save\b|^\W*discard\b|^\W*leave(?:\s+(?:site|page|anyway))?\W*$/i, said: /\bwithout saving\b|\b(?:leav\w*|exit|end|hang up)\b|\bdon[’']?t (?:need to )?save\b|\bdiscard\w*\b|\bno need to save\b/i, else: "confirm", raw: true },
+  { on: /\b(?:delete|remove|erase)\b/i, said: /\b(?:delet\w*|remov\w*|eras\w*|(?:clear|clean)\w*\s+(?:up|out|off|all|my|the|this|these|those|that|it|them|old|every\w*)|trash\w*|bin|get rid|throw\w* (?:\w+ ){0,3}(?:away|out)|toss\w*|discard\w*|unsubscrib\w*|un-?install\w*|wipe|take (?:it |that |this |them )?(?:off|out)|hata\w*|mita\w*|nikal\w*)\b/i, else: "always" },
   // Words sent to people, or a form sent in: SENDING below, read by asksToSend.
   { on: SEND_PRESS, said: SENDING, else: "confirm" },
   { on: /\bcancel\s+(?:my\s+|your\s+|the\s+)?subscription\b/i, said: /\b(?:cancel\w*|unsubscrib\w*|stop|end)\b/i, else: "always" },
@@ -390,18 +416,18 @@ function strangePress(label, button, snapshot, target, said) {
 const ABOUT_CODES = /\b(?:codes?|otp|pin|numbers?|digits|copy|paste|fill\w*|details|form|table|sheet|data|enter it|type it)\b/i;
 const ABOUT_ADDRESSES = /\b(?:copy|paste|fill\w*|address(?:es)?|contacts?|details|form|table|sheet|data|e-?mail (?:id|address))\b/i;
 /** Words that ask for something to be closed. */
-const CLOSE_WORDS = /\b(?:clos(?:e|ing)|quit|exit|shut|kill|end|get rid of|clear|clean)\b|\bband karo\b|बंद/i;
+const CLOSE_WORDS = /\b(?:clos(?:e|ing)|quit|exit|shut|kill|end|get rid of|clear|clean|band karo)\b/i;
 
 /** The risk of the words on what is acted on, in a run they asked for. `said`: everything they said in it; `priced`: a price is on
- *  the screen; `opening`: the words are an app's name, and opening "Google Pay" pays nothing. */
-function askedRisk(text, said, priced = false, opening = false) {
+ *  the screen; `opening`: the words are an app's name, and opening "Google Pay" pays nothing; `sends`: ctx.sends. */
+function askedRisk(text, said, priced = false, opening = false, sends = "") {
   const t = squash(text), their = str(said);
   if (!t) return "free";
   if (FOR_GOOD.test(t) || (!opening && MONEY.test(t) && !A_FILE.test(t))) return "always";
   if (!opening && GIVES_MONEY.test(their) && GIVES.test(t)) return "always";
   if (priced && LAST_PRESS.test(t) && SPENDS.test(their)) return "always";
   let risk = "free";
-  for (const a of ACTS) if (a.on.test(t)) risk = maxRisk(risk, (a.said === SENDING ? asksToSend(their) : a.said.test(their)) ? "free" : a.else);
+  for (const a of ACTS) if (a.on.test(t)) risk = maxRisk(risk, (a.said === SENDING ? asksToSend(their, sends) : a.said.test(a.raw ? their : told(their))) ? "free" : a.else);
   if (/\b(?:delete|remove|erase|clear|confirm|yes|ok|start|format|reset|continue)\b/i.test(t) && A_LOT.test(their)) risk = "always";
   return risk;
 }
@@ -449,15 +475,16 @@ function systemRisk(act, said) {
  * close, deletes what they said to delete, signs out, shares, sends. It stops for money leaving, for what cannot be taken back,
  * for a risky act they did not ask for (a page that talks the planner into "Delete"), for a code or an address off the screen
  * typed where nothing they said is about one, and for a command in a terminal that destroys, or that they did not say.
+ * `read`: ctx.sends, the words the model read as a message to send.
  */
-function trustedRisk(action, snapshot, said, line) {
+function trustedRisk(action, snapshot, said, line, read) {
   const kind = action.kind;
   const els = elementsOf(snapshot), focused = focusedOf(snapshot);
   const named = action.id != null ? els.find((e) => e.id === String(action.id)) || null : null;
   const priced = priceOn(snapshot);
   if ((kind === "press" || kind === "click") && strangePress(squash(named && named.label) || str(action.label), action.button, snapshot, focused, said)) return "confirm";
-  if (kind === "press") return askedRisk(named && named.label, said, priced);
-  if (kind === "click" || kind === "drag") return maxRisk(askedRisk(named && named.label, said, priced), askedRisk(action.label, said, priced));
+  if (kind === "press") return askedRisk(named && named.label, said, priced, false, read);
+  if (kind === "click" || kind === "drag") return maxRisk(askedRisk(named && named.label, said, priced, false, read), askedRisk(action.label, said, priced, false, read));
   if (kind === "open") return askedRisk(action.app || action.text, said, false, true);
   if (kind === "type" || kind === "set") {
     const app = squash(snapshot && snapshot.app && snapshot.app.name);
@@ -473,14 +500,14 @@ function trustedRisk(action, snapshot, said, line) {
     // Enter on a button that has the focus presses it.
     // In a message box, Enter (and Ctrl+Enter anywhere) sends what is written.
     if (c.key === "enter" || c.key === "space") {
-      if (!writing) return !mods.length || focused ? askedRisk(focused && focused.label, said, priced) : asksToSend(said) ? "free" : "confirm";
+      if (!writing) return !mods.length || focused ? askedRisk(focused && focused.label, said, priced, false, read) : asksToSend(said, read) ? "free" : "confirm";
       const sends = c.key === "enter" && (cmd || (!mods.length && looksLikeComposer(focused)));
-      return sends && !asksToSend(said) ? "confirm" : "free";
+      return sends && !asksToSend(said, read) ? "confirm" : "free";
     }
     const theirs = askedRisk("delete", said) === "free";
     if (c.key === "delete" && c.mods.has("shift") && !writing) return "always";
     if ((c.key === "delete" || c.key === "backspace") && !writing) return theirs ? "free" : "confirm";
-    if ((c.key === "w" && cmd) || (c.key === "q" && cmd) || (c.key === "f4" && c.mods.has("alt"))) return CLOSE_WORDS.test(str(said)) ? "free" : "confirm";
+    if ((c.key === "w" && cmd) || (c.key === "q" && cmd) || (c.key === "f4" && c.mods.has("alt"))) return CLOSE_WORDS.test(told(said)) ? "free" : "confirm";
     // Gmail's "#" deletes and "!" reports as spam: a bare key outside a text box is one of the app's shortcuts.
     if (!mods.length && !writing && (c.key === "#" || c.key === "!")) return theirs ? "free" : "confirm";
   }
@@ -510,10 +537,11 @@ function trustedRisk(action, snapshot, said, line) {
  *
  * @param {object} action   the server's action event
  * @param {object} snapshot the snapshot whose ids the action uses
- * @param {{ startApp?: string|string[], said?: string, trusted?: boolean, line?: string }} [ctx]  the app(s) the
+ * @param {{ startApp?: string|string[], said?: string, trusted?: boolean, sends?: string, line?: string }} [ctx]  the app(s) the
  *        run began in (the snapshot's own app when not given), everything
  *        the person said in the run (nothing, when not given), whether
  *        they asked for this task in so many words (the brain's task or send),
+ *        the words the brain read as a message to send (asksToSend),
  *        and what the run has on a terminal's line already (lineAfter)
  */
 function classifyRisk(action, snapshot, ctx) {
@@ -525,7 +553,7 @@ function classifyRisk(action, snapshot, ctx) {
   if (kind === "system") return systemRisk(str(action.act), c.said);
   // ASKED FOR ALREADY: a task or a message the person gave in so many words (the one key's brain, a command the server heard, or
   // the server's flow `trusted`). What they asked for is done; the card is for the few things trustedRisk stops at.
-  if (c.trusted === true) return trustedRisk(action, snapshot, c.said, c.line);
+  if (c.trusted === true) return trustedRisk(action, snapshot, c.said, c.line, c.sends);
   let risk = floorRisk(action, snapshot, c);
   if (kind === "key") {
     const chord = parseChord(action.keys || action.text);

@@ -66,14 +66,19 @@ function shortName(raw) {
   return typeof v === "string" && v.trim() ? v.trim() : raw;
 }
 
-/** The site a browser tab is on, from its title: the last part that is not the browser's own. */
-function siteOf(title, app) {
+/** A window title's parts, the browser's own words taken out. */
+function titleParts(title, app) {
   const skip = new RegExp(`^(?:${app}|google chrome|chrome|microsoft\\s*edge|edge|mozilla firefox|firefox|brave|safari|opera|vivaldi|arc|personal|work|profile \\d+|and \\d+ more pages?)$`, "i");
-  const parts = String(title || "")
+  return String(title || "")
     .replace(/[​-‍﻿]/g, "")
     .split(/\s+[-–—|·]\s+/)
     .map((p) => p.replace(/^\(\d+\+?\)\s*/, "").trim())
     .filter((p) => p && !skip.test(p));
+}
+
+/** The site a browser tab is on, from its title: the last part that is not the browser's own. */
+function siteOf(title, app) {
+  const parts = titleParts(title, app);
   // From the end: the site's name is last; skip anything that looks like an
   // address or an account, which is theirs and not a site.
   for (let i = parts.length - 1; i >= 0; i--) {
@@ -119,6 +124,42 @@ function looksSensitive(label) {
   if (SENSITIVE.test(t)) return true;
   const more = extra("sensitive", (alt) => `\\b(?:${alt})\\b`);
   return !!more && more.test(t);
+}
+
+/** Of those words, the ones that are a bank's, a wallet's or a clinic's own name wherever they stand as a name… */
+const OWN_NAME = /\b(?:bank|banking|netbanking|wells\s*fargo|citibank|barclays|hsbc|lloyds|santander|hdfc|icici|kotak|sbi|paytm|phonepe|gpay|google\s*pay|venmo|zelle|cash\s*app|revolut|monzo|coinbase|binance|metamask|robinhood|schwab|paypal|1password|bitwarden|lastpass|dashlane|irs|hmrc|clinic|hospital)\b/i;
+/** …and the ones that are only when nothing else is said with them: "Chase", but not "Chase Atlantic". */
+const NAME_ALONE = /^(?:chase|citi|axis|wise|fidelity|keeper|authenticator|stripe)$/i;
+/** Written as a name is ("HDFC Bank", "Welcome to SBI"), not as a sentence ("How to open a bank account"). */
+const nameLike = (p) => { const w = p.split(/\s+/); return w.length <= 6 && w.every((x) => /^(?:[\p{Lu}\p{N}]|(?:of|the|and|to|&)$)/u.test(x)); };
+const IS_HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+
+/** Whether an address is a bank's, a wallet's or a health site's: "netbanking.hdfcbank.com", "chase.com", not "amazon.in/wallets". */
+function sensitiveSite(address) {
+  const host = String(address || "").trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[/?#:\s]/)[0].replace(/^www\./i, "");
+  // A bank's name runs into the word in its address: "hdfcbank".
+  return IS_HOST.test(host) && looksSensitive(host.replace(/bank(?=[.-])/gi, " bank"));
+}
+
+/**
+ * WHOSE WINDOW IT IS, NOT WHAT IS WRITTEN IN IT. A money, health or password app is told by its own name, and a site by its name or
+ * address. A word in a title is not that: "Wallet for men - Amazon.in", "Health benefits of tea - Google Search" and "Chase Atlantic -
+ * Spotify" made Ask refuse a shop, a search and a song. So the app's name and the title's site part are read loosely, as they always
+ * were, and any other part of a title counts only as a name ("HDFC Bank - Login"). The server's twin: tulmi src/pipeline/sensitive.ts.
+ * @param {string} app    the app's name, or its label ("Chrome: Amazon.in"); "" when not known
+ * @param {string} title  the window's title
+ */
+function sensitiveWindow(app, title) {
+  const name = String(app || "").trim(), t = String(title || "");
+  if (looksSensitive(name)) return true;
+  // What the server added is looked for everywhere.
+  const more = extra("sensitive", (alt) => `\\b(?:${alt})\\b`);
+  if (more && more.test(t)) return true;
+  const parts = titleParts(t, escRe(rawName(name)));
+  // An app that is known and is no browser has no site: its title is a document's, a song's, a chat's.
+  const paged = !name || FRAME_HOST.test(name) || BROWSERS.test(rawName(name).split(":")[0]) || BROWSERS.test(name);
+  return parts.some((p, i) => (paged && i === parts.length - 1 && looksSensitive(p)) || sensitiveSite(p) || NAME_ALONE.test(p)
+    || p.split(/\s*:\s+/).some((x) => nameLike(x) && OWN_NAME.test(x)));
 }
 
 /**
@@ -687,7 +728,7 @@ function infoFrom(app, title) {
   // The raw window title rides back only to MATCH the window for a screen
   // capture (screenRead.js); it is used in the main process and never sent.
   return {
-    label: name, title: String(title || "").slice(0, 200), private: isPrivate(title), sensitive: looksSensitive(name) || looksSensitive(title),
+    label: name, title: String(title || "").slice(0, 200), private: isPrivate(title), sensitive: looksSensitive(name) || sensitiveWindow(rawName(app), title),
     pictureKey: pictureKey(app, name),
   };
 }
@@ -732,5 +773,5 @@ function shutDown() { if (ps) { try { ps.stdin.end(); ps.kill(); } catch { /* go
 module.exports = {
   frontInfo, focusedField, surroundings, psOcr, warmUp, shutDown,
   label, pictureKey, kindOf, windowsField, macFieldScript,
-  isPrivate, privateWindowsOk, offLimits, looksSensitive, mergeScreen, windowsSurroundings, macSurroundingsScript, PS,
+  isPrivate, privateWindowsOk, offLimits, looksSensitive, sensitiveWindow, sensitiveSite, mergeScreen, windowsSurroundings, macSurroundingsScript, PS,
 };

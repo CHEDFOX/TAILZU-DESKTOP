@@ -9,7 +9,9 @@ JavaScript, with no bundler. It does five things:
 - **Dictation on one key.** Hold the key (Right ⌘ on a Mac, Fn on one that
   already had it; Right Ctrl on Windows and Linux), talk, let go: the words are
   cleaned by the server and pasted into the text box in front, or sent to Ask,
-  to meeting notes, to a routine or to a bot, whichever was meant. Tapped
+  to meeting notes, to a routine or to a bot, whichever was meant: the
+  server's model says which (`/v1/ask/decide`), and the word lists on this
+  computer only when it is down or late. Tapped
   twice, it is talk mode: a spoken conversation with Blip, turn after turn.
   With X0 in front on a screen whose bot listens (Home's Ask, a space), the
   key is that bot's: held, tapped or tapped twice, he hears it and nothing is
@@ -17,7 +19,8 @@ JavaScript, with no bundler. It does five things:
 - **Ask, the on-screen agent.** A question about the app in front: the guide
   rings the thing, explains it, or does a small job, asking first before
   anything that sends, deletes or pays. A sensitive app (money, health,
-  passwords: `frontApp.looksSensitive`) is never read, and a password field
+  passwords: `frontApp.sensitiveWindow`, by the app's name or the site's name or
+  address, never by any word in a title) is never read, and a password field
   never is. A private (incognito) window is read and acted in like any other
   when the person calls X0 there, and every request from it carries
   `privateWindow: true` so the server keeps nothing of it; the server can turn
@@ -81,9 +84,11 @@ src/
     oneKey.js           the one key: choice and first default per OS, the Fn helper's protocol, the hold/tap/two-tap gesture
     tapDetector.js      double-tap on a modifier without false positives
     askPair.js          Ask's pair beside the one key: Alt twice asks, the one key's own code never half of it
-    router.js           where the words go (type, Ask, notes, a bot), from cheap local signals; words that point at the screen
+    router.js           where the words go (type, Ask, notes, a bot), from local word lists: the fallback when the server's
+                        brain is down, late or off, or may not be asked; words that point at the screen
     addThis.js          "add this": what is on the screen (the selection, else the page) to Plan Ease's one box with the words
-    routing.js          doing it, session by session; the server's brain when on; undoing pastes ("Ask instead")
+    routing.js          doing it, session by session; the server's brain (on by default: `desktop.route.decide`), asked about a
+                        long dictation's first stretch so the rest is pasted as it comes; undoing pastes ("Ask instead")
     talk.js             talk mode: the conversation's turns, /v1/talk's stream, the voice, barge-in, handoffs
     windowVoice.js      the bot on X0's screen listening (a double-click; the one key with X0 in front): the turns, the
                         whole turn's words and the level, to the app window on app:voice
@@ -120,7 +125,7 @@ src/
       agent.js          createAgent: the loop (read the screen, ask /v1/agent, point, say, act); long jobs, handover
       screen.js         the elements sent (coarse regions, no URL queries)
       picture.js        OCR lines as elements; the crop a picture question sends
-      video.js          whether a question is about something moving (a clip, not a picture)
+      video.js          whether a question is about something moving (a clip, not a picture), for a server that does not say
       marks.js          what an answer draws, mapped to screen positions
       changes.js        what an action changed; where focus went
       risk.js           the device's own risk rating (it only ever raises the server's)
@@ -130,7 +135,8 @@ src/
       approval.js       the server's confirm card for a connected app
       openLink.js       the "open" event: the only links a run may open
       helpers.js        shared small helpers
-    resolver.js         instant answers: "where's Export?" matched on the device
+    resolver.js         instant answers: "where's Export?" matched on the device, only for a label that is exactly that
+    voiceAnswer.js      a card answered out loud: a whole-message yes or no; anything else approves nothing and goes to the model
     localfiles.js       "This computer": Ask's file operations, guarded, in Downloads, Desktop and Documents
     peek.js             Blip over the text box while dictating: the caret watch
     askSetup.js         the one-time setup card's main-process side
@@ -307,10 +313,10 @@ cli/scripts/bundle-runner.js  npm prepack: src/runner's runtime files (followed 
 | Recording | `src/dictation/recorder/` |
 | Calling Blip by voice ("hey Blip", "Wake on your voice") | `src/dictation/wake/`: `listener.js` (the page that hears, on this computer only), `listenerWin.js` (its window, its microphone; `hold` and `tail` hand the question its first words), `calling.js` (which words are a call; `dropCall`), `wake.js` (whether a call counts now); `main.js` (`wakeSummon`, `wakeSays`, `wakeTick`); the recorder puts the first words in front (`recorder/live.js` `headFrom`). Knobs `desktop.wake.*`; the person's switch is off until they turn it on |
 | The computer itself, by asking (shut down, lock, volume, a screenshot) | `src/agent/system.js` (what is run on each system, the timers), `run/agent.js` `perform` "system" (the moment to call it off, `desktop.system.graceMs`), `main.js` `computer`; the words are TAILZU-BACKEND `agent/system.ts` |
-| When Ask's card asks | `src/agent/run/risk.js` (`trustedRisk` in a run they asked for: money, what cannot be undone, what they did not ask for), the same rules as TAILZU-BACKEND `agent/risk.ts`; the person's files in `run/agent.js` (`theirs`) |
+| When Ask's card asks | `src/agent/run/risk.js` (`trustedRisk` in a run they asked for: money, what cannot be undone, what they did not ask for; whether they asked to send is the brain's own reading, `sends`, in any language), the same rules as TAILZU-BACKEND `agent/risk.ts`; the person's files in `run/agent.js` (`theirs`) |
 | Drawing on the screen by asking | `src/surfaces/board/board.js` (`glass`); TAILZU-BACKEND `agent/sketch.ts` |
 | Blip shows them what is marked (his arm stretches, his neck cranes, or he stands and points) | `src/agent/guide/body.js` "SHOWING THEM" (which way, for how long, how far there is room; knobs `desktop.guide.show*`); `src/shared/blip.js` `aim`, `armOut` (the drawing); told by `guide/core.js` `tellBlip` (rings and pen marks) and `board.js` `tellBlip`, as a note to "guide" (`messages.js` `shows`); his arm in the window's shape: `bodyArmBoxes` |
-| Where the words go | `src/dictation/router.js` (decide), `routing.js` (do; the brain); `main.js` "routing" (`decide`, `needGrant`) |
+| Where the words go | `src/dictation/routing.js` (the brain; do), `router.js` (the word lists, when it cannot say); `main.js` "routing" (`decide`, `needGrant`) |
 | "Add this" (the screen to Plan Ease) | `src/dictation/addThis.js`; `router.js` `pointsAtScreen` (lists `desktop.router.pointsAt`, `notThings`) and the "add this" tasks; `routing.js` `seenFor`, `addedThis` (the pill's Undo); `main.js` `addThis` |
 | The server's notifications (Plan Ease's reminders and notes) | `src/main/notices.js`; `main.js` "The server's notifications on this computer" (`setupNotices`, `noticesCan`); `src/app/live.js` LiveClient (`onReady`, `send`) |
 | Talk mode | `src/dictation/talk.js`; `oneKey.js` createHoldTap (two taps, the key in talk mode); `main.js` "Talk mode" (`pageFor`, the voice through the pill); `pill/bots.js`, `pill/voice.js` |

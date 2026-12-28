@@ -4372,11 +4372,11 @@ ipcMain.on("ask-pause", (e, p) => { if (isFrom(e, recorderWin) && !winVoice.paus
 ipcMain.on("ask-text", (e, p) => { if (isFrom(e, recorderWin) && !winVoice.textIn(p) && !talk.textIn(p) && ask) ask.textIn(p); });
 
 // ---- Where the one key's words go (routing.js, router.js) ---------------------------
-// A text box in focus: typed as they come, as dictation always was. "Tailzu,
-// …", a question with no text box in front, "take notes", a task for a bot:
-// held until the key comes up, then handed to Ask, to notes or to the bot
-// (the backend's own pick, as "Ask any bot"), with the pill saying where they
-// went and one tap to have them typed instead. On wherever the one key is
+// The server's brain says (POST /v1/ask/decide; the word lists here only when
+// it cannot): writing is typed, a long dictation a stretch at a time as it
+// comes; anything else is held until the key comes up, then handed to Ask, to
+// notes or to the bot (the backend's own pick, as "Ask any bot"), with the
+// pill saying where they went and one tap to have them typed instead. On wherever the one key is
 // (a Mac, Windows), the chord standing in for it included; off on Linux.
 const withinMs = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("timed out")), ms))]);
 /** The setup card's state, as the brain reads it: read, see, pictures. */
@@ -4503,9 +4503,11 @@ const addThis = createAddThis({
 const routing = createRouting({
   on: () => !!cfg.oneKey && bool("desktop.route.enabled", true),
   signals: () => ({ names: wakeNames(), askOn: askOn(), notesOn: !!notes }),
-  type: (sid, chunks) => {
+  // `more`: the session is still running (the brain said it is writing), so what comes next joins these, and the pill counts them.
+  type: (sid, chunks, o) => {
     const written = chunks.filter((c) => c && c.text);
     for (const c of written) paste(spaced(sid, c.text, c.join));
+    if (o && o.more) { for (const c of written) landed(sid, c.text); return pasting; }
     pastedIn.delete(sid);
     if (written.length && appWin && !appWin.isDestroyed()) appWin.webContents.send("app:dictated");
     return pasting;
@@ -4800,14 +4802,17 @@ ipcMain.on("dictation-segment", (e, payload) => {
   if (routing.chunk(session, { text: t, heard: heardIn(p), join: p.join }) === "hold") return;
   if (!t) return;
   paste(spaced(session, t, p.join));
-  if (session === activeSession) {
-    pillWords += countWords(t);
-    pill("flash");
-    if (cfg.live) { if (pillOn()) pill("caption", { text: "" }); else overlayText(""); }
-    // The caret has moved on: Blip follows once the words are in.
-    if (peekWatch) pasting.then(() => peekWatch.pasted(session));
-  }
+  landed(session, t);
 });
+/** A stretch of the running session went in: the pill counts it, and says so. */
+function landed(session, t) {
+  if (session !== activeSession) return;
+  pillWords += countWords(t);
+  pill("flash");
+  if (cfg.live) { if (pillOn()) pill("caption", { text: "" }); else overlayText(""); }
+  // The caret has moved on: Blip follows once the words are in.
+  if (peekWatch) pasting.then(() => peekWatch.pasted(session));
+}
 
 // Nobody said anything for a long time. Close the mic rather than leave it
 // open on a desk somebody walked away from.

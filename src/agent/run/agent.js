@@ -101,7 +101,7 @@ function offeredSites(answer) {
 }
 const { appCandidates, siteFor } = require("./apps.js");
 const { isTaskRoute, CARD_BUTTONS, approvalOf } = require("./approval.js");
-const { str, squash, clip, errText, isFrame, elementsOf, focusedOf, within, sleep, WEB_APPS } = require("./helpers.js");
+const { str, squash, clip, errText, isFrame, elementsOf, focusedOf, within, sleep, WEB_APPS, BROWSERS } = require("./helpers.js");
 const { MAX_ELEMENTS, SCREEN_CHARS, frameMap, ADDRESS_BAR, stripUrls, HAS_URL_TAIL, toRequestElements } = require("./screen.js");
 const { sameWindow, ocrElements, pictureRegion, hasBytes, byteSize } = require("./picture.js");
 const { wantsClip, isCall, PLAYERS } = require("./video.js");
@@ -221,7 +221,7 @@ function pressMayHaveHappened(r) {
  * @param {"mac"|"win"} [deps.platform]
  * @param {() => number} [deps.now]
  * @param {(line: string) => void} [deps.log]
- * @param {(appName: string) => boolean} [deps.sensitive]  defaults to frontApp.looksSensitive
+ * @param {(appName: string, title?: string) => boolean} [deps.sensitive]  defaults to frontApp.sensitiveWindow
  * @param {string|(() => string)} [deps.language]
  * @param {(look: object, frame: number[]) => {mime: string, data: Buffer, frame?: number[]}|Promise<{mime: string, data: Buffer, frame?: number[]}|null>|null} [deps.crop]
  *        the part of the look's picture under `frame` (driver units), as a
@@ -260,7 +260,7 @@ function createAgent(deps) {
   const knob = typeof d.knob === "function" ? d.knob : (_name, fallback) => fallback;
   const now = typeof d.now === "function" ? d.now : Date.now;
   const platform = d.platform === "win" || d.platform === "mac" ? d.platform : process.platform === "win32" ? "win" : "mac";
-  const sensitive = typeof d.sensitive === "function" ? d.sensitive : frontApp.looksSensitive;
+  const sensitive = typeof d.sensitive === "function" ? d.sensitive : frontApp.sensitiveWindow;
   // The picture path needs both the crop and the per-app policy; with
   // either missing, no picture is taken with the look, let alone sent.
   const canPicture = typeof d.crop === "function" && typeof d.pictures === "function";
@@ -288,10 +288,11 @@ function createAgent(deps) {
   const privateOk = () => bool("desktop.agent.privateWindows", true);
   /** THE SERVER'S FLOW INSTRUCTIONS (the `flow` event, v1): obeyed when it sends them, unless this is off. */
   const flowOn = () => bool("desktop.agent.serverFlow", true);
-  /** This server has sent a flow event (and not since stopped): step 0 then leaves the clip-or-picture choice to it. */
-  // Not known until a step has been answered: then what the server's start settings say (desktop.agent.flowFirst).
+  /** WHETHER THEIR QUESTION NEEDS A LOOK IS THE SERVER'S TO SAY (its flow, and its planner): step 0 is the words, and it asks for a clip
+   *  or a picture. The word rules here (clipWanted, isVisualQuestion) are for a server that does not speak flow, which its first answer
+   *  tells; until then it is taken to (desktop.agent.flowFirst). */
   let speaksFlow = null;
-  const serverDecides = () => flowOn() && (speaksFlow === null ? bool("desktop.agent.flowFirst", false) : speaksFlow);
+  const serverDecides = () => flowOn() && (speaksFlow === null ? bool("desktop.agent.flowFirst", true) : speaksFlow);
   /** History the server takes, oldest first. Older turns fall off the front. */
   const historyMax = () => Math.max(1, Math.round(num("desktop.agent.historyMax", 16)));
   /**
@@ -333,8 +334,13 @@ function createAgent(deps) {
   function language() {
     try { return str(typeof d.language === "function" ? d.language() : d.language); } catch { return ""; }
   }
-  function isSensitive(name) {
-    try { return !!sensitive(name); } catch { return false; }
+  function isSensitive(name, title) {
+    try { return !!sensitive(name, title || ""); } catch { return false; }
+  }
+  /** The browser's own address bar says it is a bank's page, whatever its title. Only the host is looked at, here. */
+  function sensitiveAddress(snap) {
+    return elementsOf(snap).some((e) => (e.role === "field" || e.role === "combo") && !e.secure && typeof e.value === "string"
+      && ADDRESS_BAR.test(squash(e.label)) && frontApp.sensitiveSite(e.value));
   }
   function names() {
     try {
@@ -570,7 +576,7 @@ function createAgent(deps) {
     if (!title) return "";
     const name = snap && snap.ok === true && snap.app && snap.app.name ? str(snap.app.name) : "";
     if (frontApp.isPrivate(title) && !privateOk()) return "private";
-    if (isSensitive(squash(name + " " + title)) || isSensitive(title)) return "sensitive";
+    if (isSensitive(name, title)) return "sensitive";
     return "";
   }
 
@@ -626,7 +632,7 @@ function createAgent(deps) {
   }
 
   /** "private" or "sensitive" when this screen must not be read or acted
-   *  in, by the app's name and the window's title; "" otherwise. A private
+   *  in, by whose window it is (the app, the site: frontApp.sensitiveWindow); "" otherwise. A private
    *  window is read and acted in like any other (only never remembered:
    *  privateWindow), unless the server has them off. */
   function refusal(snap) {
@@ -634,7 +640,7 @@ function createAgent(deps) {
     const name = snap.app && snap.app.name ? str(snap.app.name) : "";
     const title = titleOf(snap);
     if (title && frontApp.isPrivate(title) && !privateOk()) return "private";
-    if ((name && isSensitive(name)) || (title && isSensitive(squash(name + " " + title)))) return "sensitive";
+    if (isSensitive(name, title) || (BROWSERS.test(squash(name)) && sensitiveAddress(snap))) return "sensitive";
     return "";
   }
 
@@ -1167,17 +1173,21 @@ function createAgent(deps) {
   }
 
   /** A yes or no from the person, within confirmMs. Silence is no. So is a
-   *  guide that cannot ask, or one that throws: only a real yes acts. */
+   *  guide that cannot ask, or one that throws: only a real yes acts. What
+   *  they said instead of either ("yes but make it shorter") comes back as
+   *  { words }: no yes, and the model's to read (act). */
   async function confirm(run, text, risk) {
     const fn = guide && guide.confirm;
     if (typeof fn !== "function") return false;
-    const asked = Promise.resolve().then(() => fn.call(guide, text, risk)).then((v) => v === true, (e) => {
+    const asked = Promise.resolve().then(() => fn.call(guide, text, risk)).then((v) => v === true || spoken(v), (e) => {
       log(`agent ${run.tag}: guide.confirm failed: ${errText(e)}`);
       return false;
     });
     const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 60000), false));
-    return answer === true;
+    return answer === true || spoken(answer);
   }
+  /** What they said to a card that was neither a yes nor a no: { words }, or false. */
+  const spoken = (v) => (v && typeof v === "object" && squash(v.words) ? { words: clip(squash(v.words), 1000) } : false);
 
   async function drive(method, ...args) {
     const fn = driver && driver[method];
@@ -1441,7 +1451,7 @@ function createAgent(deps) {
       return null;
     }
 
-    const mine = classifyRisk(a, run.snapshot, { startApp: startApps(run), said: saidSoFar(run), trusted: run.trusted === true, line: run.line, confirmOpen: bool("desktop.agent.confirmOpen", false) });
+    const mine = classifyRisk(a, run.snapshot, { startApp: startApps(run), said: saidSoFar(run), trusted: run.trusted === true, sends: run.sends, line: run.line, confirmOpen: bool("desktop.agent.confirmOpen", false) });
     // ASKED FOR ALREADY, the server's side too. A server that was not told the run is trusted (no flow yet) marks every send and
     // every press on a web page "confirm"; what they asked for in so many words, by the rules here, is their yes to that. One that
     // does know (flowTrust) has the same rules, and its word stands. "always" stands whoever says it.
@@ -1449,13 +1459,24 @@ function createAgent(deps) {
     // A page that is not plainly the site they meant: they see its address first.
     const page = a.kind === "open" && a.url ? openablePage(str(a.url), sitesNamed(run)) : null;
     const doubtful = !!page && !page.sure;
-    const risk = maxRisk(maxRisk(serverRisk, mine), doubtful || bool("desktop.agent.confirmAll", false) ? "confirm" : "free");
+    // …nor is a step they answered with something other than a yes ever done without one, however the next words are read.
+    const held = run.heldBack.has(print);
+    const risk = maxRisk(maxRisk(serverRisk, mine), doubtful || held || bool("desktop.agent.confirmAll", false) ? "confirm" : "free");
 
     if (frame) tell(run, "point", frame);
     if (risk !== "free") {
       log(`agent ${run.tag}: ${verb} needs a yes (${risk}; server said ${clip(str(a.risk), 10) || "nothing"})`);
       const yes = await confirm(run, doubtful ? `Open ${clip(page.url.replace(/^https:\/\/(?:www\.)?/, ""), 200)}?` : confirmText(a, target), risk);
       if (!alive(run)) return null;
+      // NEITHER YES NOR NO ("yes but make it shorter", "send it to Dev instead", "absolutely not"): nothing is done, and what they said goes
+      // to the server as theirs, for the model to read.
+      if (yes && yes.words) {
+        log(`agent ${run.tag}: ${verb} not done: answered in words`);
+        run.heldBack.add(print);
+        pushHistory(run, { said, did, result: "declined", note: "not done: they answered with the words that follow" });
+        if (frame) tell(run, "unpoint");
+        return { utterance: yes.words };
+      }
       if (!yes) {
         pushHistory(run, { said, did, result: "declined" });
         if (frame) tell(run, "unpoint");
@@ -1615,12 +1636,18 @@ function createAgent(deps) {
         // The person's time on the card is theirs, not the run's.
         clearTimeout(run.deadlineTimer);
         run.deadline = Infinity;
-        const asked = Promise.resolve().then(() => showCard.call(guide, planCard(p, w))).then((v) => (v === "approve" ? v : ""), (e) => {
+        const asked = Promise.resolve().then(() => showCard.call(guide, Object.assign(planCard(p, w), { words: true, plain: p.risk === "destructive" }))).then((v) => (v === "approve" ? v : spoken(v) || ""), (e) => {
           log(`agent ${run.tag}: plan card failed: ${errText(e)}`);
           return "";
         });
         const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 60000), ""));
         if (!alive(run) || answer === ABORTED) return null;
+        // Said something else ("only the old ones"): not done, and the model reads it, as with a step's card (act).
+        if (answer && answer.words) {
+          pushHistory(run, { said, did, result: "declined", note: "not done: they answered with the words that follow" });
+          startClock(run);
+          return { utterance: answer.words };
+        }
         if (answer !== "approve") {
           log(`agent ${run.tag}: ${tool} not approved`);
           pushHistory(run, { said, did, result: "declined", note: "they said no" });
@@ -1628,10 +1655,7 @@ function createAgent(deps) {
           return null;
         }
         if (risk === "write" && typeof dev.remember === "function") { try { dev.remember(tool); } catch (e) { log(`agent ${run.tag}: remember failed: ${errText(e)}`); } }
-        // The run's clock starts again once the card has been answered.
-        const again = num("desktop.agent.deadlineMs", 60000);
-        run.deadline = now() + again;
-        run.deadlineTimer = setTimeout(() => stop(run, "deadline"), again);
+        startClock(run);
       }
     }
     tell(run, "state", "acting", clip(squash(w.working), 60));
@@ -1646,6 +1670,13 @@ function createAgent(deps) {
     pushHistory(run, { said, did, result: r.ok === false ? "failed" : "ok", note: clip(squash(r.note), 200), data: str(r.text) });
     log(`agent ${run.tag}: step ${run.step} ${tool} → ${r.ok === false ? "failed" : "ok"}`);
     return {};
+  }
+
+  /** The run's clock, started again once a card has been answered. */
+  function startClock(run) {
+    const again = num("desktop.agent.deadlineMs", 60000);
+    run.deadline = now() + again;
+    run.deadlineTimer = setTimeout(() => stop(run, "deadline"), again);
   }
 
   /** The server's yes-or-no before it does something in a connected app. */
@@ -1664,12 +1695,17 @@ function createAgent(deps) {
     // does not tick while it is up, and starts again if the run goes on.
     clearTimeout(run.deadlineTimer);
     run.deadline = Infinity;
-    const asked = Promise.resolve().then(() => showCard.call(guide, card)).then((v) => (CARD_BUTTONS.includes(v) ? v : ""), (e) => {
+    // What it does goes out to somebody, or cannot be undone: out loud only a plain yes says it (`plain`). With an Edit button, anything
+    // else they say is the change they want, already said (`words`): it goes the way Edit does.
+    const editable = card.buttons.some((b) => b.id === "edit");
+    const asked = Promise.resolve().then(() => showCard.call(guide, Object.assign({}, card, { plain: true, words: editable }))).then((v) => (CARD_BUTTONS.includes(v) ? v : (editable && spoken(v)) || ""), (e) => {
       log(`agent ${run.tag}: guide.approve failed: ${errText(e)}`);
       return "";
     });
-    const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 60000), ""));
-    if (!alive(run) || answer === ABORTED) return null;
+    const given = await race(run, within(asked, num("desktop.agent.confirmMs", 60000), ""));
+    if (!alive(run) || given === ABORTED) return null;
+    const change = given && given.words ? given.words : "";
+    const answer = change ? "edit" : given;
     // No answer leaves it waiting, where Tasks can still say yes within the hour.
     if (!answer) { log(`agent ${run.tag}: approval unanswered`); finish(run, "done", card.after.left || undefined); return null; }
     const button = card.buttons.find((b) => b.id === answer);
@@ -1702,9 +1738,8 @@ function createAgent(deps) {
     if (answer === "deny") { finish(run, "done", card.after.left || undefined); return null; }
     // Edit: this one is left, and what to change is asked for out loud.
     pushHistory(run, { said: run.said, did: "EDIT", result: "declined", note: card.preview });
-    const again = num("desktop.agent.deadlineMs", 60000);
-    run.deadline = now() + again;
-    run.deadlineTimer = setTimeout(() => stop(run, "deadline"), again);
+    startClock(run);
+    if (change) return { utterance: change };
     return ask(run, { text: card.after.change });
   }
 
@@ -2197,7 +2232,9 @@ function createAgent(deps) {
   // ---- the first step -------------------------------------------------------------
 
   /** "Where's Export?" answered here: the ring on it, "Here's Export.", and
-   *  done — no request at all. False when its frame is gone. */
+   *  done — no request at all. False when its frame is gone. Only for those
+   *  very words (resolver.js `plain`): "find flights" and "show me the
+   *  orders" want the thing, not the button of that name, and are the model's. */
   function instant(run, text, m) {
     const frame = run.frames.get(m.id);
     if (!frame) return false;
@@ -2233,13 +2270,13 @@ function createAgent(deps) {
     const final = first.final === true;
     if (text && final && bool("desktop.agent.instant", true)) {
       const m = matchOn(text, run.snapshot);
-      if (m && m.intent === "show" && instant(run, text, m)) return null;
+      if (m && m.plain && instant(run, text, m)) return null;
     }
     // Something moving: a clip of it, in place of one picture. Allowed but
     // not sent (nothing recorded, or more than may go): the still picture
     // instead, without asking twice, since the question is still about what
     // is seen. Not allowed at all: the picture's own rules, below.
-    // The server decides what it needs to see once it has said it speaks flow: the words go, and it asks to look.
+    // The server decides what it needs to see (serverDecides): the words go, and it asks to look.
     const local = !serverDecides();
     if (local && text && final && run.look && clipWanted(run, text)) {
       const got = await allowedClip(run);
@@ -2365,9 +2402,10 @@ function createAgent(deps) {
    * is refused too. Otherwise the guide starts listening and the screen is
    * read at the same time, while they are still speaking: the tree, and a
    * look at the window (its text and its picture), in parallel.
-   * @param {{ app?: string, privateField?: boolean, privateWindow?: boolean, sensitive?: boolean, pointer?: { x: number, y: number }, trusted?: boolean, thread?: boolean|"recent" }} [opts]
+   * @param {{ app?: string, privateField?: boolean, privateWindow?: boolean, sensitive?: boolean, pointer?: { x: number, y: number }, trusted?: boolean, sends?: string, thread?: boolean|"recent" }} [opts]
    *        `pointer` in the driver's units (Windows: physical pixels); `trusted`: the person asked for this
-   *        task or message in so many words, so its ordinary steps are not asked about (classifyRisk); `thread`: this is
+   *        task or message in so many words, so its ordinary steps are not asked about (classifyRisk); `sends`: the words the
+   *        brain read as a message to send, when it did; `thread`: this is
    *        the next question of a conversation (ask.js), so the questions and answers before it go with it; "recent":
    *        asked by itself (the one key), so they go with it only while they are fresh, and never to or from a private window
    * @returns {boolean} whether a run began
@@ -2402,12 +2440,14 @@ function createAgent(deps) {
       over: false, started: false, stop: "",
       app: clip(squash(o.app), 60), firstApp: "", privateWindow: !!o.privateWindow,
       snapshot: { ok: false, error: "not read yet", elements: [] }, frames: new Map(), byId: new Map(),
-      mode: null, step: 0, history: [], thread: thread.slice(-threadMax()), threadKept: fresh, answer: "", goal: "", said: "", line: "", fresh: false, pageSent: false, lastHeard: "", seen: new Map(),
+      mode: null, step: 0, history: [], thread: thread.slice(-threadMax()), threadKept: fresh, answer: "", goal: "", said: "", line: "", fresh: false, pageSent: false, lastHeard: "", seen: new Map(), heldBack: new Set(),
       plan: null, planDone: 0, job: null, deadline: 0, deadlineTimer: null, snapPromise: null, lookPromise: null, pagePromise: null,
       pointer, look: null, snapSeen: null, lookSeen: null, previewCache: null, previewKey: "", tentative: false,
       acted: false, pictureSent: false, permit: "", pictureFrame: null, marks: 0, says: 0,
       // Asked for in so many words (the one key's brain: a task or a message, no money, nothing deleted).
       trusted: o.trusted === true,
+      // …and the words it read as a message to send, in any language (risk.js asksToSend); "" when it read none.
+      sends: o.trusted === true ? clip(squash(o.sends), 1000) : "",
       // The server's flow instructions (takeFlow): the latest step's, and whether its trusted has been said.
       flow: null, flowTrust: false, stepFlow: false, stepHeard: false, mediaAsked: false,
     };

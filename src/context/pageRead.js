@@ -290,7 +290,7 @@ function reducePage(page, cap) {
  *  other unless the server has them off (frontApp.privateWindowsOk). */
 function refusal(name, title) {
   if (title && frontApp.isPrivate(title) && !frontApp.privateWindowsOk()) return "private";
-  if ((name && frontApp.looksSensitive(name)) || (title && frontApp.looksSensitive(title))) return "sensitive";
+  if (frontApp.sensitiveWindow(name, title)) return "sensitive";
   return "";
 }
 

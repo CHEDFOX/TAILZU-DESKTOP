@@ -830,10 +830,12 @@ function createAsk(ctx) {
   /**
    * A CARD ANSWERED OUT LOUD (desktop.agent.voiceConfirm). Once what the card says has been said, the microphone opens
    * for one short answer, ended by its first pause: "yes", "do it", "haan" is the main button, "no", "not now", "nahi"
-   * is no, and "change it" is Edit where the card has it. Anything else, or nothing, leaves the card waiting for its
-   * buttons and Alt twice, as it always did. Only where the question was heard on the live stream (its words are what
-   * is matched, here), never while a dictation or a muted conversation has the microphone, and never on a sign-in
-   * card, whose boxes are typed into. `o.edit`: the card has an Edit button; `o.no`: what "no" answers (a server card's "deny", a Do it card's false).
+   * is no, and "change it" is Edit where the card has it (voiceAnswer.js). ANYTHING ELSE NEVER APPROVES: where the run can
+   * carry their words (`o.words`: "yes but make it shorter", "send it to Dev instead") the card goes and they are its answer,
+   * { words }, for the model to read (agent.js act); where it cannot, the card waits on for its buttons and Alt twice. Only
+   * where the question was heard on the live stream, never while a dictation or a muted conversation has the microphone, and
+   * never on a sign-in card, whose boxes are typed into. `o.edit`: the card has an Edit button; `o.no`: what "no" answers (a
+   * server card's "deny", a Do it card's false); `o.plain`: it pays, deletes or goes out to somebody, so "okay" is not enough.
    */
   let cardMic = null;   // { answer, take } while a card's microphone is open, or due to open
   function voiceCard(answer, o) {
@@ -847,11 +849,12 @@ function createAsk(ctx) {
         cardMic = null;
         send({ type: "badge", text: "" });
         const words = squash(said && said.text);
-        const v = voiceAnswer(words);
-        console.log(`[ask] the card was answered out loud: ${v || "not an answer"}`);
-        if (confirmWait !== answer || !v) { if (confirmWait === answer) phaseTo("showing"); return; }
+        const v = voiceAnswer(words, { plain: o.plain });
+        const theirs = !!words && o.words && (!v || (v === "edit" && !o.edit));
+        console.log(`[ask] the card was answered out loud: ${theirs ? "in words, for the model" : v || "not an answer"}`);
+        if (confirmWait !== answer || ((!v || v === "okay") && !theirs)) { if (confirmWait === answer) phaseTo("showing"); return; }
         if (words) send({ type: "heard", text: words });
-        answer(v === "yes" ? true : v === "edit" && o.edit ? "edit" : o.no);
+        answer(theirs ? { words } : v === "yes" ? true : v === "edit" && o.edit ? "edit" : o.no);
       };
       onAudio = mic.take;
       record(true, Math.max(1500, num("desktop.agent.voiceConfirmMs", 8000)));
@@ -883,7 +886,7 @@ function createAsk(ctx) {
         resolve(pick(yes));
       };
       confirmWait = answer;
-      if (!(opts && opts.noVoice)) voiceCard(answer, { edit: !!(opts && opts.edit), no: opts && opts.no !== undefined ? opts.no : false });
+      if (!(opts && opts.noVoice)) voiceCard(answer, { edit: !!(opts && opts.edit), no: opts && opts.no !== undefined ? opts.no : false, words: !!(opts && opts.words), plain: !!(opts && opts.plain) });
       // The agent stops waiting after confirmMs, and so does the card: a
       // wait left open would take the next Alt twice, meant as a new
       // question, as the answer to one nobody is asking any more.
@@ -1012,7 +1015,8 @@ function createAsk(ctx) {
     unpoint() { permitGone(); send({ type: "unpoint" }); },
     steps(items) { permitGone(); send({ type: "steps", items: items || [] }); },
     confirm(text, risk) {
-      return holdCard({ type: "confirm", text: String(text || ""), risk: risk === "always" ? "always" : "confirm" }, (v) => v === true, false);
+      return holdCard({ type: "confirm", text: String(text || ""), risk: risk === "always" ? "always" : "confirm" }, (v) => v === true || (v && typeof v === "object" && v.words ? { words: v.words } : false), false,
+      { words: true, plain: risk === "always" });
     },
     // The server's own card for something in a connected app (agent.js
     // approve): its words as they came, and the person's answer, "approve",
@@ -1042,9 +1046,9 @@ function createAsk(ctx) {
       const done = holdCard({
         type: "confirm", text: "", risk: "confirm",
         card: { title: text(c.title, 80), app: text(c.app, 60), label: text(c.label, 60), preview: text(c.preview, 1400), note: text(c.note, 240), buttons, ...(fields.length ? { fields } : {}) },
-      }, (v) => (v === true ? "approve" : v && typeof v === "object" && v.id ? v : typeof v === "string" && v ? v : ""), "",
+      }, (v) => (v === true ? "approve" : v && typeof v === "object" && (v.id || v.words) ? v : typeof v === "string" && v ? v : ""), "",
       // A sign-in card is typed into, never answered out loud; "no" is its Deny, "change it" its Edit when it has one.
-      { noVoice: fields.length > 0, edit: buttons.some((b) => b.id === "edit"), no: buttons.some((b) => b.id === "deny") ? "deny" : "" });
+      { noVoice: fields.length > 0, edit: buttons.some((b) => b.id === "edit"), no: buttons.some((b) => b.id === "deny") ? "deny" : "", words: c.words === true, plain: c.plain === true });
       return fields.length ? done.finally(() => keyboard(false)) : done;
     },
     // The card going is the conversation over, whoever put it away.
@@ -2095,7 +2099,8 @@ function createAsk(ctx) {
    */
   /** `o.trusted`: the one key's brain read a task or a message they asked
    *  for in so many words (no money, nothing deleted): its ordinary steps are
-   *  not asked about again (run/risk.js classifyRisk). */
+   *  not asked about again (run/risk.js classifyRisk). `o.sends`: it read
+   *  these words as a message to send (risk.js asksToSend), in any language. */
   async function askHeard(text, o) {
     const words = String(text || "").replace(/\s+/g, " ").trim();
     if (!words) return false;
@@ -2116,7 +2121,7 @@ function createAsk(ctx) {
       return false;
     }
     pictureApp = { label: info.label || "", key: typeof info.pictureKey === "string" && info.pictureKey.trim() ? info.pictureKey : null };
-    agent.begin({ app: info.label || "", privateWindow: !!info.private, sensitive: !!info.sensitive, pointer, trusted: !!(o && o.trusted === true), thread: "recent" });
+    agent.begin({ app: info.label || "", privateWindow: !!info.private, sensitive: !!info.sensitive, pointer, trusted: !!(o && o.trusted === true), sends: o && o.sends === true ? words : "", thread: "recent" });
     if (!agent.active()) return false;     // refused: a bank (a private window, with them off)
     void agent.heard(null, { text: words, final: true });
     return true;

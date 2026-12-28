@@ -312,6 +312,7 @@ function createTalk(d) {
     switch (ev.t) {
       case "route":
         if (typeof ev.lang === "string") me.lang = ev.lang.slice(0, 20);
+        me.kind = typeof ev.kind === "string" ? ev.kind : "";
         if (ev.depth === "think") show({ gesture: "ponder" });
         break;
       case "mood":
@@ -448,7 +449,8 @@ function createTalk(d) {
     const sayLine = (k, f) => { if (s === me) { me.said = txt(k, f); show({ phase: "act", said: me.said, gesture: "facepalm" }); say(me, me.said); } };
     try {
       if (h.to === "agent") {
-        const took = !!(await d.ask(goal, h.trusted === true ? { trusted: true } : undefined));
+        // Read by the server's model as a message to send: their yes to that, in any language (run/risk.js asksToSend).
+        const took = !!(await d.ask(goal, h.trusted === true ? { trusted: true, ...(me.kind === "send" ? { sends: true } : {}) } : undefined));
         if (took) await whileAsk(me);
       } else if (h.to === "write") {
         if (goal) await d.type(goal);

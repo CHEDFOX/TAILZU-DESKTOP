@@ -111,11 +111,15 @@
 
     // The call as the question's own recogniser writes it ("Hey, Blip.", "X0,", "Hey bleep"): it is known to be there, so
     // words that only sound like the name count as it at the very start.
-    const sloppy = Array.from(new Set(names.concat(["x0", "x 0", "xo", "blips", "bleep", "blib", "blimp", "blink", "flip", "clip", "lip", "bilip"])))
+    const sloppy = Array.from(new Set(names.concat(["x0", "x 0", "xo", "blips", "bleep", "blib", "blimp", "bilip"])))
       .sort((a, b) => b.length - a.length);
+    // …but the ones that are also what they may be asking for ("flip this picture", "clip the last minute") only where they are
+    // plainly a name: after a greeting, or set off from the rest ("Clip, draw a circle").
+    const alsoWords = "(?:blink|flip|clip|lip)";
     const alt = (l) => l.map((p) => p.split(" ").join("[\\s,.!?-]+")).join("|");
     const long = (l) => l.slice().sort((a, b) => b.length - a.length);
-    const LEAD = new RegExp(`^[\\s,.!?-]*(?:(?:${alt(long(greetings))})[\\s,.!?-]+)?(?:${alt(long(sloppy.concat(addresses, summons)))})(?![a-z0-9'])[\\s,.!?-]*`, "i");
+    const HI = `(?:${alt(long(greetings))})[\\s,.!?-]+`;
+    const LEAD = new RegExp(`^[\\s,.!?-]*(?:(?:${HI})?(?:${alt(long(sloppy.concat(addresses, summons)))})|${HI}${alsoWords}|${alsoWords}(?=[,.!?]))(?![a-z0-9'])[\\s,.!?-]*`, "i");
 
     return {
       /** What was said with the call at its start gone: "Hey Blip, draw a circle" is "draw a circle"; "" when it was all a call. */

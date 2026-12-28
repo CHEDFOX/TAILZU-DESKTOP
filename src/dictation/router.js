@@ -1,4 +1,7 @@
-// WHERE THE WORDS GO when the person lets go of the one key (oneKey.js).
+// WHERE THE WORDS GO when the person lets go of the one key (oneKey.js), BY
+// WORD LISTS: what decides when the server's brain is down, late or off, and
+// for words that may not go to it (routing.js THE BRAIN). It comes first
+// everywhere else, in any language; these lists never overrule it.
 //
 // One key, so one gesture for everything: typing, asking about the screen,
 // meeting notes and a task for a bot. What was said, and where it was said,

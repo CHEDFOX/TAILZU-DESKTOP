@@ -8,7 +8,10 @@
 // sides: the best label has to score 0.85 or more AND beat the next one by 0.2.
 // Two buttons called "Save", or a label that is only roughly what they said,
 // are exactly the cases where a wrong guess would point at the wrong thing,
-// and those go to the server, which can see the regions and ask.
+// and those go to the server, which can see the regions and ask. And only
+// "where is X" for a label that is X, letter for letter, is ANSWERED here
+// (match `plain`): "find flights" and "show me the orders" name a thing they
+// want, and what is on the button is only its name.
 //
 // A port of the server's own (tulmi src/agent/resolver.ts, and the fillers
 // and show/do detection of src/agent/grammar.ts), with the same lists and the
@@ -101,6 +104,9 @@ const THEIRS = /^(?:(?:the|all|all of)\s+)?(?:my|our)\s+/;
 
 const POINT_ASK_EN = /^(?:where(?:'s| is| are|s)?|where can i find|where do i find|point (?:at|to)|show me(?: where)?(?: the)?|find|locate|look for|help me find|i can'?t find|i cannot find)\s+(.+)$/;
 const PRESS_ASK_EN = /^(?:click on|click|press|tap on|tap|hit|select|choose|open)\s+(.+)$/;
+
+/** Asked where a thing is, and nothing else (match `plain`). */
+const WHERE_IS = /^where(?:'s| is| are|s)\s/;
 
 /** Role words people say, and the roles they mean. */
 const ROLE_WORDS_EN = {
@@ -281,20 +287,25 @@ function resolve(ask, elements, opts) {
  * @param {string} text  what they said (or have said so far)
  * @param {Array<{ id: string, role: string, label?: string }>} elements
  * @param {{ score?: number, margin?: number, names?: string[] }} [opts]
- * @returns {{ id: string, label: string, score: number, margin: number, intent: "show"|"do"|null }|null}
+ * `plain`: "where is Export", said of a control called just that. Only then does the label answer the question; "find flights" on a
+ * page with a Flights button asks for flights, and the bars above let it through. (A server's older bars cannot lower this one.)
+ *
+ * @returns {{ id: string, label: string, score: number, margin: number, intent: "show"|"do"|null, plain: boolean }|null}
  */
 function match(text, elements, opts) {
   const o = opts || {};
   const names = Array.isArray(o.names) ? o.names : NAMES;
   const said = str(text);
   if (!said.trim()) return null;
-  const ask = resolverAsk(commandText(said, names));
+  const clean = commandText(said, names);
+  const ask = resolverAsk(clean);
   if (!ask) return null;
   const hit = resolve(ask, elements, o);
   if (!hit || typeof hit.element.id !== "string") return null;
   const mode = modeOf(said, names);
   const intent = ask.verb === "point" && mode === "show" ? "show" : ask.verb === "press" && mode === "do" ? "do" : null;
-  return { id: hit.element.id, label: str(hit.element.label), score: hit.score, margin: hit.margin, intent };
+  const plain = intent === "show" && WHERE_IS.test(clean) && nameWords(ask.target) === nameWords(hit.element.label);
+  return { id: hit.element.id, label: str(hit.element.label), score: hit.score, margin: hit.margin, intent, plain };
 }
 
 // ---- a question about a picture -------------------------------------------------
