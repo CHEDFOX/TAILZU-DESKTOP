@@ -685,6 +685,8 @@ function createAgent(deps) {
     // on every step: the server keeps nothing of it.
     if (!run.privateWindow && (frontApp.isPrivate(titleOf(snap)) || (run.look && run.look.window && frontApp.isPrivate(str(run.look.window.title))))) run.privateWindow = true;
     if (run.privateWindow) req.privateWindow = true;
+    // Asked on the phone and answered there: the words have to stand on their own, with nothing on this screen to point at.
+    if (run.quiet) req.fromPhone = true;
     // With audio, the audio is the words (step 0, or the reply to an ASK).
     // Without, the run's goal goes again: the server keeps nothing between
     // steps, so every step says what the run is for.
@@ -1174,8 +1176,25 @@ function createAgent(deps) {
       log(`agent ${run.tag}: guide.confirm failed: ${errText(e)}`);
       return false;
     });
-    const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 60000), false));
+    const answer = await answered(run, asked, false);
     return answer === true;
+  }
+  /**
+   * What was answered on a card, or `none` when nobody did in time. A task from the phone has nobody at this computer yet: they
+   * are told, and have to come to it, so its card waits longer (desktop.tasks.confirmMs) and the run's own time stands still.
+   */
+  async function answered(run, asked, none) {
+    if (!run.quiet) return race(run, within(asked, num("desktop.agent.confirmMs", 60000), none));
+    const left = run.deadline - now();
+    clearTimeout(run.deadlineTimer);
+    const answer = await race(run, within(asked, num("desktop.tasks.confirmMs", 5 * 60000), none));
+    // (A caller that stopped the clock itself starts it again itself: Infinity.)
+    if (alive(run) && Number.isFinite(left)) {
+      const ms = Math.max(5000, left);
+      run.deadline = now() + ms;
+      run.deadlineTimer = setTimeout(() => stop(run, "deadline"), ms);
+    }
+    return answer;
   }
 
   async function drive(method, ...args) {
@@ -1310,7 +1329,8 @@ function createAgent(deps) {
         const act = str(a.act), sys = d.system;
         if (!sys || typeof sys.run !== "function" || !sys.can(act)) return { ok: false, error: "not something I can do" };
         // Said, then a moment in which Esc (or anything that ends the run) calls it off: the way back that a card used to be.
-        if (sys.ends(act, a.inS)) { await sleep(Math.max(0, num("desktop.system.graceMs", 5000))); if (!alive(run)) return { ok: false, error: "called off" }; }
+        // Not for a task from the phone: nobody here is told of it, and they asked for it now.
+        if (sys.ends(act, a.inS) && !run.quiet) { await sleep(Math.max(0, num("desktop.system.graceMs", 5000))); if (!alive(run)) return { ok: false, error: "called off" }; }
         return sys.run(act, a.value, a.inS);
       }
       case "open": return a.url ? openPage(run, str(a.url), squash(a.app || "")) : openApp(squash(a.app || a.text));
@@ -1618,7 +1638,7 @@ function createAgent(deps) {
           log(`agent ${run.tag}: plan card failed: ${errText(e)}`);
           return "";
         });
-        const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 60000), ""));
+        const answer = await answered(run, asked, "");
         if (!alive(run) || answer === ABORTED) return null;
         if (answer !== "approve") {
           log(`agent ${run.tag}: ${tool} not approved`);
@@ -1667,7 +1687,7 @@ function createAgent(deps) {
       log(`agent ${run.tag}: guide.approve failed: ${errText(e)}`);
       return "";
     });
-    const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 60000), ""));
+    const answer = await answered(run, asked, "");
     if (!alive(run) || answer === ABORTED) return null;
     // No answer leaves it waiting, where Tasks can still say yes within the hour.
     if (!answer) { log(`agent ${run.tag}: approval unanswered`); finish(run, "done", card.after.left || undefined); return null; }
@@ -1903,7 +1923,7 @@ function createAgent(deps) {
       log(`agent ${run.tag}: permit() failed: ${errText(e)}`);
       return "no";
     });
-    const answer = await race(run, within(asked, num("desktop.agent.confirmMs", 60000), "no"));
+    const answer = await answered(run, asked, "no");
     if (!alive(run)) return false;
     run.permit = answer === "once" || answer === "always" ? answer : "no";
     log(`agent ${run.tag}: picture ${run.permit === "no" ? "not allowed" : `allowed (${run.permit})`}`);
@@ -2230,7 +2250,8 @@ function createAgent(deps) {
     run.words = text;
     const audio = first.audio || null;
     const final = first.final === true;
-    if (text && final && bool("desktop.agent.instant", true)) {
+    // (Not for the phone's: a ring here answers nobody there.)
+    if (text && final && !run.quiet && bool("desktop.agent.instant", true)) {
       const m = matchOn(text, run.snapshot);
       if (m && m.intent === "show" && instant(run, text, m)) return null;
     }
@@ -2364,11 +2385,12 @@ function createAgent(deps) {
    * is refused too. Otherwise the guide starts listening and the screen is
    * read at the same time, while they are still speaking: the tree, and a
    * look at the window (its text and its picture), in parallel.
-   * @param {{ app?: string, privateField?: boolean, privateWindow?: boolean, sensitive?: boolean, pointer?: { x: number, y: number }, trusted?: boolean, thread?: boolean|"recent" }} [opts]
+   * @param {{ app?: string, privateField?: boolean, privateWindow?: boolean, sensitive?: boolean, pointer?: { x: number, y: number }, trusted?: boolean, thread?: boolean|"recent", quiet?: boolean }} [opts]
    *        `pointer` in the driver's units (Windows: physical pixels); `trusted`: the person asked for this
    *        task or message in so many words, so its ordinary steps are not asked about (classifyRisk); `thread`: this is
    *        the next question of a conversation (ask.js), so the questions and answers before it go with it; "recent":
-   *        asked by itself (the one key), so they go with it only while they are fresh, and never to or from a private window
+   *        asked by itself (the one key), so they go with it only while they are fresh, and never to or from a private window;
+   *        `quiet`: a task from the phone, answered there (ask.js askQuiet)
    * @returns {boolean} whether a run began
    */
   function begin(opts) {
@@ -2385,7 +2407,7 @@ function createAgent(deps) {
       const priv = !!o.privateField || privateOff;
       log(`agent: refused (${priv ? "private window" : "sensitive app"})`);
       callGuide("error", [priv ? TEXT.private : TEXT.sensitive]);
-      scheduleHide();
+      if (o.quiet !== true) scheduleHide();
       return false;
     }
     const p = o.pointer;
@@ -2407,6 +2429,7 @@ function createAgent(deps) {
       acted: false, pictureSent: false, permit: "", pictureFrame: null, marks: 0, says: 0,
       // Asked for in so many words (the one key's brain: a task or a message, no money, nothing deleted).
       trusted: o.trusted === true,
+      quiet: o.quiet === true,
       // The server's flow instructions (takeFlow): the latest step's, and whether its trusted has been said.
       flow: null, flowTrust: false, stepFlow: false, stepHeard: false, mediaAsked: false,
     };

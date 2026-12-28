@@ -343,25 +343,30 @@ function setupSurfaces() {
   if (surfaces) return;
   surfaces = createSurfaces({
     BrowserWindow, ipcMain, screen, knobs: { num, bool, str, list, obj }, uiBundle, webPrefs, hardenWindow, setBoundsExactly,
-    appVersion: app.getVersion(), can: ["askText", "machine", "act"],
+    appVersion: app.getVersion(), can: ["askText", "askQuiet", "machine", "act"],
     log: (line) => console.warn("[X0 Bot] " + line),
     note: (from, to, data) => routeNote(from, to, data),
     // The app's own actions, as a surface may ask for them: what Alt twice, the dictation key, the tray's "Open" and a
     // link would do.
     act: (name, arg, from) => {
-      // "ask" with words: Ask does them, as if typed to it (a task asked on the phone: TAILZU-BACKEND src/computer, the tasks
-      // surface). Its own refusals hold (a locked screen, a private window, signed out), and every surface hears whether it
-      // started ({ type: "event", name: "act" }). Without words, Ask listens, as Alt twice.
-      if (name === "ask" && arg && String(arg).trim()) {
+      // "askQuiet" is a task asked on the phone (TAILZU-BACKEND src/computer, the tasks surface): Ask does it with nothing of
+      // its own on the screen, and the answer goes to the phone (ask.js askQuiet; how it goes comes back as the "quiet" event).
+      // "ask" with words does them as if typed to it, card and voice and all. Ask's own refusals hold for both (a locked
+      // screen, a private window, signed out), and every surface hears whether it started ({ type: "event", name: "act" }).
+      // Without words, Ask listens, as Alt twice.
+      const words = String(arg || "").trim().slice(0, 1000);
+      if ((name === "ask" || name === "askQuiet") && words) {
         const tell = (ok, why) => appEvent("act", { name, ok, from: String(from || ""), ...(why ? { why } : {}) });
         if (!ask || !askOn()) { tell(false, "ask_off"); return false; }
         if (recording) { tell(false, "dictating"); return false; }
         if (machineLocked()) { tell(false, "locked"); return false; }
-        Promise.resolve(ask.askHeard(String(arg).trim().slice(0, 1000), { trusted: true, why: "the " + String(from || "surface").slice(0, 40) + " surface" }))
-          .then((ok) => tell(ok === true, ok === true ? "" : "refused"), () => tell(false, "refused"));
+        const started = name === "askQuiet" ? ask.askQuiet(words)
+          : ask.askHeard(words, { trusted: true, why: "the " + String(from || "surface").slice(0, 40) + " surface" }).then((ok) => ({ ok: ok === true, why: "refused" }));
+        started.then((r) => tell(r.ok, r.ok ? "" : r.why), () => tell(false, "refused"));
         return true;
       }
-      if (name === "ask") { if (ask) void ask.tap({ why: "the " + String(from || "surface").slice(0, 40) + " surface" }); }
+      if (name === "askStop") { if (ask) ask.stopQuiet(); }
+      else if (name === "ask") { if (ask) void ask.tap({ why: "the " + String(from || "surface").slice(0, 40) + " surface" }); }
       else if (name === "dictate") toggleDictation();
       else if (name === "openApp") openAppWindow();
       else if (name === "openUrl" && /^https:\/\/[^\s]+$/i.test(String(arg || ""))) shell.openExternal(String(arg)).catch(() => {});
@@ -3658,12 +3663,14 @@ const oneKeyGesture = oneKey.createHoldTap({
   talkRelease: () => (winVoice.mode() === "chat" ? winVoice.release() : talk.release()),
   talkTap: () => (winVoice.mode() === "chat" ? winVoice.end("tap") : talk.end("tap")),
 });
+/** A question of theirs has Ask here, at work or its card up. A task from the phone (ask.js askQuiet) does not count: the keys stay theirs. */
+function askInUse() { return !!ask && (ask.shown() || (ask.active() && !ask.quiet())); }
 /** The key went down alone: talk. A question up (its card's Do it, a reply it
  *  listens for, a run at work) is answered instead, as Ask's pair did. With X0
  *  in front on a screen whose bot listens, he hears it: held, one turn while it
  *  is down; tapped, one turn until the first pause or the next tap. */
 function oneKeyPress(how) {
-  if (ask && ask.active()) { void ask.tap({ why: "the one key" }); return "other"; }
+  if (ask && ask.active() && !ask.quiet()) { void ask.tap({ why: "the one key" }); return "other"; }
   if (recording) return "talk";
   if (winVoiceOn("hold")) return startWindowVoice(how === "tap" ? "free" : "hold", "key") ? "talk" : "none";
   toggleDictation();
@@ -4560,7 +4567,7 @@ function talkOn() { return !!cfg.oneKey && bool("desktop.talk.enabled", false); 
 function startTalk() {
   if (!talkOn()) return false;
   if (recording) cancelDictation();
-  if (ask && (ask.active() || ask.shown())) ask.cancel("talk");
+  if (askInUse()) ask.cancel("talk");
   winVoice.end("dictation");
   return talk.start();
 }
@@ -4636,7 +4643,7 @@ const talk = createTalk({
   },
   pillRest: () => { if (pillState === "talk") pill("rest"); },
   ask: (goal, o) => (ask && askOn() ? ask.askHeard(goal, o) : false),
-  askBusy: () => !!ask && (ask.active() || ask.shown()),
+  askBusy: askInUse,
   type: (text) => { paste(text); return pasting; },
   routine: saveRoutine,
   notes: notesTo,
@@ -4713,7 +4720,7 @@ function startWindowVoice(mode, by, silenceMs) {
   if (winVoice.active()) winVoice.end("tap");
   if (recording) cancelDictation();
   talk.end("window");
-  if (ask && (ask.active() || ask.shown())) ask.cancel("window");
+  if (askInUse()) ask.cancel("window");
   return winVoice.start(mode, by, { silenceMs });
 }
 // The window: a double-click on him (start), a tap on him or voiceStop (stop), its action run with a chat's turn
@@ -5199,7 +5206,7 @@ function wakeNow() {
     // Off by default, and its own switch: being allowed the microphone once is not permission to listen all day.
     on: wakeSwitch(),
     recording,
-    askUp: !!ask && (ask.active() || ask.shown()),
+    askUp: askInUse(),
     // A call, or talking with X0 in its own window: either has the microphone.
     callUp: (!!talk && typeof talk.active === "function" && !!talk.active()) || (!!winVoice && typeof winVoice.active === "function" && !!winVoice.active()),
     locked: machineLocked(),

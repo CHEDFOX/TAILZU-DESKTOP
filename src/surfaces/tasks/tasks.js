@@ -1,10 +1,15 @@
 // A TASK FROM THE PHONE: "Open Spotify on my laptop", said to Xobe, done here (TAILZU-BACKEND src/computer).
 //
-// The card at the top right of the screen, one task at a time:
-//   asked while this computer was on ("fresh")   it counts down and Ask starts it, unless Stop; Go now starts it at once
-//   asked while it was off                        it asks: Go, Later (until the next time the computer starts) or Cancel
-// A countdown waits while the screen is locked: nothing starts with nobody there. Ask's own rules still hold once it runs
-// (anything that pays, deletes or sends still asks for a yes on the screen).
+//   asked while this computer was on ("fresh")   it starts at once: no countdown, nothing to press
+//   asked while it was off, or could not start   the card asks: Go, Later (until the next time the computer starts) or Cancel
+//
+// QUIETLY. Nobody asked Ask anything here, so Blip does not come out and nothing is said: the answer goes to the chat on the
+// phone (the app's "askQuiet"). A task that takes more than a moment shows this card, small, with what was asked and a Stop,
+// so whoever is at the computer can see why it moves (desktop.tasks.working turns it off). What pays, deletes or sends is
+// still asked about on the screen by Ask itself.
+//
+// One at a time, in the order they were asked, and never over a question somebody is asking Ask here, nor on a locked
+// screen: it waits for those to end. An app from before "askQuiet" does them as Ask does its own, card and voice.
 "use strict";
 (function () {
   const bridge = window.tailzuSurface;
@@ -17,10 +22,15 @@
   const $ = (id) => document.getElementById(id);
   const card = $("card");
 
-  let queue = [];            // tasks to show, oldest first
-  let current = null;        // the one on the card: { id, goal, fresh }
-  let later = new Set();     // put off until the next time the computer starts (this page's life)
-  let count = 0, ticker = null, locked = false, starting = null, displays = [];
+  let quietly = false;       // this app does them with nothing on the screen ("askQuiet")
+  let queue = [];            // what waits, oldest first: { id, goal, fresh }
+  let current = null;        // the one the card asks about
+  let running = null;        // the one being done: { id, goal, began }
+  const later = new Set();   // put off until the next time the computer starts (this page's life)
+  let locked = false, askUp = false, displays = [];
+  let workingTimer = null, retryTimer = null, startTimer = null, shows = 0;
+
+  const post = (path, body) => bridge.request("/v1/surface/tasks/" + path, body || {}).catch(() => null);
 
   // ---- where it stands -----------------------------------------------------------------------------------------------
   function fit() {
@@ -37,73 +47,130 @@
   card.addEventListener("mouseleave", () => { try { bridge.mouse(false); } catch { /* shapes */ } });
 
   // ---- the card ------------------------------------------------------------------------------------------------------
-  function show() {
-    clearInterval(ticker); ticker = null;
-    current = queue.find((t) => !later.has(t.id)) || null;
-    if (!current) { card.classList.remove("on"); setTimeout(() => { if (!current) { card.hidden = true; shape(); bridge.show(false); } }, 240); return; }
+  function put(goal, line, buttons) {
+    $("goal").textContent = goal;
+    $("line").textContent = line;
+    for (const id of ["go", "later", "stop"]) { $(id).hidden = !buttons[id]; if (buttons[id]) $(id).textContent = buttons[id]; }
+    const mine = ++shows;
     card.hidden = false;
     bridge.show(true);
-    requestAnimationFrame(() => { card.classList.add("on"); shape(); });
-    $("goal").textContent = current.goal;
-    const others = queue.filter((t) => t !== current && !later.has(t.id)).length;
-    $("more").textContent = others ? (others === 1 ? K.txt("desktop.tasks.oneMore", "1 more after this") : K.txt("desktop.tasks.more", "{n} more after this", { n: others })) : "";
-    if (current.fresh) {
-      // Asked just now, with the computer on: it goes by itself, unless they stop it.
-      count = Math.max(3, K.num("desktop.tasks.countdown", 10));
-      $("go").textContent = K.txt("desktop.tasks.goNow", "Go now");
-      $("later").hidden = true; $("stop").hidden = false; $("stop").textContent = K.txt("desktop.tasks.stop", "Stop");
-      tick();
-      ticker = setInterval(tick, 1000);
-    } else {
-      // Asked while the computer was off: it asks first.
-      $("line").textContent = K.txt("desktop.tasks.waited", "Asked while your computer was off. Do it now?");
-      $("go").textContent = K.txt("desktop.tasks.go", "Go");
-      $("later").hidden = false; $("later").textContent = K.txt("desktop.tasks.later", "Later");
-      $("stop").hidden = false; $("stop").textContent = K.txt("desktop.tasks.cancel", "Cancel");
-    }
+    requestAnimationFrame(() => { if (mine === shows) card.classList.add("on"); shape(); });
   }
-  function tick() {
-    if (!current) return;
-    if (locked) { $("line").textContent = K.txt("desktop.tasks.whenBack", "Starting when you're back"); return; }
-    if (count <= 0) { clearInterval(ticker); ticker = null; go(); return; }
-    $("line").textContent = K.txt("desktop.tasks.startingIn", "Starting in {n}s", { n: count });
-    count -= 1;
+  function away() {
+    const mine = ++shows;
+    card.classList.remove("on");
+    setTimeout(() => { if (mine === shows) { card.hidden = true; shape(); bridge.show(false); } }, 240);
+  }
+  function more() {
+    const n = running ? 0 : queue.filter((t) => t !== current && !later.has(t.id)).length;
+    $("more").textContent = !n ? "" : n === 1 ? K.txt("desktop.tasks.oneMore", "1 more after this") : K.txt("desktop.tasks.more", "{n} more after this", { n });
   }
 
-  async function go() {
-    const t = current;
-    if (!t || starting) return;
-    clearInterval(ticker); ticker = null;
-    $("line").textContent = K.txt("desktop.tasks.starting", "Starting…");
-    const r = await bridge.request("/v1/surface/tasks/start", { id: t.id }).catch(() => null);
+  // ---- what happens next -----------------------------------------------------------------------------------------------
+  /** The next task: started, if it was asked just now; asked about, if it was not. */
+  function next() {
+    if (running) return;
+    const fresh = queue.find((t) => t.fresh && !later.has(t.id));
+    // (Held back while the screen is locked or Ask is in use here; whatever ends that comes back to this.)
+    if (fresh && !locked && !askUp) { void start(fresh); return; }
+    // Asked while it is locked: the phone is told once that it waits for them.
+    if (fresh && locked && !fresh.told) { fresh.told = true; void post("failed", { id: fresh.id, why: "locked" }); }
+    current = queue.find((t) => !t.fresh && !later.has(t.id)) || null;
+    if (!current) { away(); return; }
+    put(current.goal, current.why ? K.txt("desktop.tasks.couldNot", "Couldn't start it here. Try Go again in a moment.") : K.txt("desktop.tasks.waited", "Asked earlier. Do it now?"),
+      { go: K.txt("desktop.tasks.go", "Go"), later: K.txt("desktop.tasks.later", "Later"), stop: K.txt("desktop.tasks.cancel", "Cancel") });
+    more();
+  }
+  async function start(t) {
+    const mine = running = { id: t.id, goal: t.goal, began: false, of: t };
+    current = null;
+    away();
+    const r = await post("start", { id: t.id });
+    if (running !== mine) return;
     if (!r || !r.ok || !r.data || !r.data.ok) { drop(t.id); return; }   // taken already (another computer), or gone
-    starting = t;
-    bridge.act("ask", t.goal);
-    // Ask says whether it started (the app's "act" event); a build that cannot say is taken at its word.
-    setTimeout(() => { if (starting === t) { starting = null; drop(t.id); } }, 4000);
+    bridge.act(quietly ? "askQuiet" : "ask", t.goal);
+    // The app says whether it started ("act"); one that never does is taken at its word.
+    clearTimeout(startTimer);
+    startTimer = setTimeout(() => { if (running === mine && !mine.began) drop(t.id); }, 15000);
   }
-  function drop(id) { queue = queue.filter((t) => t.id !== id); show(); }
+  function drop(id) {
+    queue = queue.filter((t) => t.id !== id);
+    if (running && running.id === id) { running = null; clearTimeout(workingTimer); clearTimeout(startTimer); }
+    next();
+  }
+  /** Being done: the card, once it has taken more than a moment. */
+  function working() {
+    clearTimeout(workingTimer);
+    if (!quietly || !K.bool("desktop.tasks.working", true)) return;
+    const mine = running;
+    workingTimer = setTimeout(() => {
+      if (!mine || running !== mine || askUp) return;
+      put(mine.goal, K.txt("desktop.tasks.workingLine", "Working on it"), { stop: K.txt("desktop.tasks.stop", "Stop") });
+      more();
+    }, Math.max(0, K.num("desktop.tasks.workingAfterMs", 1500)));
+  }
+  /** Asked again of the server in a while: what is still fresh starts then, what is not is asked about. */
+  function retry() {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => { void load("pending"); }, Math.max(1000, K.num("desktop.tasks.retryMs", 4000)));
+  }
 
-  $("go").addEventListener("click", () => go());
-  $("later").addEventListener("click", () => { if (current) { later.add(current.id); show(); } });
-  $("stop").addEventListener("click", async () => {
+  $("go").addEventListener("click", () => { if (current && !running) void start(current); });
+  $("later").addEventListener("click", () => { if (current) { later.add(current.id); next(); } });
+  $("stop").addEventListener("click", () => {
+    if (running) { bridge.act("askStop"); return; }   // its end comes back as any other's ("quiet")
     const t = current;
     if (!t) return;
+    void post("cancel", { id: t.id });
     drop(t.id);
-    await bridge.request("/v1/surface/tasks/cancel", { id: t.id }).catch(() => null);
   });
+
+  // ---- how it goes, from the app ----------------------------------------------------------------------------------------
+  /** Whether it started ({ ok, why }). */
+  function began(d) {
+    const t = running;
+    if (!t || t.began) return;
+    clearTimeout(startTimer);
+    if (d.ok) {
+      t.began = true;
+      // An app that shows Ask's own card says no more of it: it is Ask's from here (its "ask" event says when Ask is free).
+      if (!quietly) { drop(t.id); return; }
+      queue = queue.filter((x) => x.id !== t.id);
+      working();
+      return;
+    }
+    const why = String(d.why || "refused");
+    void post("failed", { id: t.id, why });
+    running = null;
+    // In use here, or locked: it goes on by itself in a moment. Anything else is theirs to try again.
+    if (why === "locked") { locked = true; t.of.told = true; return; }
+    if (why === "busy" || why === "dictating") { retry(); return; }
+    for (const x of queue) if (x.id === t.id) { x.fresh = false; x.why = why; }
+    next();
+  }
+  /** The quiet run: a card of Ask's up for it here ({ needs }), or over ({ on: false, how, text }). */
+  function quiet(d) {
+    const t = running;
+    if (!t) return;
+    if (d.needs) { clearTimeout(workingTimer); away(); void post("needs", { id: t.id }); return; }
+    if (d.on !== false) return;
+    // The server usually knows already (it wrote the answer). What ended here and not there is told a moment later.
+    setTimeout(() => { void post("ended", { id: t.id, how: String(d.how || ""), text: String(d.text || "").slice(0, 1500) }); }, 3000);
+    drop(t.id);
+  }
 
   // ---- what waits, from the server -------------------------------------------------------------------------------------
   async function load(path) {
-    const r = await bridge.request("/v1/surface/tasks/" + path, {}).catch(() => null);
+    const r = await post(path);
     const list = r && r.ok && r.data && Array.isArray(r.data.tasks) ? r.data.tasks : null;
     if (!list) return;
-    const had = current && current.id;
-    queue = list.filter((t) => t && typeof t.id === "string" && typeof t.goal === "string")
-      .map((t) => ({ id: t.id, goal: t.goal.slice(0, 240), fresh: t.fresh === true }));
-    // The one on the card stays on it (a countdown is not started again by a nudge about another task).
-    if (!had || !queue.some((t) => t.id === had)) show();
-    else { const others = queue.filter((t) => t.id !== had && !later.has(t.id)).length; $("more").textContent = others ? K.txt("desktop.tasks.more", "{n} more after this", { n: others }) : ""; }
+    const had = new Map(queue.map((t) => [t.id, t]));
+    queue = list.filter((t) => t && typeof t.id === "string" && typeof t.goal === "string" && !(running && running.id === t.id))
+      .map((t) => { const was = had.get(t.id); return { id: t.id, goal: t.goal.slice(0, 240), fresh: t.fresh === true && !(was && was.why), why: was ? was.why : "", told: !!was && was.told }; });
+    // The card that is asking stays as it is; a new one asked meanwhile starts beside it.
+    const asking = current && queue.find((t) => t.id === current.id);
+    if (asking && !queue.some((t) => t.fresh)) { current = asking; more(); return; }
+    next();
   }
 
   bridge.onMessage((m) => {
@@ -113,20 +180,30 @@
       // so this card stays away there, the server does not count this computer as taking tasks, and they wait for the update.
       const can = m.app && Array.isArray(m.app.can) ? m.app.can : [];
       if (!can.includes("askText")) return;
-      displays = Array.isArray(m.displays) ? m.displays : []; fit(); load("hello"); setInterval(() => load("hello"), 120000);
+      quietly = can.includes("askQuiet");
+      displays = Array.isArray(m.displays) ? m.displays : [];
+      fit();
+      void load("hello");
+      // (And an unlock nobody told of is found out here: the app itself never starts one on a locked screen.)
+      setInterval(() => { locked = false; void load("hello"); }, 120000);
       return;
     }
     if (m.type === "displays") { displays = Array.isArray(m.displays) ? m.displays : []; fit(); return; }
-    if (m.type === "note" && m.data && m.data.nudge) { load("pending"); return; }
-    if (m.type === "event" && m.name === "machine" && m.data) { locked = m.data.locked === true; if (!locked && current && current.fresh && !ticker) { ticker = setInterval(tick, 1000); } return; }
-    if (m.type === "event" && m.name === "act" && m.data && m.data.name === "ask" && starting) {
-      const t = starting;
-      starting = null;
-      if (m.data.ok) { drop(t.id); return; }
-      // Ask would not start it here (a locked screen, a private window): it waits for the next try.
-      bridge.request("/v1/surface/tasks/failed", { id: t.id, why: String(m.data.why || "refused") }).catch(() => null);
-      $("line").textContent = K.txt("desktop.tasks.couldNot", "Couldn't start it here. Try Go again in a moment.");
-      if (current) { current.fresh = false; $("go").textContent = K.txt("desktop.tasks.go", "Go"); $("later").hidden = false; $("stop").textContent = K.txt("desktop.tasks.cancel", "Cancel"); }
+    if (m.type === "note" && m.data && m.data.nudge) { void load("pending"); return; }
+    if (m.type !== "event" || !m.data) return;
+    if (m.name === "machine") {
+      locked = m.data.locked === true;
+      // Back at it: what was asked a moment ago starts, what has waited longer asks first (the server says which it is).
+      if (!locked) void load("pending");
+      return;
     }
+    if (m.name === "ask" && typeof m.data.shown === "boolean") {
+      askUp = m.data.shown;
+      // Ask is free again: what waited for it is looked at anew, since it may no longer be of a moment ago.
+      if (!askUp) { if (running) working(); else if (queue.length) void load("pending"); }
+      return;
+    }
+    if (m.name === "act" && (m.data.name === "ask" || m.data.name === "askQuiet")) { began(m.data); return; }
+    if (m.name === "quiet") quiet(m.data);
   });
 })();
