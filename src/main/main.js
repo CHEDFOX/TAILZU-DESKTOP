@@ -351,7 +351,7 @@ function setupSurfaces() {
     act: (name, arg, from) => {
       // "askQuiet" is a task asked on the phone (TAILZU-BACKEND src/computer, the tasks surface): Ask does it with nothing of
       // its own on the screen, and the answer goes to the phone (ask.js askQuiet; how it goes comes back as the "quiet" event).
-      // "ask" with words does them as if typed to it, card and voice and all. Ask's own refusals hold for both (a locked
+      // "ask" with words does them as if typed to it, card and voice and all: also a task from the phone that wants Blip here. Ask's own refusals hold for both (a locked
       // screen, a private window, signed out), and every surface hears whether it started ({ type: "event", name: "act" }).
       // Without words, Ask listens, as Alt twice.
       const words = String(arg || "").trim().slice(0, 1000);
