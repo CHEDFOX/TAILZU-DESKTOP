@@ -715,8 +715,9 @@ function createAgent(deps) {
     // "This computer": the person's own files, offered to the planner only when this copy can do them.
     // What this copy can do beyond the basics: the person's files, and several actions from one answer (chain).
     // OpenUrl: an OPEN may be a web page by its address (openPage), opened in the browser as a step of the run.
+    // SiteLinks: that page may be where an order starts, on a food or shopping site they did not name (openLink.js ORDER_PAGES).
     const caps = [...(canDevice() ? ["DeviceFiles"] : []), ...(bool("desktop.agent.batch", true) ? ["ActionBatch"] : []),
-      ...(typeof d.open === "function" && bool("desktop.agent.openUrl", true) ? ["OpenUrl"] : []),
+      ...(typeof d.open === "function" && bool("desktop.agent.openUrl", true) ? ["OpenUrl", "SiteLinks"] : []),
       // CardOnDemand: the card stays closed until it is wanted (ask.js), so the planner may open it (CARD) when they ask to see it.
       ...(typeof guide.card === "function" && bool("desktop.agent.cardOnDemand", true) ? ["CardOnDemand"] : []),
       // UiEvents: what they say about Ask itself (don't speak, bigger, open the card) comes back as ui events (guide.ui).
@@ -1328,7 +1329,7 @@ function createAgent(deps) {
   /**
    * OPEN, BY ITS ADDRESS: a web page as one step of a run ("search Google for flights" is its results page, "open
    * github.com/x" that page), in their browser, brought to the front, and the run goes on from it. Only a page
-   * openablePage allows: the known sites and hand-offs, a site's own search, or a site they named themselves (or that the
+   * openablePage allows: the known sites and hand-offs, a site's own search, where an order starts, or a site they named themselves (or that the
    * answer they have just said yes to offered to open: offeredSites). Anything
    * else is tried as the site's name, the way an older server's OPEN would have come.
    */

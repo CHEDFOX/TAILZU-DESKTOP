@@ -99,6 +99,20 @@ const SEARCH_LINKS = [
   { host: "www.reddit.com", path: "/search" },
 ];
 
+/**
+ * WHERE AN ORDER STARTS, opened as a step though they named no site: "order some food" is done on the food site they use, and the gate
+ * below refused it for want of a name they never needed to say. A site's own search, a restaurant's page or a product's, and nothing
+ * that orders or pays by itself. Exact host; the server holds the same list (tulmi agent/sites.ts SITE_LINKS) and sends any other
+ * site as a web search. Their home pages are in apps.js SITES.
+ */
+const ORDER_PAGES = [
+  { host: "swiggy.com", path: /^\/(?:search\/?$|restaurants\/)/ },
+  { host: "amazon.in", path: /^\/(?:[^/]+\/)?dp\// },
+  { host: "flipkart.com", path: /^\/[^/]+\/p\// },
+];
+/** The longest address of one: a dish or a page's own, never the text of a screen. */
+const ORDER_PAGE_MAX = 300;
+
 /** Hosts that give anyone a page of their own under theirs: evil.github.io is not GitHub's page, nor evil.vercel.app Vercel's. */
 const SHARED = new RegExp(`(?:^|\\.)(?:sites|script)\\.google\\.com$|\\.(?:${[
   "(?:bitbucket|ghost|gitbook|github|gitlab|itch|ngrok|readthedocs|webflow|wixstudio)\\.io",
@@ -187,7 +201,7 @@ function hostWord(host) {
  * A WEB PAGE A RUN MAY OPEN AS ONE OF ITS STEPS (the planner's "OPEN https://…", an "open" action with a url): { url, sure }, or null.
  * https only (an http link they named is taken as https), no name or password, no port, and one of:
  *   - a link the server's `open` may already carry (safeOpenUrl: home pages, hand-offs, a t.me chat);
- *   - a site's own search (SEARCH_LINKS);
+ *   - a site's own search (SEARCH_LINKS), or the page an order starts at (ORDER_PAGES);
  *   - a site they NAMED: its name ("github", "netflix") or its address ("example.org") is in their own words (`said`).
  * So text on a page or in a file name, which the planner reads, can never send them to a site they did not name: that is
  * what the third keeps out. The page opens in their browser like a link they clicked: at once when `sure`, and when it is not
@@ -206,6 +220,7 @@ function openablePage(raw, said) {
   if (u.hostname === "duckduckgo.com" ? u.pathname === "/" && !/^\s*[!\\]|\s!\w/.test(u.searchParams.get("q") || "") : !u.searchParams.has("btnI") && SEARCH_LINKS.some((l) => l.host === u.hostname && under(u.pathname, l.path))) return { url: u.href, sure: true };
   const words = String(said || "").toLowerCase();
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  if (u.href.length <= ORDER_PAGE_MAX && ORDER_PAGES.some((p) => p.host === host && p.path.test(u.pathname))) return { url: u.href, sure: true };
   const named = words.includes(host) || [hostWord(host), ownDomain(host).split(".")[0]].some((w) => w.length >= 3
     && new RegExp(`(?:^|[^\\p{L}\\p{N}])${w.replace(/-/g, "[- ]?")}(?:$|[^\\p{L}\\p{N}])`, "u").test(words));
   if (!named) return null;

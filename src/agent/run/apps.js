@@ -85,6 +85,11 @@ const SITES = {
   "office": "https://www.office.com/", "microsoft 365": "https://www.office.com/", twitch: "https://www.twitch.tv/",
   pinterest: "https://www.pinterest.com/", quora: "https://www.quora.com/", stackoverflow: "https://stackoverflow.com/",
   "stack overflow": "https://stackoverflow.com/",
+  // Where food and groceries are ordered: "order some food" names no site, and the order is done on one (openLink.js ORDER_PAGES).
+  swiggy: "https://www.swiggy.com/", zomato: "https://www.zomato.com/", blinkit: "https://www.blinkit.com/", zepto: "https://www.zeptonow.com/",
+  bigbasket: "https://www.bigbasket.com/", "big basket": "https://www.bigbasket.com/", myntra: "https://www.myntra.com/",
+  dominos: "https://www.dominos.co.in/", "domino's": "https://www.dominos.co.in/", "uber eats": "https://www.ubereats.com/", ubereats: "https://www.ubereats.com/",
+  doordash: "https://www.doordash.com/", deliveroo: "https://www.deliveroo.co.uk/", "just eat": "https://www.just-eat.co.uk/",
 };
 const SITE_URLS = new Set(Object.values(SITES));
 /** Every word of those names: "netflix", "google", "drive". */
