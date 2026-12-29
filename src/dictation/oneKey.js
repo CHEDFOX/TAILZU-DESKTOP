@@ -367,4 +367,4 @@ function bindOneKey(o) {
   return { stop };
 }
 
-module.exports = { choices, firstDefault, linuxSession, pickKey, keyLabel, hookCode, needsHelper, createHoldTap, bindOneKey };
+module.exports = { choices, defaultKey, firstDefault, linuxSession, pickKey, keyLabel, hookCode, needsHelper, createHoldTap, bindOneKey, lineReader };

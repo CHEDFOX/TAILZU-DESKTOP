@@ -65,4 +65,4 @@ async function topOf(cwd) {
   }
 }
 
-module.exports = { git, topOf };
+module.exports = { git, topOf, GitError };

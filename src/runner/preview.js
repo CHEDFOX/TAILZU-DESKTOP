@@ -238,4 +238,4 @@ function createPreview(o) {
   };
 }
 
-module.exports = { createPreview };
+module.exports = { createPreview, detectPorts };

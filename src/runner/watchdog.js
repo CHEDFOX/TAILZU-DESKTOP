@@ -79,4 +79,4 @@ function createWatchdog({ spawn = childProcess.spawn, execPath = process.execPat
   };
 }
 
-module.exports = { createWatchdog };
+module.exports = { createWatchdog, WATCHDOG_SRC };

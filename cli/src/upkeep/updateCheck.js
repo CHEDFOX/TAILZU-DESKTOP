@@ -68,4 +68,4 @@ function startUpdateCheck({ env = process.env, version, fetchImpl, now = Date.no
   };
 }
 
-module.exports = { startUpdateCheck, fetchLatest, newer, UPDATE_COMMAND };
+module.exports = { startUpdateCheck, fetchLatest, newer, UPDATE_COMMAND, LATEST_URL };

@@ -135,4 +135,4 @@ function commandEnv({ real = process.env, paths, loginPath, platform = process.p
   return env;
 }
 
-module.exports = { commandEnv, createLoginPath, runnerPaths, ensurePaths, ensureContainerCache };
+module.exports = { commandEnv, createLoginPath, runnerPaths, ensurePaths, ensureContainerCache, cleanPath, ALLOWED_NAMES };

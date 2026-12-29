@@ -26,6 +26,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Test
+        working-directory: cli
+        env:
+          XODE_NO_UPDATE_CHECK: "1"
+        run: npm test
       # Every script parses, the runner's too, and the packed copy starts and loads the runner bundled in it.
       - name: Check
         working-directory: cli

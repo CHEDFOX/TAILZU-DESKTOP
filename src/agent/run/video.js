@@ -86,4 +86,4 @@ function wantsClip(text, o = {}) {
   return MOTION.test(clean) || resolver.isVisualQuestion(said, names);
 }
 
-module.exports = { wantsClip, isCall, PLAYERS, CALLS };
+module.exports = { wantsClip, isPlayer, isCall, PLAYERS, CALLS };

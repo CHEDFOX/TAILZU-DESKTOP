@@ -98,7 +98,7 @@ function sessionPathOk(p) {
   return !p.split("?")[0].split("/").some((seg) => seg === ".." || seg === ".");
 }
 
-// ------------------------------------------------------------------------- cookies (pure)
+// ------------------------------------------------------------------------- cookies (pure; siteView.test.js)
 
 /** Does a cookie's domain (".amazon.in", "www.amazon.in") belong to the site: the same host, or one under it, or a parent that covers it? */
 function cookieInHosts(domain, hosts) {
@@ -335,5 +335,7 @@ function createSites({ session, api, guestOf, now }) {
   };
 }
 
-module.exports = { siteHostOfPartition, hostAllowed, createSites,
+module.exports = {
+  SITE_PREFIX, sitePartition, siteHostOfPartition, validHost, cleanHosts, hostAllowed, navAllowed, httpsHostOf, httpsOriginOf, sessionPathOk,
+  cookieInHosts, toElectronCookie, fromElectronCookie, cookieRemoveUrl, storageByOrigin, writeStorageScript, READ_STORAGE_SCRIPT, createSites,
 };

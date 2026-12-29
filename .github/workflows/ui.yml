@@ -44,6 +44,9 @@ jobs:
       # Every script must at least parse: what is merged to main reaches every user.
       - name: Every script parses
         run: git ls-files '*.js' | xargs -n 1 node --check
+      # The loader's own tests, including a round trip through this script's bundle.
+      - name: Test the bundle and its loader
+        run: node --test src/main/uiBundle.test.js
       - name: Build the bundle
         env:
           MIN_APP: ${{ inputs.min_app }}

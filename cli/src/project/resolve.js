@@ -58,4 +58,4 @@ async function resolveProject(cwd, { flag, env = process.env, client, input, out
   };
 }
 
-module.exports = { resolveProject };
+module.exports = { resolveProject, NOT_A_REPO, NOT_GITHUB };

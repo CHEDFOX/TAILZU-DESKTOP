@@ -13,8 +13,8 @@ name: build
 # is drop one of the three installer files.
 #
 # SO MAIN IS THE RELEASE. What is merged there reaches every user in minutes:
-#   - every script is parsed first (the `check` job), and nothing is built or
-#     published when one does not;
+#   - every script is parsed and every test run first (the `check` job), and
+#     nothing is built or published when one fails;
 #   - every build has its own version, always greater than the last:
 #     <major>.<minor> from package.json, then 1000 + this run's number
 #     (0.4.1213), so an installed copy always sees a newer build as newer and
@@ -79,9 +79,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      # Every script must at least parse: what is merged to main reaches every user.
+      # Every script must parse, and every test pass: what is merged to main reaches every user.
       - name: Every script parses
         run: git ls-files '*.js' | xargs -n 1 node --check
+      - run: npm ci --ignore-scripts
+      - name: Test
+        run: npm test
 
   mac:
     needs: check

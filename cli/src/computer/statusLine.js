@@ -53,4 +53,4 @@ function createStatusLine({ out, status, holdMs = 1200, timers = { setTimeout, c
   };
 }
 
-module.exports = { createStatusLine, stateWords };
+module.exports = { createStatusLine, wordsOf, stateWords };

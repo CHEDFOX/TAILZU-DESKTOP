@@ -175,5 +175,6 @@ function helloFrame({ deviceId, name, allowRun, projects, busy, app }) {
   };
 }
 
-module.exports = { isSessionCommands, isDeviceId, parseToRunner, parseToDevice, helloFrame,
+module.exports = {
+  SESSION_COMMAND, isSessionCommands, isId, isDeviceId, isPreviewPath, parseToRunner, parseToDevice, parseOffer, helloFrame,
 };
