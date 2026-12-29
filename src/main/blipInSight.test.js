@@ -40,6 +40,7 @@ test("started with the computer: Blip on the screen, no window, and placed again
   const p = onWindows({ args: ["--hidden"], flags: { "desktop.pill.settleMs": "60,120", "desktop.pill.replaceMs": 1 } });
   try {
     await p.ready();
+    await until(() => p.win(PILL) && p.win(PILL).isVisible());   // (a busy computer takes longer to start him)
     const pill = p.win(PILL);
     assert.ok(pill && pill.isVisible(), "he is there");
     assert.strictEqual(p.win(APP), undefined, "nobody asked for the window");
