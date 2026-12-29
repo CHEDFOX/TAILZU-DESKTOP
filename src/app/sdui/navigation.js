@@ -17,6 +17,25 @@ function sameEntry(a, b) {
 }
 
 /**
+ * WHERE THEY WERE ON EACH PAGE. A page left is remembered by how far down it was; coming back to it (its tab in the sidebar, Back, a
+ * screen already further down the stack) opens it there. A page opened anew starts at its top, as ever, and a chat opens at its end
+ * (keepEnds, which runs after this). In memory, for as long as the window is open.
+ */
+const PLACES = new Map();
+const PLACES_MAX = 60;
+const placeOf = (e) => { try { return e.screenId + " " + JSON.stringify(e.params || {}); } catch { return e.screenId; } };
+/** The stack entry being come back to: the next time it is drawn, it is drawn where it was. */
+let RETURN_TO = null;
+const returning = (entry) => { RETURN_TO = entry || null; };
+function placeLeft(entry, held) {
+  if (!entry || !held) return;
+  const k = placeOf(entry);
+  PLACES.delete(k);
+  PLACES.set(k, held.scrolls);
+  while (PLACES.size > PLACES_MAX) PLACES.delete(PLACES.keys().next().value);
+}
+
+/**
  * GOING SOMEWHERE, WITHOUT A PATH THAT GROWS FOREVER.
  *
  * Every tap used to push, so a session spent moving between a few screens (the sidebar's bots, Settings, a space and back)
@@ -38,7 +57,7 @@ function go(screenId, params, o) {
   } else {
     if (sameEntry(top, entry)) return;
     const at = STACK.findIndex((e) => sameEntry(e, entry));
-    if (at >= 0) STACK = STACK.slice(0, at + 1);
+    if (at >= 0) { STACK = STACK.slice(0, at + 1); returning(STACK[at]); }
     else STACK.push(entry);
   }
   NAV++;
@@ -53,7 +72,7 @@ function replaceTop(screenId, params) {
   if (!screenId || !STACK.length) return;
   const entry = params ? { screenId, params } : { screenId };
   const at = STACK.findIndex((e) => sameEntry(e, entry));
-  if (at >= 0 && at < STACK.length - 1) { STACK = STACK.slice(0, at + 1); NAV++; paint(); return; }
+  if (at >= 0 && at < STACK.length - 1) { STACK = STACK.slice(0, at + 1); returning(STACK[at]); NAV++; paint(); return; }
   STACK[STACK.length - 1] = entry;
   NAV++;
   paint();
@@ -85,9 +104,9 @@ function navigateTo(target) {
  * the tab it belongs to: a × or a back arrow there used to do nothing at all.
  */
 function back() {
-  if (STACK.length > 1) { STACK.pop(); NAV++; paint(); return; }
+  if (STACK.length > 1) { STACK.pop(); returning(STACK[STACK.length - 1]); NAV++; paint(); return; }
   const tab = TABS.find((t) => t.id === TAB_ID) || TABS[0];
-  if (tab && STACK[0] && STACK[0].screenId !== tab.screenId) { TAB_ID = tab.id; STACK = [{ screenId: tab.screenId }]; NAV++; paint(); }
+  if (tab && STACK[0] && STACK[0].screenId !== tab.screenId) { TAB_ID = tab.id; STACK = [{ screenId: tab.screenId }]; returning(STACK[0]); NAV++; paint(); }
 }
 function switchTab(tabId) {
   const tab = TABS.find((t) => t.id === tabId);
@@ -96,8 +115,19 @@ function switchTab(tabId) {
   if (TAB_ID === tabId && STACK.length === 1 && STACK[0].screenId === tab.screenId) return;
   TAB_ID = tabId;
   STACK = [{ screenId: tab.screenId }];
+  returning(STACK[0]);
   NAV++;
   paint();
+}
+/**
+ * THE TAB THAT IS UP, PRESSED AGAIN (TabAgain): to the top of its page, and the page fetched again. A chat, which hangs from its end or
+ * holds itself there, stays where it is.
+ */
+async function tabAgain() {
+  const view = $("view"), main = $("main");
+  if (main) main.scrollTop = 0;
+  if (view) for (const el of [view, ...view.querySelectorAll("*")]) if (el.scrollTop > 0 && !el.hasAttribute("data-end")) el.scrollTop = 0;
+  await paint(true);
 }
 
 async function paint(force) {
@@ -492,6 +522,7 @@ function repaint(screen) {
   const target = repaint._next || repaint._target || STACK[STACK.length - 1] || null;
   repaint._next = null;
   const same = !!target && repaint._target === target;
+  const leftFor = same ? null : repaint._target;
   repaint._target = target;
   handlers = [];
   SUBMITS = [];
@@ -516,6 +547,7 @@ function repaint(screen) {
   const before = stageBefore(view);
   const live = window.TailzuLive;
   const held = same && live && live.holdView ? live.holdView(document) : null;
+  if (leftFor && live && live.holdView) placeLeft(leftFor, live.holdView(document));
   const near = same ? nearEnds(view) : null;
   // Sideways rows: how many items each held, so one that gains an item slides to it (scrollX.js).
   const rows = same && typeof scrollXHold === "function" ? scrollXHold(view) : null;
@@ -586,6 +618,8 @@ function repaint(screen) {
   // its thought (stage.js), the @ field moved back in (mention.js).
   mountBotTiles(view);
   if (held) live.restoreView(document, held);
+  else if (RETURN_TO === target && target && live && live.restoreView && PLACES.has(placeOf(target))) live.restoreView(document, { scrolls: PLACES.get(placeOf(target)), focus: null });
+  if (RETURN_TO === target) RETURN_TO = null;
   if (rows) scrollXFollow(view, rows);
   // The kept boxes: which came onto the screen (asked for), which stayed (a change?), which went (draftKeep.js).
   if (typeof draftKeepMount === "function") draftKeepMount(same);

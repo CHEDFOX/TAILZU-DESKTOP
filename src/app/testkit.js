@@ -47,9 +47,9 @@ function fakeDom(o = {}) {
     removeEventListener(t, f) { self.listeners[t] = (self.listeners[t] || []).filter((x) => x !== f); },
   });
   function matches(el, sel) {
-    const m = /^([a-z0-9]+)?((?:[.#][\w-]+|\[[\w-]+(?:=["'][^"']*["'])?\])*)$/i.exec(sel.trim());
+    const m = /^([a-z0-9]+|\*)?((?:[.#][\w-]+|\[[\w-]+(?:=["'][^"']*["'])?\])*)$/i.exec(sel.trim());
     if (!m) throw new Error("selector not handled here: " + sel);
-    if (m[1] && el.tagName.toLowerCase() !== m[1].toLowerCase()) return false;
+    if (m[1] && m[1] !== "*" && el.tagName.toLowerCase() !== m[1].toLowerCase()) return false;
     for (const part of m[2].match(/[.#][\w-]+|\[[\w-]+(?:=["'][^"']*["'])?\]/g) || []) {
       if (part[0] === ".") { if (!el.classList.contains(part.slice(1))) return false; continue; }
       if (part[0] === "#") { if (el.getAttribute("id") !== part.slice(1)) return false; continue; }

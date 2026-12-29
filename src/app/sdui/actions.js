@@ -48,6 +48,8 @@ async function run(action, eventValue) {
     // know falls through in silence, which is how it stayed invisible.
     case "back": case "navigateBack": case "dismiss": back(); return;
     case "switchTab": switchTab(action.tabId); return;
+    // The tab that is up, pressed again (navigation.js): its top, and the page fetched again.
+    case "tabAgain": await tabAgain(); return;
     case "reloadScreen": case "refresh": await paint(true); return;
     case "setState": setStatePath(action.path, resolveValue(action.value)); repaint(); return;
     case "clearState": setStatePath(action.path, undefined); repaint(); return;

@@ -192,7 +192,7 @@ src/
       refresh.js        the data tabs refreshed on return   permissions.js  mic/Accessibility answers
       actions.js        run(): what an action does, and the toast
       askStream.js      an answer written as it streams      connectors.js  connecting an app
-      navigation.js     go, back, tabs, paint(), repaint()
+      navigation.js     go, back, tabs, paint(), repaint(); where each page was left, so coming back lands there (PLACES)
       field.js          the neural field (neuralField.html in a frame)
       chrome.js         flip lines, tabs, masthead, the look, the first frame
       gate.js           the sign-in gate      boot.js   where the window lands; the start
