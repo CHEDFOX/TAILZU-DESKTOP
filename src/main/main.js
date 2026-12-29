@@ -3927,8 +3927,8 @@ function setupKeyHook() {
 //
 // ONE PASTE AT A TIME. A pause-flush pastes each stretch as it lands, and two
 // can land together (the last stretch and the final one). Each used to write
-// the clipboard and fire its keystroke a moment later — and PowerShell takes
-// half a second to start — so the second write replaced the first before its
+// the clipboard and fire its keystroke a moment later — and a PowerShell takes
+// half a second to start, when one has to be — so the second write replaced the first before its
 // keystroke: the second text pasted twice and the first not at all. Each
 // paste now waits for the keystroke before it, and a little after it for the
 // target app to read the clipboard.
@@ -3936,7 +3936,11 @@ let pasting = Promise.resolve();
 /** Take back the last `times` pastes with the app's own undo (⌘Z, Ctrl+Z),
  *  after any paste still going: the pill's "Ask instead" (routing.js). */
 function undoPastes(times) {
-  pasting = pasting.then(() => new Promise((done) => {
+  pasting = pasting.then(async () => {
+    if (process.platform !== "win32" || !await frontApp.windowsKey("z", times)) return false;
+    await new Promise((r) => setTimeout(r, num("desktop.paste.delayMs", 120)));
+    return true;
+  }).then((undone) => undone || new Promise((done) => {
     const [file, args] = undoCommand(process.platform, times);
     execFile(file, args, { timeout: 10000, windowsHide: true }, () => setTimeout(done, num("desktop.paste.delayMs", 120)));
   })).catch(() => { /* an undo that failed must not stop the pastes after it */ });
@@ -3975,8 +3979,10 @@ function pasteIntoFocusedApp(done) {
     execFile("osascript", ["-e", 'tell application "System Events" to keystroke "v" using command down'], opts,
       (err) => { if (err) notifyAccessibility(); done(); });
   } else if (process.platform === "win32") {
+    // By the PowerShell that is already running (frontApp.windowsKey), and one of its own only when that one can't be used.
     const ps = "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')";
-    execFile("powershell", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], opts, () => done());
+    const own = () => execFile("powershell", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], opts, () => done());
+    frontApp.windowsKey("v").then((pressed) => (pressed ? done() : own()), own);
   } else {
     // Linux (X11): xdotool. Wayland users may need wtype instead.
     execFile("xdotool", ["key", "--clearmodifiers", "ctrl+v"], opts, () => done());

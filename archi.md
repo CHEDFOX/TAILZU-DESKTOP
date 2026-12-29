@@ -109,7 +109,7 @@ src/
     overlay/            the live-caption strip (when the pill is off)
 
   context/              what the person is looking at
-    frontApp.js         the app in front, the focused field, the text around it (AppleScript / PowerShell)
+    frontApp.js         the app in front, the focused field, the text around it (AppleScript / PowerShell); on Windows also presses paste and undo
     screenRead.js       the screen's text: accessibility first, on-device OCR to fill the gaps
     pageRead.js         the whole page, off-screen parts included, for understanding (never acted on):
                         the helper's page read, a screen at a time when that is thin; cut for the server

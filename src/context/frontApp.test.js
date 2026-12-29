@@ -428,3 +428,59 @@ test("the server may add to the lists of apps, never take from them", () => {
     knobs.setKnobs({ labels: {}, flags: {} });
   }
 });
+
+// CTRL+V BY THE POWERSHELL ALREADY RUNNING (windowsKey). Starting one for each paste was half a second of every dictation.
+test("a paste on Windows goes through the helper that is up, and only when it is free", async () => {
+  const cp = require("child_process");
+  const { EventEmitter } = require("events");
+  const real = { spawn: cp.spawn, platform: process.platform };
+  const file = require.resolve("./frontApp.js");
+  const kept = require.cache[file];
+  const asked = [];
+  let started = 0, helper = null;
+  cp.spawn = () => {
+    started++;
+    helper = Object.assign(new EventEmitter(), { killed: false, exitCode: null, stdout: Object.assign(new EventEmitter(), { setEncoding() {} }), stdin: Object.assign(new EventEmitter(), { write: (q) => asked.push(q.trim()), end() {} }), kill() {} });
+    return helper;
+  };
+  Object.defineProperty(process, "platform", { value: "win32" });
+  delete require.cache[file];
+  const { windowsKey, frontInfo, warmUp, shutDown } = require("./frontApp.js");
+  const answer = (o) => helper.stdout.emit("data", JSON.stringify(o) + "\n");
+  try {
+    assert.strictEqual(await windowsKey("v"), false, "nothing running: nothing is started for it");
+    assert.strictEqual(started, 0);
+    warmUp();
+    assert.strictEqual(await windowsKey("v"), false, "still starting: the caller presses it its own way");
+    const front = frontInfo();
+    assert.strictEqual(await windowsKey("v"), false, "busy with a question");
+    answer({ app: "Notepad", title: "x" });
+    await front;
+    assert.deepStrictEqual(asked, ["q"]);
+    const paste = windowsKey("v");
+    assert.strictEqual(asked.at(-1), "kv1");
+    answer({ ok: true });
+    assert.strictEqual(await paste, true);
+    const undo = windowsKey("z", 3);
+    assert.strictEqual(asked.at(-1), "kz3");
+    answer({ ok: false });
+    assert.strictEqual(await undo, false, "not pressed: the caller tries its own way");
+    const many = windowsKey("z", 500);
+    assert.strictEqual(asked.at(-1), "kz10");
+    helper.emit("exit", 1);
+    assert.strictEqual(await many, false, "the helper died");
+    assert.strictEqual(await windowsKey("v"), false);
+  } finally {
+    shutDown();
+    cp.spawn = real.spawn;
+    Object.defineProperty(process, "platform", { value: real.platform });
+    require.cache[file] = kept;
+  }
+});
+
+test("the helper presses paste and undo, and nothing else it could be told", () => {
+  const { PS } = require("./frontApp.js");
+  assert.match(PS, /\$q -match '\^k\(\[vz\]\)\(\\d\{1,2\}\)\$'/);
+  assert.match(PS, /SendKeys\]::SendWait\(\$key\)/);
+  assert.ok(PS.indexOf("Add-Type -AssemblyName System.Windows.Forms") < PS.indexOf("while ($true)"), "loaded once, before the first paste");
+});
