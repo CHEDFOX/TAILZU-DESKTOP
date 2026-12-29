@@ -68,6 +68,7 @@ src/
     oauth.js            Apple/Google sign-in without a window: authorize URL, loopback page, code exchange
     links.js            which screen a tulmi:// link may open
     sessionFile.js      session.json (the account's tokens): sealed with safeStorage where it can be, else the plain 0600 file; written whole (a temporary file renamed over it)
+    problems.js         an error, a page or a helper that died, told to the server without a word of the person's (TAILZU-BACKEND docs/app-problems.md)
     sessionRefresh.js   renewing the sign-in: one at a time, none while quitting or an update goes in, a spent token checked against the file, signed out only on Supabase's own no
     notices.js          the server's notifications on this computer (Plan Ease's reminders and day notes): a /v1/live socket of
                         its own, "notices" and "here" said on it, a notice shown with its buttons on a Mac, a press answered at

@@ -60,6 +60,7 @@ const { createSystem } = require("../agent/system.js");
 const { createRunner } = require("../runner/index.js");
 // Which copy this is (the website's, the Microsoft Store's, the Mac App Store's) and what the Mac App Store's may not do.
 const { edition, MAC_STORE_UPDATES_LINK } = require("./edition.js");
+const { createProblems, watchApp } = require("./problems.js");
 const EDITION = edition();
 const { createSessionFile } = require("./sessionFile.js");
 const { createRefresher } = require("./sessionRefresh.js");
@@ -243,10 +244,22 @@ const localStatePath = path.join(app.getPath("userData"), "desktop-state.json");
 // whose dictation half works. It is written down and the app goes on. What a job was running is stopped first, by the runner's
 // own hook (installProcessHooks).
 // From the moment the app is ready: one before that means it cannot start, which Electron says.
+// What it was is told to the server, without a word of the person's (problems.js).
 app.whenReady().then(() => {
-  process.on("uncaughtException", (err) => { console.error("[uncaught]", (err && err.stack) || err); });
-  process.on("unhandledRejection", (err) => { console.error("[unhandled rejection]", (err && err.stack) || err); });
+  process.on("uncaughtException", (err) => { console.error("[uncaught]", (err && err.stack) || err); problems().note("error", err); });
+  process.on("unhandledRejection", (err) => { console.error("[unhandled rejection]", (err && err.stack) || err); problems().note("promise", err); });
+  watchApp(app, { note: (...a) => problems().note(...a) }, () => quitting);
+  void problems().flush(); // what the last run could not send
 }).catch(() => {});
+let problemer = null;
+function problems() {
+  return problemer || (problemer = createProblems({
+    fs, file: path.join(app.getPath("userData"), "problems.json"), baseUrl: () => cfg.baseUrl, fetch: (url, init) => fetch(url, init),
+    // A copy run from the source tells nobody.
+    perDay: () => (app.isPackaged ? num("desktop.problems.perDay", 5) : 0),
+    about: { version: app.getVersion(), platform: process.platform, arch: process.arch, os: os.release(), electron: process.versions.electron || "", edition: EDITION.name || (process.windowsStore ? "store" : "") },
+  }));
+}
 
 /** Written beside and renamed over, so a crash or a power cut half way leaves the old file and never half of a new one. */
 function writeWhole(p, text) {
