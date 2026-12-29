@@ -109,7 +109,7 @@ function mainProcess(o = {}) {
       getPrimaryDisplay: () => ({ id: 1, workArea: WORK, bounds: WORK, scaleFactor: 1 }),
       getAllDisplays: () => [{ id: 1, workArea: WORK, bounds: WORK, scaleFactor: 1 }],
     },
-    clipboard: { writeText: (t) => dictation.push(["clipboard", t]) },
+    clipboard: o.clipboard ? o.clipboard((t) => dictation.push(["clipboard", t])) : { writeText: (t) => dictation.push(["clipboard", t]) },
     Notification: class extends EventEmitter {
       constructor(opts) { super(); this.opts = opts; notifications.push(this); }
       show() { this.shown = true; } close() { this.closed = true; }

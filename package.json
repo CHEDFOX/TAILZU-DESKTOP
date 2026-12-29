@@ -9,7 +9,6 @@
     "icon": "node scripts/gen-icon.js",
     "tzstore": "node scripts/build-tzstore.js",
     "field": "node scripts/gen-field.js",
-    "postinstall": "electron-builder install-app-deps",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
@@ -25,10 +24,11 @@
     "uiohook-napi": "^1.5.4"
   },
   "devDependencies": {
-    "electron": "^31.3.1",
-    "electron-builder": "^24.13.3"
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
   },
   "build": {
+    "npmRebuild": false,
     "appId": "space.tailzu.desktop",
     "productName": "X0 Bot",
     "protocols": [

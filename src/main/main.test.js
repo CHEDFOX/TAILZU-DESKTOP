@@ -500,3 +500,25 @@ test("main: the pill's page made again while Blip is over the text box is told h
     await until(() => said().some((x) => x.blipAway === false), 4000);
   } finally { m.close(); }
 });
+
+test("main: what the person had copied is put back after a paste, unless they copied something else since; the clipboard answers later, as Electron 45's does", async () => {
+  let words = "their own words";
+  const later = (v) => new Promise((r) => setTimeout(() => r(v), 5));
+  const m = mainProcess({
+    clipboard: (wrote) => ({ readText: () => later(words), writeText: async (t) => { await later(); words = t; wrote(t); } }),
+    flags: { "desktop.paste.delayMs": 5, "desktop.paste.restoreMs": 20 },
+  });
+  try {
+    await m.ready();
+    m.hotkey();
+    await until(() => m.sessions().length === 1, 3000);
+    await sleep(40);
+    const session = m.sessions()[0];
+    m.fromRecorder("dictation-segment", { session, text: "See you Friday.", join: false });
+    await until(() => m.dictation.some(([k]) => k === "keystroke"));
+    assert.strictEqual(words, "See you Friday.", "on the clipboard for the keystroke");
+    await until(() => words === "their own words");
+    const wrote = m.dictation.filter(([k]) => k === "clipboard").map(([, t]) => t);
+    assert.deepStrictEqual(wrote, ["See you Friday.", "their own words"]);
+  } finally { m.close?.(); }
+});

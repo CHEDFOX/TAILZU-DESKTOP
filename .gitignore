@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-older/
 *.log
 
 # Per-user state written beside this file in a DEV run (the packaged app keeps

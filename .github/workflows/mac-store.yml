@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       # Every script must parse, and every test pass: what is merged to main reaches every user.
       - name: Every script parses
         run: git ls-files '*.js' | xargs -n 1 node --check
@@ -96,7 +96,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Set the build's version
         env:

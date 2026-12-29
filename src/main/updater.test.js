@@ -48,3 +48,13 @@ test("an update to the same or an older version is refused before anything is fe
     if (prev.appimage === undefined) delete process.env.APPIMAGE; else process.env.APPIMAGE = prev.appimage;
   }
 });
+
+test("a build is taken only by a macOS that can open it", () => {
+  const { opensHere } = require("./updateRules.js");
+  assert.strictEqual(opensHere("13.0", "12.7.6"), false, "Electron 45 on macOS 12: the app would never open again");
+  assert.strictEqual(opensHere("13.0", "13.0"), true);
+  assert.strictEqual(opensHere("13.0", "26.1"), true);
+  assert.strictEqual(opensHere("10.15", "12.7.6"), true);
+  assert.strictEqual(opensHere("", "12.7.6"), true, "a build from before this question");
+  assert.strictEqual(opensHere("13.0", ""), false, "a Mac that will not say its version");
+});

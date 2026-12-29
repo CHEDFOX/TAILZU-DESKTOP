@@ -24,6 +24,17 @@ name: build
 #     lands on top of a newer one.
 # Any other branch, and a pull request, only builds and keeps the installers as
 # artifacts on the run page.
+#
+# A BAD RELEASE IS TAKEN BACK in two steps (TAILZU-BACKEND docs/undo.md). On the
+# server, deploy/undo.sh desktop puts the build before back for everyone who has
+# not updated yet. Then here, "Run workflow" with the last good commit in the
+# `commit` box: the good code goes out again under a new, higher number, and
+# every copy already on the bad build takes it by itself.
+#
+# TWO BUILDS FOR THE MAC, OF THE SAME CODE. The app's Electron needs macOS 13
+# and an installed copy replaces itself with what it is given, so one build for
+# all would end the app on every older Mac. OLDER_ELECTRON is the last one that
+# opens there; the server gives each Mac the build it can open.
 
 on:
   push:
@@ -35,6 +46,10 @@ on:
         type: choice
         options: [all, mac, win, linux]
         default: all
+      commit:
+        description: "To undo a release: build and publish this commit instead (the last good one)"
+        type: string
+        default: ""
       store_status:
         description: "Only ask the Microsoft Store what state the app's submission is in (builds nothing)"
         type: boolean
@@ -47,6 +62,10 @@ on:
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: false
+
+env:
+  # Electron for Macs older than macOS 13 (see the top of this file). 31 opens on macOS 10.15 and later.
+  OLDER_ELECTRON: "31.7.7"
 
 jobs:
   # What the Store says about the app's submission, asked by hand (store_status): nothing is built or published.
@@ -76,15 +95,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       # Every script must parse, and every test pass: what is merged to main reaches every user.
       - name: Every script parses
         run: git ls-files '*.js' | xargs -n 1 node --check
       - run: npm ci --ignore-scripts
       - name: Test
-        run: npm test
+        run: npm test --if-present
 
   mac:
     needs: check
@@ -92,9 +113,11 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       # This build's own version, greater than every build before it (see the top of this file).
       - name: Set the build's version
         shell: bash
@@ -174,20 +197,35 @@ jobs:
           # an arm64-only dmg that Intel Macs can't open. Universal lipo-merges
           # both arches (per-arch .node prebuilds allowed via mac.x64ArchFiles).
           npx electron-builder --mac --universal --publish never
+          # The same app for older Macs, on the last Electron they open.
+          npx electron-builder --mac --universal --publish never -c.electronVersion="$OLDER_ELECTRON" -c.directories.output=dist-older
           rm -f "$RUNNER_TEMP/AuthKey.p8"
       - name: Check what macOS will think of it
         run: |
-          APP=$(find dist -maxdepth 3 -name "X0 Bot.app" -type d | head -1)
-          if codesign --verify --deep --strict "$APP" 2>/dev/null; then
-            codesign -dv "$APP" 2>&1 | grep -E "Authority=Developer ID|TeamIdentifier" || true
-            spctl -a -vvv -t exec "$APP" 2>&1 || echo "::warning::Gatekeeper does not accept it yet (not notarized?)"
-          else
-            echo "::warning::X0 Bot.app is not signed."
-          fi
+          for d in dist dist-older; do
+            APP=$(find "$d" -maxdepth 3 -name "X0 Bot.app" -type d | head -1)
+            NEEDS=$(plutil -extract LSMinimumSystemVersion raw -o - "$APP/Contents/Info.plist")
+            echo "$d opens on macOS $NEEDS and later"
+            echo "needs_${d#dist}=$NEEDS" | tr - _ >> "$RUNNER_TEMP/needs"
+            if codesign --verify --deep --strict "$APP" 2>/dev/null; then
+              codesign -dv "$APP" 2>&1 | grep -E "Authority=Developer ID|TeamIdentifier" || true
+              spctl -a -vvv -t exec "$APP" 2>&1 || echo "::warning::Gatekeeper does not accept it yet (not notarized?)"
+            else
+              echo "::warning::X0 Bot.app is not signed."
+            fi
+          done
+          # The build for older Macs must open on them: one that did not would be the end of the app there.
+          OLD=$(sed -n 's/^needs__older=//p' "$RUNNER_TEMP/needs")
+          [ "${OLD%%.*}" -le 11 ] || { echo "::error::the build for older Macs needs macOS $OLD"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: Tailzu-mac
           path: dist/Tailzu.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tailzu-mac-older
+          path: dist-older/Tailzu.dmg
           if-no-files-found: error
       - name: Publish to the server
         if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
@@ -207,12 +245,23 @@ jobs:
           # installer and tells every older install, in its window. A receiver
           # from before versions refuses the pair (exit 2): send the name alone.
           V=$(node -p "require('./package.json').version")
-          up() { ssh -i "$HOME/.ssh/tailzu_ci" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 "root@$HOST" "$1" < dist/Tailzu.dmg; }
+          up() { ssh -i "$HOME/.ssh/tailzu_ci" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 "root@$HOST" "$1" < "$2"; }
           # The server's SSH has dropped connections from these runners now and
           # then (port 22 timed out, exit 255): a dropped connection is tried
           # again, a refusal is not.
-          upr() { for i in 1 2 3 4; do if up "$1"; then return 0; else rc=$?; fi; [ "$rc" -ne 255 ] && return "$rc"; echo "connection dropped, again in $((i*20))s"; sleep $((i*20)); done; return 255; }
-          upr "Tailzu.dmg $V" || { rc=$?; if [ "$rc" -eq 2 ]; then upr "Tailzu.dmg"; else exit "$rc"; fi; }
+          upr() { for i in 1 2 3 4; do if up "$1" "$2"; then return 0; else rc=$?; fi; [ "$rc" -ne 255 ] && return "$rc"; echo "connection dropped, again in $((i*20))s"; sleep $((i*20)); done; return 255; }
+          # The older Macs' build first, so no Mac is ever told of a release it has no build of. A server that does not
+          # know the pair yet (exit 2) is given that one alone: it opens on every Mac, and the other would not.
+          NEEDS=$(sed -n 's/^needs_=//p' "$RUNNER_TEMP/needs")
+          rc=0; upr "older/Tailzu.dmg $V" dist-older/Tailzu.dmg || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            upr "Tailzu.dmg $V $NEEDS" dist/Tailzu.dmg
+          elif [ "$rc" -eq 2 ]; then
+            echo "::warning::The server does not know the two Mac builds yet (deploy the backend): only the one that opens on every Mac was published."
+            upr "Tailzu.dmg $V" dist-older/Tailzu.dmg || { rc=$?; if [ "$rc" -eq 2 ]; then upr "Tailzu.dmg" dist-older/Tailzu.dmg; else exit "$rc"; fi; }
+          else
+            exit "$rc"
+          fi
           rm -f ~/.ssh/tailzu_ci
 
   win:
@@ -221,9 +270,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       # This build's own version, greater than every build before it (see the top of this file).
       - name: Set the build's version
         shell: bash
@@ -402,9 +453,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       # This build's own version, greater than every build before it (see the top of this file).
       - name: Set the build's version
         shell: bash

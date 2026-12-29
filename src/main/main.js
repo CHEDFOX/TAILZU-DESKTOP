@@ -17,7 +17,7 @@
 const {
   app, Tray, Menu, globalShortcut, BrowserWindow, screen,
   ipcMain, clipboard, Notification, nativeImage, session, shell, nativeTheme, powerMonitor,
-  desktopCapturer, systemPreferences, safeStorage, net, protocol, webContents,
+  desktopCapturer, systemPreferences, safeStorage, net, protocol, webContents, ClipboardItem,
 } = require("electron");
 const { execFile, spawn } = require("child_process");
 const path = require("path");
@@ -36,6 +36,9 @@ const { createWindowVoice } = require("../dictation/windowVoice.js");
 const restSpot = require("../dictation/restSpot.js");
 const { joinStretch } = require("../dictation/pasteJoin.js");
 const updater = require("./updater.js");
+// The clipboard, spoken to the same way on every Electron the app is built with (clip.js).
+const { createClip } = require("./clip.js");
+const clip = createClip({ clipboard, ClipboardItem, nativeImage });
 // The new build fetched in the background and put in at a quiet moment (silentUpdate.js).
 const { createSilentUpdate } = require("./silentUpdate.js");
 const { compareVersions } = require("./updateRules.js");
@@ -498,6 +501,12 @@ function broadcastKnobs() {
   try { if (surfaces) surfaces.knobsChanged(k); } catch { /* a surface's trouble only */ }
 }
 
+/**
+ * The Mac's own version ("14.5"), "" on the others. The server names each Mac a build it can open: Electron 45 needs macOS 13,
+ * and an older Mac is given the same app on the Electron before it (the build workflow's legacy installer).
+ */
+const systemVersion = () => (process.platform === "darwin" && typeof process.getSystemVersion === "function" ? process.getSystemVersion() : "");
+
 /** POST /v1/app/bootstrap as this desktop, with the account's token when
  *  there is one. One request at a time; a failure keeps the cache. */
 let bootInFlight = null;
@@ -511,7 +520,7 @@ function refreshBoot() {
           capabilities: {
             platform: "web",
             appVersion: app.getVersion(),
-            device: { formFactor: "desktop", os: process.platform },
+            device: { formFactor: "desktop", os: process.platform, osVersion: systemVersion() },
             // The same answer the window gets (sdui/ declares these too):
             // this copy's flags are the ones broadcast to every window and
             // the ones that decide where "out of words" opens.
@@ -556,7 +565,7 @@ let latestTimer = null;
 let latestAsked = "";
 async function checkLatestBuild() {
   try {
-    const res = await fetch(cfg.baseUrl + "/v1/app/desktop/latest?os=" + encodeURIComponent(process.platform), { signal: AbortSignal.timeout(10000) });
+    const res = await fetch(cfg.baseUrl + "/v1/app/desktop/latest?os=" + encodeURIComponent(process.platform) + "&osv=" + encodeURIComponent(systemVersion()), { signal: AbortSignal.timeout(10000) });
     if (!res.ok) return;
     const j = await res.json().catch(() => null);
     const latest = j && typeof j.latest === "string" ? j.latest : "";
@@ -1539,7 +1548,7 @@ function openAppWindow(screenId) {
     if (win.isDestroyed()) return;
     const items = menuFor(params, txt, {
       copyImage: (x, y) => { if (!win.isDestroyed()) win.webContents.copyImageAt(x, y); },
-      copyLink: (url) => clipboard.writeText(url),
+      copyLink: (url) => { void clip.writeText(url); },
       replace: (word) => { if (!win.isDestroyed()) win.webContents.replaceMisspelling(word); },
     });
     if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
@@ -2957,6 +2966,8 @@ ipcMain.handle("app:env", (e) => {
     // Which desktop this is. The server draws Sign in with Apple on a Mac and
     // leaves it out on the others; the window only reports, it never decides.
     os: process.platform === "darwin" ? "mac" : process.platform === "win32" ? "windows" : "linux",
+    // Which macOS, for the update card: a build for newer Macs is not offered to one that cannot open it.
+    osVersion: systemVersion(),
     // This computer's name, for "Sign in on <name>?" on the phone when it signs
     // in by QR (linkSignIn.js). Only a label: the server cleans it and the
     // person sees it before approving.
@@ -3030,14 +3041,12 @@ ipcMain.handle("app:setKey", (e, feature, accel) => {
 ipcMain.handle("site:open", async (e, a) => (fromApp(e) ? siteViews.open(a) : { ok: false }));
 ipcMain.handle("site:storage", async (e, guestId) => (fromApp(e) ? siteViews.storage(guestId) : 0));
 ipcMain.handle("site:save", async (e, guestId) => (fromApp(e) ? siteViews.save(guestId) : false));
-ipcMain.handle("app:readClipboard", (e) => (fromApp(e) ? clipboard.readText().slice(0, 20000) : ""));
+ipcMain.handle("app:readClipboard", async (e) => (fromApp(e) ? (await clip.readText()).slice(0, 20000) : ""));
 // The insert card's Paste with a picture on the clipboard (media.js mediaFromClipboard): the picture as a PNG, to the app's
 // own window only, and not past what an upload may be. Nothing there (or words only): null.
-ipcMain.handle("app:readClipboardImage", (e) => {
-  if (!fromApp(e) || typeof clipboard.readImage !== "function") return null;
-  const img = clipboard.readImage();
-  if (!img || img.isEmpty()) return null;
-  const bytes = img.toPNG();
+ipcMain.handle("app:readClipboardImage", async (e) => {
+  if (!fromApp(e)) return null;
+  const bytes = await clip.readPng();
   return bytes && bytes.length > 0 && bytes.length <= 50 * 1024 * 1024 ? { bytes, name: "Pasted picture.png" } : null;
 });
 ipcMain.handle("app:setConfig", async (e, key, value) => {
@@ -3928,20 +3937,18 @@ function undoPastes(times) {
 // read. Only text can be kept: a copied picture is still replaced, as before.
 function paste(text) {
   const delay = num("desktop.paste.delayMs", 120);
-  pasting = pasting.then(() => new Promise((done) => {
-    let before = "";
-    const restore = bool("desktop.paste.restoreClipboard", true) && typeof clipboard.readText === "function";
-    if (restore) { try { before = clipboard.readText(); } catch { before = ""; } }
-    clipboard.writeText(text);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  pasting = pasting.then(async () => {
+    const restore = bool("desktop.paste.restoreClipboard", true);
+    const before = restore ? await clip.readText() : "";
+    await clip.writeText(text);
     // Small delay so the clipboard write settles before the paste keystroke.
-    setTimeout(() => pasteIntoFocusedApp(() => {
-      if (!restore || !before) { setTimeout(done, delay); return; }
-      setTimeout(() => {
-        try { if (clipboard.readText() === text) clipboard.writeText(before); } catch { /* the clipboard is the system's */ }
-        done();
-      }, Math.max(delay, num("desktop.paste.restoreMs", 400)));
-    }), delay);
-  })).catch(() => { /* one failed paste must not stop the ones after it */ });
+    await wait(delay);
+    await new Promise((done) => pasteIntoFocusedApp(done));
+    if (!before) return wait(delay);
+    await wait(Math.max(delay, num("desktop.paste.restoreMs", 400)));
+    if (await clip.readText() === text) await clip.writeText(before);
+  }).catch(() => { /* one failed paste must not stop the ones after it */ });
 }
 
 function pasteIntoFocusedApp(done) {
@@ -4090,7 +4097,7 @@ const computer = createSystem({
     const dir = path.join(app.getPath("pictures"), "Screenshots");
     await fs.promises.mkdir(dir, { recursive: true });
     await fs.promises.writeFile(path.join(dir, name), src.thumbnail.toPNG());
-    clipboard.writeImage(src.thumbnail);
+    await clip.writeImage(src.thumbnail);
     return name;
   },
 });
@@ -5030,15 +5037,16 @@ app.whenReady().then(async () => {
     const records = fromApp || (!!recorderWin && !recorderWin.isDestroyed() && recorderWin.webContents === wc) || fromNotesWin;
     // Ask's clip window may capture the window in front, and the computer's
     // sound with it, while a clip it was asked for is being recorded, and
-    // never otherwise (agent/watch/clipper.js). Electron names no media
-    // types for a desktop capture (a real run of Electron 31 asked with
-    // mediaTypes []), so this one is not held to there being some.
+    // never otherwise (agent/watch/clipper.js). Electron 45 asks for it by
+    // its own name, "display-capture"; Electron 31 asked for "media" and
+    // named no types ([]), so this one is not held to there being some.
+    const capture = permission === "display-capture" || (permission === "media" && types.length === 0);
     const clipping = !!clipper && clipper.owns(wc) && clipper.recording() && types.every((m) => m === "audio" || m === "video");
     // The note-taker's capture of the computer's sound on Windows asks for the
     // screen's video too; it drops it at once. Only that window, only then.
     const notesDesktop = fromNotesWin && process.platform === "win32" && notes && notes.system === "desktop";
-    done(permission === "media" && (clipping || (types.length > 0 &&
-      ((audioOnly && records) || notesDesktop || (fromApp && types.every((m) => m === "audio" || m === "video"))))));
+    if (capture) { done(!!(clipping || (notesDesktop && permission === "display-capture"))); return; }
+    done(permission === "media" && (clipping || (audioOnly && records) || notesDesktop || (fromApp && types.every((m) => m === "audio" || m === "video"))));
   });
 
   // One launch, counted once — here, where only the copy that holds the lock
