@@ -59,7 +59,7 @@ function recorderPage(o = {}) {
     close() {}
   }
   // The main process's token (recorder:token): `opts.token` plays it.
-  const tz = { token: opts.token || (async () => "tok"), ...(opts.askHead ? { askHead: opts.askHead } : {}) };
+  const tz = { token: opts.token || (async () => "tok"), ...(opts.askHead ? { askHead: opts.askHead } : {}), ...(opts.offline ? { offline: opts.offline } : {}) };
   for (const k of ["onStart", "onTarget", "onField", "onAround", "onStop", "onCancel"]) tz[k] = (cb) => { on[k] = cb; };
   // Copied out of the page's realm, so they compare as plain objects here.
   for (const k of ["segment", "idle", "result", "askAudio", "askPause", "askText", "error", "partial"]) tz[k] = (p) => out.push([k, p && typeof p === "object" ? Object.assign({}, p) : p]);
@@ -69,11 +69,14 @@ function recorderPage(o = {}) {
     window: win,
     navigator: { platform: "Linux x86_64", mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } },
     MediaRecorder: FakeMR, WebSocket: FakeWS, AudioContext: FakeAC,
+    // Two channels of a tenth of a second, as a decoded recording.
+    OfflineAudioContext: class { async decodeAudioData() { return { length: 1600, numberOfChannels: 2, getChannelData: (c) => new Float32Array(1600).fill(c ? 1 : 0) }; } },
     Blob, FormData, AbortController, Response, console,
     setTimeout: (f, ms, ...a) => soft(setTimeout(f, ms, ...a)), clearTimeout,
     setInterval: (f, ms, ...a) => soft(setInterval(f, ms, ...a)), clearInterval,
     fetch: async (url, init) => {
       fetches.push(String(url));
+      if (opts.fetch) return opts.fetch(url, init);
       return new Response(JSON.stringify({ cleanedText: "Hello there.", transcript: "hello there" }), { status: 200, headers: { "Content-Type": "application/json" } });
     },
   });
@@ -85,6 +88,8 @@ function recorderPage(o = {}) {
     audio: (v = 0) => { const p = procs[procs.length - 1]; if (p && p.onaudioprocess) p.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096).fill(v) } }); },
     start: (p) => on.onStart(Object.assign({ baseUrl: "https://api.test", pauseFlush: false }, p)),
     stop: (session) => on.onStop({ session }),
+    field: (p) => on.onField(p),
+    run: (code) => vm.runInContext(code, page),
     end: () => on.onCancel({}),
     kinds: () => out.map(([k]) => k),
     get: (k) => out.filter(([x]) => x === k).map(([, p]) => p),
@@ -283,4 +288,85 @@ test("recorder: words said while the stream is still connecting are kept for it"
   r.audio(0.5); r.audio(0.5);
   await until(() => r.ws() && r.ws().sent.filter((m) => typeof m !== "string").length === 2);
   r.end();
+});
+
+// ---- with no internet (offline.js) ----------------------------------------------------------------------------------------------
+
+const down = async () => { throw new TypeError("Failed to fetch"); };
+/** One dictation, start to stop. */
+async function said(r, session, start, meanwhile) {
+  r.start(Object.assign({ session, offline: true }, start));
+  await sleep(10);
+  if (meanwhile) r.run(meanwhile);
+  if (start && start.field) r.field({ session, field: start.field });
+  r.stop(session);
+  await until(() => r.get("result").length + r.get("error").length > 0);
+}
+
+test("recorder: the server can't be reached: the recording is written on this computer, and marked so", async () => {
+  for (const fetch of [down, async () => new Response("<html>bad gateway</html>", { status: 502 })]) {
+    const got = [];
+    const r = recorderPage({ fetch, offline: async (p) => { got.push(p); return { text: "Call me at five." }; } });
+    await said(r, 1);
+    assert.deepStrictEqual(r.get("result"), [{ session: 1, text: "Call me at five.", join: undefined, heard: "Call me at five.", offline: true }]);
+    assert.deepStrictEqual([r.fetches.length, got.length, got[0].session, got[0].pcm.byteLength], [1, 1, 1, 3200], "the server first, once");
+    assert.strictEqual(new Int16Array(got[0].pcm)[0], 16383, "both channels, as one");
+    r.end();
+  }
+});
+
+test("recorder: a server that answers is never second-guessed: no words left, signed out, too fast", async () => {
+  for (const status of [200, 401, 429]) {
+    let asked = 0;
+    const r = recorderPage({ offline: async () => { asked++; return { text: "x" }; }, fetch: async () => new Response(JSON.stringify(status === 200 ? { cleanedText: "Hello." } : { code: "quota_exceeded" }), { status }) });
+    await said(r, 1);
+    assert.strictEqual(asked, 0);
+    assert.strictEqual(r.get(status === 200 ? "result" : "error").length, 1);
+    r.end();
+  }
+});
+
+test("recorder: not turned on, or not able to: the failure is said as before, and says it was the network", async () => {
+  let asked = 0;
+  const off = recorderPage({ fetch: down, offline: async () => { asked++; return { text: "x" }; } });
+  await said(off, 1, { offline: false });
+  assert.strictEqual(asked, 0);
+  assert.deepStrictEqual([off.get("error")[0].code, /Check your connection/.test(off.get("error")[0].message)], ["network", true]);
+  off.end();
+  for (const offline of [async () => null, async () => { throw new Error("gone"); }]) {
+    const r = recorderPage({ fetch: down, offline });
+    await said(r, 1);
+    assert.strictEqual(r.get("error")[0].code, "network");
+    r.end();
+  }
+});
+
+test("recorder: nothing heard with no internet is said as it is with one", async () => {
+  const r = recorderPage({ fetch: down, offline: async () => ({ text: "" }) });
+  await said(r, 1);
+  assert.match(r.get("error")[0].message, /no speech/);
+  r.end();
+});
+
+test("recorder: said over selected text, nothing is written in its place", async () => {
+  let asked = 0;
+  const r = recorderPage({ fetch: down, offline: async () => { asked++; return { text: "Make this shorter." }; } });
+  await said(r, 1, { field: { kind: "text", selection: "A long paragraph." } });
+  assert.strictEqual(asked, 0);
+  assert.strictEqual(r.get("result").length, 0);
+  assert.match(r.get("error")[0].message, /selected was left as it is/);
+  r.end();
+});
+
+test("recorder: a full stop held at the last pause goes in before the words written here, or alone at the end", async () => {
+  let words = "Then the budget.";
+  const r = recorderPage({ fetch: down, offline: async () => ({ text: words }) });
+  await said(r, 1, {}, 'wrote.set(1, "I finished the report"); heldStops.set(1, ".")');
+  assert.deepStrictEqual([r.get("result")[0].text, r.get("result")[0].join], [". Then the budget.", false]);
+  r.end();
+  words = "";
+  const e = recorderPage({ fetch: down, offline: async () => ({ text: words }) });
+  await said(e, 1, {}, 'heldStops.set(1, ".")');
+  assert.deepStrictEqual([e.get("result")[0].text, e.get("result")[0].join], [".", false]);
+  e.end();
 });

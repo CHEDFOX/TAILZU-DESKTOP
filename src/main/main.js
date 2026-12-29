@@ -1006,6 +1006,9 @@ function loadConfig() {
     // "Wake on your voice" (dictation/wake): the person's own yes, and nothing else's. Left out here, the switch was saved
     // and never read back, so no microphone was ever opened for a call.
     wake: file.wake === true,
+    // "Write without internet" (dictation/offline): the person's yes or no, or nothing said, which is the server's
+    // default (desktop.offline.default, off: it is a download).
+    offline: typeof file.offline === "boolean" ? file.offline : undefined,
     // Tailzu Code on this computer (README): the Docker image for "Run in a container", and the name this computer is listed under.
     runnerImage: typeof file.runnerImage === "string" ? file.runnerImage.trim() : "",
     runnerName: typeof file.runnerName === "string" ? file.runnerName.trim().slice(0, 80) : "",
@@ -2569,6 +2572,12 @@ function buildMenu() {
       type: "checkbox", checked: cfg.wake === true,
       click: (item) => setLocal("wake", item.checked), row: "wakeVoice",
     }] : []),
+    ...(bool("desktop.offline.allowed", true) ? [{
+      // Dictation with no internet (dictation/offline): its models are a download, so it is the person's to turn on.
+      label: txt("desktop.tray.offline", "Write without internet") + (offlineSwitch() && offlineSays() ? ` (${offlineSays()})` : ""),
+      type: "checkbox", checked: offlineSwitch(),
+      click: (item) => setLocal("offline", item.checked), row: "offline",
+    }] : []),
     { type: "separator" },
     // The double-tap first, because it is the way in now and the chord is the
     // fallback. A row that says the gesture is unavailable matters more than
@@ -2733,6 +2742,7 @@ function setLocal(key, value) {
     else { hidePill(); updateRest(); }     // (and from the edge, when that is where he rests)
   }
   if (key === "tap") pillSend({ hint: pillHint() });
+  if (key === "offline") offlineTick();
   // Another key picked in Settings: bound now, no restart.
   if (key === "oneKey") rebindOneKey();
 }
@@ -3025,6 +3035,9 @@ function localSettings() {
     wake: cfg.wake === true, wakeReady: bool("desktop.wake.allowed", true),
     // What it is doing, in a few words, while it is on and not simply listening ("getting ready", "can't use the microphone").
     wakeSays: cfg.wake === true ? wakeSays() : "",
+    // Dictation with no internet (dictation/offline): the switch, whether this build has it and the server allows it, and what
+    // it is doing while it is on and not simply ready.
+    offline: offlineSwitch(), offlineReady: bool("desktop.offline.allowed", true), offlineSays: offlineSwitch() ? offlineSays() : "",
     live: !!cfg.live, tap: one ? cfg.tap !== false : !!cfg.tap && tapActive, tapKeys: one ? [] : cfg.tapKeys.slice(),
     hotkey: one || prettyKey(cfg.hotkey), hold: one ? true : !!cfg.hold && holdActive, holdKey: one || cfg.holdKey,
     // No notes chord with the one key (bindHotkeys is not asked for one): the window says "take notes" with the key instead.
@@ -3041,7 +3054,7 @@ function localSettings() {
   };
 }
 // What the window may change, and of what type. Nothing else is written.
-const SETTABLE = { pill: "boolean", pauseFlush: "boolean", autoStart: "boolean", live: "boolean", tap: "boolean", wake: "boolean" };
+const SETTABLE = { pill: "boolean", pauseFlush: "boolean", autoStart: "boolean", live: "boolean", tap: "boolean", wake: "boolean", offline: "boolean" };
 ipcMain.handle("app:config", (e) => (fromApp(e) ? localSettings() : null));
 // A key for notes or for Ask, pressed in Settings: checked and bound here, answered with whether it took and every setting again.
 ipcMain.handle("app:setKey", (e, feature, accel) => {
@@ -3326,7 +3339,11 @@ function requireWords() {
  *  in flight, and starting a capture the user has already cancelled would leave
  *  the mic open with the tray saying "ready". */
 async function startRecording(sid) {
-  if (tokenStale()) await refreshSession();
+  // With no internet a renewal only waits to fail, and the first words went into that wait. The offline writer gets
+  // ready instead, while they talk.
+  const away = offlineNow();
+  if (away) offline.warm();
+  else if (tokenStale()) await refreshSession();
   // Superseded while we waited — either stopped, or replaced by a newer press.
   if (!recording || sid !== activeSession) {
     // Stopped before the recorder was ever told to start: nothing recorded,
@@ -3361,6 +3378,8 @@ async function startRecording(sid) {
     // Was never forwarded, so the recorder read it as absent — and absent
     // means on. Turning it off in config.json did nothing.
     pauseFlush: cfg.pauseFlush,
+    // Whether a stretch the server can't be reached for may be written on this computer (recorder/offline.js).
+    offline: offline.state().ready,
     // The sentences it shows when capture fails. Sent with the session rather
     // than read from a file over there: the recorder is a page with no disk of
     // its own, and this way it always has the copy this launch resolved.
@@ -4794,7 +4813,8 @@ ipcMain.on("dictation-result", (e, payload) => {
   // WHERE THE WORDS GO (routing.js): typed, as below, or held until now and
   // handed to Ask, notes or a bot, which paste nothing here. "labelled": typed,
   // and the pill says so with the other choice beside it.
-  const routed = routing.end(session, { text: t, heard: heardIn(p), join: p.join }, current);
+  const routed = routing.end(session, { text: t, heard: heardIn(p), join: p.join, offline: p.offline === true }, current);
+  if (t && p.offline) saidOffline();
   if (routed === "routed") { if (peekWatch && current) peekWatch.end(session); return; }
   // Paste regardless of session age — late-arriving words are still the
   // user's words and belong at the cursor.
@@ -4823,9 +4843,10 @@ ipcMain.on("dictation-segment", (e, payload) => {
   }
   // Held (routing.js): "Tailzu, …", a question with no text box: nothing is
   // pasted until the key comes up and the words are routed.
-  if (routing.chunk(session, { text: t, heard: heardIn(p), join: p.join }) === "hold") return;
+  if (routing.chunk(session, { text: t, heard: heardIn(p), join: p.join, offline: p.offline === true }) === "hold") return;
   if (!t) return;
   paste(spaced(session, t, p.join));
+  if (p.offline) saidOffline();
   if (session === activeSession) {
     pillWords += countWords(t);
     pill("flash");
@@ -4870,7 +4891,10 @@ ipcMain.on("dictation-error", (e, payload) => {
     pill("error", { label: pillError(message, quota) });
   }
   settleSession(session);
-  notify(fmt("notify.dictationFailed", { message }));
+  // The server could not be reached, and this computer isn't set to write alone: how to be ready for the next time.
+  const hint = code === "network" && bool("desktop.offline.allowed", true) && !offlineSwitch()
+    ? " " + txt("desktop.offline.hint", "Turn on “Write without internet” in the tray, and I'll write even then.") : "";
+  notify(fmt("notify.dictationFailed", { message: message + hint }));
   // The server refused for words: the cached `quota.exceeded` was stale, so
   // ask again, and the next press is answered before the mic opens.
   if (quota) void refreshBoot();
@@ -5203,6 +5227,9 @@ app.whenReady().then(async () => {
 const { makeWake } = require("../dictation/wake/wake.js");
 const { createWakeListener } = require("../dictation/wake/listenerWin.js");
 const { makeModelStore } = require("../dictation/wake/model.js");
+const { createOffline } = require("../dictation/offline/offline.js");
+const { modelsFor } = require("../dictation/offline/languages.js");
+const { asTarGz } = require("../dictation/offline/modelFile.js");
 
 const wake = makeWake({
   // Read at each use: the server's own values can come after this line has run.
@@ -5326,6 +5353,79 @@ function wakeTick() {
   }
 }
 app.whenReady().then(() => { setInterval(wakeTick, Math.max(250, num("desktop.wake.tickMs", 700))); });
+
+/**
+ * DICTATION WITH NO INTERNET (dictation/offline/offline.js). The person's own switch (the tray's and the settings window's "Write
+ * without internet"); on, the speech models for their languages are downloaded ahead, and a stretch the server cannot be reached for is
+ * written on this computer. The server names the models (desktop.offline.models), can take the switch away (desktop.offline.allowed), and
+ * can have it on for whoever has said nothing (desktop.offline.default).
+ */
+const offline = createOffline({
+  BrowserWindow, ipcMain, webPrefs, hardenWindow,
+  store: makeModelStore({
+    dir: path.join(app.getPath("userData"), "offline"), log: (l) => console.log("[offline]", l),
+    convert: asTarGz, keep: () => offlineModels().map((m) => m.url),
+  }),
+  wanted: () => offlineModels(),
+  log: (l) => console.log("[offline]", l),
+});
+function offlineModels() {
+  let system = [], country = "", zone = "";
+  try { system = app.getPreferredSystemLanguages(); } catch { /* the zone may still say */ }
+  try { country = app.getLocaleCountryCode(); } catch { /* as above */ }
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { /* as above */ }
+  return modelsFor({ language: cfg.language, system, country, zone, models: obj("desktop.offline.models", {
+    "en": "https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz",
+    "en-in": "https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-in-0.4.tar.gz",
+    "hi": "https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip",
+    "te": "https://alphacephei.com/vosk/models/vosk-model-small-te-0.42.zip",
+    "es": "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip",
+    "fr": "https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip",
+    "de": "https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip",
+    "pt": "https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip",
+    "it": "https://alphacephei.com/vosk/models/vosk-model-small-it-0.22.zip",
+    "ru": "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip",
+    "ja": "https://alphacephei.com/vosk/models/vosk-model-small-ja-0.22.zip",
+    "tr": "https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip",
+  }) });
+}
+function offlineSwitch() {
+  return bool("desktop.offline.allowed", true) && (typeof cfg.offline === "boolean" ? cfg.offline : bool("desktop.offline.default", false));
+}
+/** This computer says it has no network at all. One that has, and cannot reach the server, is only found out by trying. */
+function offlineNow() { try { return typeof net.isOnline === "function" && !net.isOnline(); } catch { return false; } }
+/** What it is doing, in a few words; "" while it is simply ready. */
+function offlineSays() {
+  const st = offline.state();
+  return st.phase === "downloading" ? txt("desktop.offline.gettingReady", "downloading")
+    : st.phase === "error" ? txt("desktop.offline.noModel", "couldn't download, trying again") : "";
+}
+let offlineSaidLast = "";
+function offlineTick() {
+  offline.sync(offlineSwitch());
+  const says = offlineSwitch() ? offlineSays() : "";
+  if (says === offlineSaidLast) return;
+  offlineSaidLast = says;
+  refreshTray();
+  try { if (appWin && !appWin.isDestroyed() && !appWin.webContents.isLoading()) appWin.webContents.send("app:config", localSettings()); } catch { /* window gone */ }
+}
+app.whenReady().then(() => { offlineTick(); setInterval(offlineTick, Math.max(1000, num("desktop.offline.tickMs", 5000))); });
+
+// A stretch the recorder could not send. Only its window, and no more than an hour of sound.
+ipcMain.handle("offline:write", (e, p) => {
+  if (!isFrom(e, recorderWin) || !p || !(p.pcm instanceof ArrayBuffer) || p.pcm.byteLength > 16000 * 2 * 3600) return null;
+  if (cancelled.has(p.session)) return null;
+  return offline.write(new Int16Array(p.pcm));
+});
+
+/** Words written here are plain, and may be a little off: said the first time in a while, not on every paste. */
+let offlineSaidAt = 0;
+function saidOffline() {
+  const now = Date.now();
+  if (now - offlineSaidAt < num("desktop.offline.sayEveryMs", 1800000)) { offlineSaidAt = now; return; }
+  offlineSaidAt = now;
+  notify(txt("desktop.offline.wrote", "No internet, so I wrote that on this computer. Give the words a quick look."));
+}
 
 // The recorder window's own way in to the same decision, for a spotter living there (the listener above has its own
 // window and channels, listenerWin.js). Only the recorder window, like every other handler's sender check.

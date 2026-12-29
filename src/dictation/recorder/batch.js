@@ -153,7 +153,7 @@ async function transcribe(sid, parts, type, isSegment, durationMs, sentAny) {
   // A request that never answers held the pill on "writing" until the next
   // press. It gets what a stretch of its length could need, then it fails.
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), K.num("desktop.recorder.uploadTimeoutMs", 60000) + 2 * (durationMs || 0));
+  const timer = setTimeout(() => ctl.abort(), uploadPatience(durationMs));
   try {
     const ext = type.includes("ogg") ? "ogg" : "webm";
     const blob = new Blob(parts, { type });
@@ -187,6 +187,9 @@ async function transcribe(sid, parts, type, isSegment, durationMs, sentAny) {
     }));
     if (!res.ok) {
       const body = await res.text().catch(() => "");
+      // The server itself is down: written here, when it can be (offline.js).
+      const here = res.status >= 500 ? await offlineReport(sid, parts, type, isSegment, sentAny) : null;
+      if (here) return here;
       const quota = body.indexOf("quota_exceeded") !== -1;
       // A pause's stretch refused for a passing reason (the server busy, a
       // burst of requests) is lost like a dropped one, and the session goes
@@ -259,11 +262,14 @@ async function transcribe(sid, parts, type, isSegment, durationMs, sentAny) {
       }
     };
   } catch (err) {
+    // No answer at all: written on this computer, when it can be (offline.js).
+    const here = await offlineReport(sid, parts, type, isSegment, sentAny).catch(() => null);
+    if (here) return here;
     // A failed SEGMENT must not end the session: the mic is still open
     // and they are probably still talking. Tell them, keep going.
     if (isSegment) return () => window.tailzu.segment({ session: sid, text: "", failed: true });
     return () => emitError(sid, K.txt("desktop.recorder.uploadFailed", "Couldn't send your recording. Check your connection and try again."),
-      { detail: errText(err) });
+      { code: "network", detail: errText(err) });
   } finally {
     clearTimeout(timer);
   }

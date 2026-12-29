@@ -719,3 +719,18 @@ test("the brain says whether the words point at the screen: its word over the wo
   await settle();
   assert.ok(yes.did.some((x) => x[0] === "read"));
 });
+
+test("written with no internet: typed whatever it says, as there is no one to send it to", async () => {
+  const a = rig();
+  a.r.start(1, {}); a.r.field(1, BOX);
+  assert.strictEqual(a.r.end(1, { text: "X0, what is on this page.", offline: true }, true), "type");
+  await settle();
+  assert.deepStrictEqual([a.did, a.pills], [[], []], "main pastes it, and nothing is offered");
+  // Held since its first words, then the internet went: all of it goes in, in order.
+  const b = rig({ decide: () => ({ do: "answer", goal: "x" }) });
+  b.r.start(2, {}); b.r.field(2, BOX);
+  assert.strictEqual(b.r.chunk(2, { text: "X0, write to Rohan." }), "hold");
+  assert.strictEqual(b.r.end(2, { text: "I am late.", offline: true }, true), "routed");
+  await settle();
+  assert.deepStrictEqual(b.did, [["type", 2, ["X0, write to Rohan.", "I am late."]]], "the brain is not waited for");
+});

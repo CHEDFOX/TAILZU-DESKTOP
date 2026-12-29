@@ -122,6 +122,7 @@ function createRouting(d) {
   function chunk(sid, c) {
     const s = session(sid);
     if (!on() || !s) return "type";
+    if (c && c.offline) s.offline = true;
     if (c && c.heard) s.heard.push(String(c.heard));
     else if (c && c.text) s.heard.push(String(c.text));
     if (s.mode === null) {
@@ -149,6 +150,13 @@ function createRouting(d) {
     const s = session(sid);
     if (!on() || !s) return "type";
     sessions.delete(sid);
+    // Written with no internet (dictation/offline): there is no one to ask and nobody to send it to, so the words are typed,
+    // whatever they say. Kept back until now, they all go in, in order.
+    if (s.offline || (c && c.offline)) {
+      if (s.mode !== "hold") return "type";
+      void perform({ to: "type", why: "offline", close: false }, sid, s.chunks.concat(c && c.text ? [c] : []), current, s);
+      return "routed";
+    }
     if (c && c.heard) s.heard.push(String(c.heard));
     else if (c && c.text) s.heard.push(String(c.text));
     const all = heardOf(s);

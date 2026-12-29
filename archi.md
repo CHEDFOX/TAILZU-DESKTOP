@@ -95,10 +95,18 @@ src/
       stretches.js      stretches in order; what is sent to main; the token; teardown
       mic.js            opening the microphone; failure wording
       refine.js         the live path's fallback (POST /v1/refine)
+      offline.js        a stretch the server can't be reached for, handed to dictation/offline as samples
       batch.js          MediaRecorder, webm, POST /v1/transcribe-clean
       live.js           WebAudio, 16 kHz PCM, WS /v1/transcribe-stream (captions)
       heldStop.js       a full stop held at a pause until the next stretch decides
       testkit.js        for tests: recorder.html's scripts in order (not shipped)
+    offline/            dictation with no internet, written on this computer
+      offline.js        main process: the models fetched ahead, the hidden window, a recording in and its words out
+      writer.html       the window's page; Vosk, then writer.js
+      writer.js         each model reads the whole recording: its stretches, when they were said, how sure it was
+      languages.js      which models this computer keeps (two at most)
+      tidy.js           each stretch in its own language, as a sentence
+      modelFile.js      a downloaded model (.zip or .tar.gz) as the .tar.gz the engine reads
     restSpot.js         where Blip rests (the screen's right edge) and when: after a while with no command
     rest/               the rest window: Blip behind the edge, his antennae out, peeking now and then (some on his long neck), ducking from the pointer
     pill/               the dictation pill at the foot of the screen
@@ -342,6 +350,7 @@ holds checks of the repository as a whole.
 | Dictation hotkey | `main.js` "Dictation toggle", "Hold-to-talk", "The one key"; `src/dictation/oneKey.js`, `tapDetector.js`; `native/tzkey.swift` |
 | Recording | `src/dictation/recorder/` |
 | Calling Blip by voice ("hey Blip", "Wake on your voice") | `src/dictation/wake/`: `listener.js` (the page that hears, on this computer only), `listenerWin.js` (its window, its microphone; `hold` and `tail` hand the question its first words), `calling.js` (which words are a call; `dropCall`), `wake.js` (whether a call counts now); `main.js` (`wakeSummon`, `wakeSays`, `wakeTick`); the recorder puts the first words in front (`recorder/live.js` `headFrom`). Knobs `desktop.wake.*`; the person's switch is off until they turn it on |
+| Dictation with no internet ("Write without internet") | The server always goes first; `src/dictation/recorder/offline.js` is asked when it can't be reached (no answer, or a 5xx; `uploadPatience` waits less when this can take over) and turns the stretch into samples. `src/dictation/offline/`: `offline.js` (main process: the models fetched ahead, one hidden window, let go a minute after its last job), `writer.html` and `writer.js` (that window: Vosk, the engine that hears "hey Blip"), `languages.js` (which models: the language chosen, or the computer's first two; Indian English and Hindi in India), `tidy.js` (each stretch in the language that was surer of it, made a sentence), `modelFile.js` (a model's .zip as the .tar.gz the engine reads). `main.js` "Dictation with no internet" (`offlineSwitch`, `offlineModels`, `offlineTick`, `saidOffline`). Words written here are always typed, never routed (`routing.js`), and never over selected text. Knobs `desktop.offline.*`; the switch is off until they turn it on, as a language is a download of about 40 MB (`desktop.offline.default` turns it on for whoever has said nothing) |
 | The computer itself, by asking (shut down, lock, volume, a screenshot) | `src/agent/system.js` (what is run on each system, the timers), `run/agent.js` `perform` "system" (the moment to call it off, `desktop.system.graceMs`), `main.js` `computer`; the words are TAILZU-BACKEND `agent/system.ts` |
 | A task from the phone (Talk: "open Spotify on my laptop") | All of it in pages the server hands out, so no release is needed: `src/surfaces/tasks/tasks.js` (starts it at once, its small card with a Stop, how it ended); `src/agent/guide/quiet.js` (Ask's page keeps the question off the screen: no Blip, card, voice or ring, except a card that needs a yes; one that asked for Blip, "show me on my laptop", is left as it is, with him out); `src/surfaces/relay/relay.js` (no "hmm" for it) and `src/dictation/pill/start.js` (a Blip resting at the edge is not called in for it), told by the tasks page in a note; TAILZU-BACKEND `tulmi/src/computer`, which writes the answer in Talk |
 | The pages the server hands out (the UI bundle) | `scripts/ui-bundle.js` (what goes in, `PAGE_QUERY_APP`: the oldest app it is for, 0.4.1474, the first that takes Ask's pages from it), `.github/workflows/ui.yml` (published on a push to `main` that touches them), `src/main/uiBundle.js` (checked, kept, served in the app). A window already open keeps the pages it was loaded with: surfaces are loaded again at once, the pill and Ask's windows when the app is next opened |
@@ -390,7 +399,8 @@ process, pages and tests is written as small UMD modules (`knobs.js`,
 
 **Windows.** Hidden recorder (`dictation/recorder`), pill (`dictation/pill`),
 caption overlay (`dictation/overlay`), guide (`agent/guide`), app window
-(`app`), hidden notes window (`notes`), runner window (`runner/runner.html`).
+(`app`), hidden notes window (`notes`), runner window (`runner/runner.html`),
+hidden wake listener (`dictation/wake`) and offline writer (`dictation/offline`), each in a session in memory only.
 Live pages inside the app window are `<webview>`s in a session of their own
 (`app/liveViewMain.js`), with one preload (`app/liveViewGuest.js`). A SiteView's webview alone keeps its own persistent
 partition per site (`persist:x0-site-<host>`, `app/siteViewMain.js`, passed by the gate in liveViewMain.js); its session cookies are
@@ -406,7 +416,7 @@ of ours asks, from a top-level page loaded from the app's own files,
   `recording-target`, `recording-field`, `recording-around`, `stop-recording`,
   `cancel-recording`, `dictation-segment`, `dictation-result`,
   `dictation-idle`, `dictation-error`, `dictation-level`, `live-partial`,
-  `ask-audio`, `ask-pause`, `ask-text`, `recorder:token`; `pill`,
+  `ask-audio`, `ask-pause`, `ask-text`, `recorder:token`, `offline:write`; `pill`,
   `pill-level`, `pill:hover`, `pill:action`, `pill:spoken`; `overlay-text`;
   `app:knobs`, `knobs`. A talk turn, and a turn of the bot on X0's screen,
   is recorded in the recorder's "ask" mode, so its `ask-*`, `live-partial`,
@@ -427,6 +437,8 @@ of ours asks, from a top-level page loaded from the app's own files,
 - `window.tailzuRunner` (runner window, the only window main.js answers
   `runner:*` for): `runner:state`, `runner:set`, `runner:project`,
   `runner:checkDocker`, `runner:stop`, `runner:openAudit`, `runner:update`.
+- `window.tailzuOffline` (the offline writer, the only window offline.js answers):
+  `offline:job`, `offline:model`, `offline:done`.
 - `window.tailzuLive` (a live page's webview): `tz-live`, to its host page.
 
 **The server.** `config.json`'s `baseUrl` (default `https://api.x0bot.com`).

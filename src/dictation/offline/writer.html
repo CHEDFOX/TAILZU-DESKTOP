@@ -1,0 +1,15 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- The offline writer's hidden window (offline.js). As the wake listener's (wake/listener.html): this app's own scripts, the
+         speech engine's worker and WebAssembly from a blob: of its own (its bindings build functions with new Function, hence eval), and
+         no connections out. The models and the recording arrive from the main process as bytes, and only words go back. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'unsafe-eval' 'wasm-unsafe-eval'; worker-src blob:; connect-src blob: data:; media-src 'none'" />
+    <title>X0 Bot offline writer</title>
+  </head>
+  <body>
+    <script src="../../vendor/vosk/vosk.js"></script>
+    <script src="writer.js"></script>
+  </body>
+</html>
