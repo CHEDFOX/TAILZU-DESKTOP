@@ -1,0 +1,52 @@
+{
+  "name": "xode",
+  "displayName": "Xode",
+  "description": "Xode beside your code: ask about a selection, fix a problem, and approve the plan in the terminal.",
+  "version": "0.1.0",
+  "publisher": "xooteqlab",
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "homepage": "https://x0bot.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CHEDFOX/TAILZU-DESKTOP.git",
+    "directory": "vscode"
+  },
+  "icon": "icon.png",
+  "categories": ["AI", "Programming Languages", "Other"],
+  "keywords": ["ai", "agent", "code", "xode", "x0 bot"],
+  "engines": { "vscode": "^1.85.0" },
+  "main": "./src/extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false, "description": "Xode reads the project and runs git in it." },
+    "virtualWorkspaces": { "supported": false, "description": "Xode works in a folder on this computer." }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "xode.open", "title": "Open Xode", "category": "Xode", "icon": "$(comment-discussion)" },
+      { "command": "xode.ask", "title": "Ask Xode About This", "category": "Xode" },
+      { "command": "xode.fix", "title": "Fix With Xode", "category": "Xode" }
+    ],
+    "menus": {
+      "commandPalette": [{ "command": "xode.fix", "when": "false" }],
+      "editor/context": [{ "command": "xode.ask", "group": "1_xode", "when": "resourceScheme == file" }],
+      "explorer/context": [{ "command": "xode.ask", "group": "7_xode", "when": "resourceScheme == file" }]
+    },
+    "configuration": {
+      "title": "Xode",
+      "properties": {
+        "xode.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Where xode is on this computer. Empty: it is looked for."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "package": "npx --yes @vscode/vsce@3 package --no-dependencies --out xode.vsix"
+  }
+}

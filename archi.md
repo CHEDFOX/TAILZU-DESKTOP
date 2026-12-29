@@ -241,8 +241,12 @@ assets/                 fonts (OFL), tray and app icons
 build/                  electron-builder resources: icon.ico, entitlements, NSIS include, Store tiles
 docs/microsoft-store.md the Store listing
 .github/workflows/build.yml   installers for macOS, Windows and Linux; publishing on a manual run
+.github/workflows/xode-vscode.yml  the VS Code extension: tests on every push that touches it; the .vsix, and the stores, on a manual run
 .github/workflows/xode.yml    xode (cli/): tests on every push that touches it; publishing to npm on a manual run
 
+vscode/                 Xode in VS Code, its own extension (no dependencies): src/extension.js the button, "Ask Xode About This" and
+                        "Fix With Xode"; terminal.js the terminal that runs xode itself, words put at its prompt and never sent;
+                        find.js where xode is; words.js a file and its lines as xode names them; test/ with a stand-in for VS Code
 cli/                    xode: Xode in the terminal, its own npm package (no runtime dependencies; the backend repo's xode-cli doc)
                         `xode` in a project folder is the whole of it: sign-in inline, the folder's project, a welcome box,
                         the prompt; Ctrl+C twice (or /exit) leaves, and leaving never stops a job

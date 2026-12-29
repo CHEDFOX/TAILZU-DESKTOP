@@ -1,0 +1,3 @@
+Copyright X0 Bot. All rights reserved.
+
+This extension may be used with X0 Bot, under the terms at https://x0bot.com/terms.
