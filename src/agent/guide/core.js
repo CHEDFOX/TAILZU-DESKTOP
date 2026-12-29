@@ -2,7 +2,7 @@
 // the pill, and the marks it draws on the screen. This file holds what the
 // rest share (the page's elements, its clock, its state); placement.js,
 // card.js, ring.js, tether.js, peek.js, pen.js, frame.js, speech.js and
-// messages.js follow it. They are
+// messages.js, body.js and quiet.js follow it. They are
 // classic scripts sharing the page's global scope, loaded in that order.
 //
 // The main process says what to show (channel "guide", see agent.js and

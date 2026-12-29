@@ -102,10 +102,11 @@
   // "Hmm… let me see": generic, and the opposite of a conversation. Now only after a real wait (desktop.agent.hmmAfterMs), at most
   // once in desktop.agent.hmmEveryS, from a wider set (desktop.agent.hmms), never the same line twice running.
   let hmmTimer = null, hmmLastAt = 0, hmmLast = "";
+  let quiet = false;                       // a task from the phone is being done (surfaces/tasks): nothing is said of it here
   function stopHmm() { clearTimeout(hmmTimer); hmmTimer = null; }
   function hmmLater() {
     stopHmm();
-    if (!alive || !bool("desktop.agent.hmm", true) || !bool("desktop.guide.relayVoice", true)) return;
+    if (quiet || !alive || !bool("desktop.agent.hmm", true) || !bool("desktop.guide.relayVoice", true)) return;
     if (Date.now() - hmmLastAt < Math.max(0, num("desktop.agent.hmmEveryS", 90)) * 1000) return;
     const lines = String(str("desktop.agent.hmms", "[thoughtful] One sec…|[thoughtful] Right…|[curious] Ooh, good one…|[calm] Just a moment…|[thoughtful] Okay…|[curious] Interesting…|[curious] Ah…"))
       .split("|").map((x) => x.trim()).filter(Boolean);
@@ -134,6 +135,11 @@
       // Ask thinking with nothing said: a "hmm" in a moment. Anything else (answering, listening, gone) ends the wait.
       if (m.data.shown === false) { hush(); return; }
       if (m.data.state === "thinking") hmmLater(); else stopHmm();
+      return;
+    }
+    if (m.type === "note" && m.from === "surface:tasks" && m.data && typeof m.data.quiet === "boolean") {
+      quiet = m.data.quiet;
+      if (quiet) stopHmm();
       return;
     }
     if (m.type === "note" && m.from === "guide" && m.data) {
