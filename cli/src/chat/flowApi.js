@@ -14,8 +14,8 @@ function flowApi(client, projectId) {
     plan: (thread) => client.get(`${base}/plan?thread=${encodeURIComponent(thread)}`, long),
     /** Before the work: { answer, next, plan, changed, mockup? } */
     say: (thread, text, o = {}) => client.post(`${base}/say`, { thread, text }, { ...long, ...o }),
-    /** The plan's yes, by its version: { plan, job } */
-    approve: (thread, v) => client.post(`${base}/approve`, { thread, v }, long),
+    /** The plan's yes, by its version: { plan, job }. `from`: the commit the work starts at, when it is not the default branch's (work/startFrom.js). */
+    approve: (thread, v, from) => client.post(`${base}/approve`, { thread, v, ...(from ? { from } : {}) }, long),
     /** While the work goes on: { kind, say, plan?, affects?, artifact?, stop? } */
     work: (thread, text) => client.post(`${base}/work`, { thread, text }, long),
   };

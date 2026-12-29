@@ -365,7 +365,7 @@ test("! runs a command in the project's folder; its output goes in front of the 
     assert.strictEqual(r.code, 0, r.all);
     const [first, second] = says(t.server);
     const top = fs.realpathSync(t.home.work);
-    assert.strictEqual(first.body.text, `I ran: echo from-the-shell && git rev-parse --show-toplevel && exit 4\nexit 4\nfrom-the-shell\n${top}\n\nwhy does it end with 4?`);
+    assert.strictEqual(first.body.text, `why does it end with 4?\n\nI ran: echo from-the-shell && git rev-parse --show-toplevel && exit 4\nexit 4\nfrom-the-shell\n${top}`);
     assert.strictEqual(second.body.text, "and this one?", "sent once, with the next message only");
   } finally {
     await t.close();

@@ -140,7 +140,7 @@ test("xode doctor: the problems, each with what to do, exit 1", async () => {
     assert.strictEqual(r.code, 1, r.all);
     assert.match(r.stdout, /^problem Not signed in: run xode\.$/m);
     assert.match(r.stdout, /^ok {6}The server answers/m);
-    assert.match(r.stdout, /^problem This folder isn't a git repository: cd into your\n {8}project's folder\.$/m);
+    assert.match(r.stdout, /^problem This folder isn't on GitHub yet: run xode here and\n {8}it can put it there\.$/m);
     assert.match(r.stdout, /^ok {6}This computer isn't offered \(XODE_RUNNER=0\)$/m);
 
     const away = await runCli(["doctor"], { server: { url: "http://127.0.0.1:9" }, home, cwd: path.join(home.work) }).done;

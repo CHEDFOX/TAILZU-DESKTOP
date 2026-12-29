@@ -1,8 +1,11 @@
-// Which remote of the repository is the project's: origin; else the only one; else the person says which.
+// Which remote of the repository is the project's: the one xode made for it (publish.js); origin; else the only one; else the person
+// says which.
 
 "use strict";
 
 const { git } = require("../git/run");
+
+const XODE_REMOTE = "xode";
 
 /**
  * Resolves { name, url, urls } of the remote, or null when the repository has none. Throws a sentence when no remote was chosen.
@@ -14,7 +17,8 @@ async function chooseRemote(top, { input, out }) {
   const names = stdout.split("\n").map((s) => s.trim()).filter(Boolean);
   if (!names.length) return null;
   let name;
-  if (names.includes("origin")) name = "origin";
+  if (names.includes(XODE_REMOTE)) name = XODE_REMOTE;
+  else if (names.includes("origin")) name = "origin";
   else if (names.length === 1) name = names[0];
   else name = await ask(names, { input, out });
   const url = (await git(["remote", "get-url", name], { cwd: top, what: `read the address of ${name}` })).stdout.trim();
@@ -29,4 +33,4 @@ async function ask(names, { input, out }) {
   return names[i];
 }
 
-module.exports = { chooseRemote };
+module.exports = { chooseRemote, XODE_REMOTE };

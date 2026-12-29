@@ -1,7 +1,8 @@
 // xode, and xode "words": the session in this folder. Signs in first when nobody is (the code, a wait, then straight on),
 // finds the folder's project without a word unless something is wrong, shows the welcome box, and opens the prompt (with the
 // words as its first message, when given). While it is open this computer is offered for the project's work
-// (computer/host.js), unless --no-runner or XODE_RUNNER=0.
+// (computer/host.js), unless --no-runner or XODE_RUNNER=0. XODE_TYPED is what an editor puts at the prompt for the person to finish
+// (the VS Code extension, ../vscode).
 
 "use strict";
 
@@ -55,7 +56,7 @@ async function chat({ server, store, out, input, cwd, env, args, pollMs, deps = 
     input.setHistory(createHistory(project.top, env));
     input.setCompleter(createCompleter({ cwd: project.top, commands: NAMES }));
     return await runSession({
-      client, server, cwd: project.top, env, input, out, project, userId, first: args.message, fresh: args.fresh, pollMs, store,
+      client, server, cwd: project.top, env, input, out, project, userId, first: args.message, typed: env.XODE_TYPED, fresh: args.fresh, pollMs, store,
       computer: () => computer,
       onSignedIn: (tok) => { if (computer) { computer.stop(); computer = offer(tok); } },
     });

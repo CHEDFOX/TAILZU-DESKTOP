@@ -50,6 +50,15 @@ async function connectLink(client) {
   return "";
 }
 
+/** The link, and the browser on a yes. */
+async function showLink({ link, input, out, platform }) {
+  out.line(`  ${out.paint.bold(link)}`);
+  if (!input.interactive) return;
+  const a = await input.pick({ title: "Open it in your browser?", options: ["Yes", "No"] });
+  if (a === null) throw Object.assign(new Error("Cancelled."), { code: "cancelled" });
+  if (a === 0) openUrl(link, { platform }).then((ok) => { if (!ok) out.note("Couldn't open a browser: open the link above."); });
+}
+
 /**
  * Resolves the project once the repository is one of the person's Xode projects. `found`: { owner, repo, fullName }.
  * Throws a sentence when it can't be, or { code: "cancelled" } on Ctrl+C.
@@ -71,13 +80,29 @@ async function connectRepo({ client, found, input, out, pollMs = 1500, platform 
   const link = await connectLink(client);
   if (!link) throw new Error(`Connect ${shown} in X0 Bot first (Code, then add a project), then run xode again.`);
   out.line("Give Xode access to it on GitHub:");
-  out.line(`  ${out.paint.bold(link)}`);
-  if (input.interactive) {
-    const a = await input.pick({ title: "Open it in your browser?", options: ["Yes", "No"] });
-    if (a === null) throw Object.assign(new Error("Cancelled."), { code: "cancelled" });
-    if (a === 0) openUrl(link, { platform }).then((ok) => { if (!ok) out.note("Couldn't open a browser: open the link above."); });
-  }
+  await showLink({ link, input, out, platform });
 
+  return waitFor({
+    input, out, pollMs, waitMs, shown,
+    look: async (round, signal) => {
+      let projects = null;
+      try { projects = (await client.get("/v1/code/projects", { signal })).projects; } catch (err) {
+        if (err.code === "signed_out") throw err;
+      }
+      const p = matchProject(projects, found.fullName);
+      if (p) return p;
+      // Now that GitHub may let Xode see it, it is added here (asking GitHub less often than Xode).
+      const r = round % 4 === 0 ? await visibleRepo(client, found.fullName) : null;
+      return r ? addProject(client, r) : null;
+    },
+    done: (p) => `${p.fullName || shown} is connected.`,
+  });
+}
+
+/**
+ * Asks look(round, signal) until it finds something, for `waitMs` at most; Ctrl+C stops it. Resolves what it found, said with done(found).
+ */
+async function waitFor({ input, out, pollMs = 1500, waitMs = WAIT_MS, shown, look, done }) {
   out.note(`Waiting for ${shown} to show up in Xode… (Ctrl+C to stop)`);
   const ctl = new AbortController();
   const prev = input.onInterrupt((kind) => { if (kind === "ctrl-c") ctl.abort(); });
@@ -89,17 +114,8 @@ async function connectRepo({ client, found, input, out, pollMs = 1500, platform 
       await sleep(every, ctl.signal);
       if (ctl.signal.aborted) break;
       round += 1;
-      let projects = null;
-      try { projects = (await client.get("/v1/code/projects", { signal: ctl.signal })).projects; } catch (err) {
-        if (err.code === "signed_out") throw err;
-      }
-      const p = matchProject(projects, found.fullName);
-      if (p) { out.good(`${p.fullName || shown} is connected.`); return p; }
-      // Now that GitHub may let Xode see it, it is added here (asking GitHub less often than Xode).
-      if (round % 4 === 0) {
-        const r = await visibleRepo(client, found.fullName);
-        if (r) { const added = await addProject(client, r); out.good(`${added.fullName || shown} is connected.`); return added; }
-      }
+      const it = await look(round, ctl.signal);
+      if (it) { out.good(done(it)); return it; }
     }
   } finally {
     input.onInterrupt(prev);
@@ -108,4 +124,4 @@ async function connectRepo({ client, found, input, out, pollMs = 1500, platform 
   throw new Error(`${shown} didn't show up in Xode within ${Math.round(waitMs / 60_000)} minutes. Run xode again once it's connected.`);
 }
 
-module.exports = { connectRepo, connectLink, matchProject };
+module.exports = { connectRepo, connectLink, matchProject, addProject, showLink, waitFor };

@@ -266,7 +266,8 @@ cli/src/chat/session.js one session: talk (/say), the plan's picker (/approve), 
 cli/src/chat/controls.js       what Ctrl+C, Ctrl+D and Esc mean: cancel what is in flight, Esc twice stops a job, Ctrl+C
                                twice leaves
 cli/src/chat/slash.js   the "/" commands and their list (/localize goes to Xode as typed); cli/src/chat/shell.js: "!" commands, their output kept for the next
-                        message; cli/src/chat/diff.js: /diff, the last work branch against the default branch
+                        message; cli/src/chat/diff.js: /diff, the last work branch against the default branch, or the copy it started
+                        from; cli/src/chat/folderNote.js: what is here and not on GitHub, told to Xode with a message
 cli/src/chat/follow.js  a job to its end, quietly: "● Build" per stage, dim activity lines, the status line; live.js: the job's
                         room, else polling; needs.js: its questions and yeses as pickers
 cli/src/chat/           flowApi.js, jobsApi.js: the routes; gate.js: the project's first read; stages.js, activity.js: progress
@@ -277,7 +278,14 @@ cli/src/project/resolve.js     which project: a flag, XODE_PROJECT, or the folde
 cli/src/project/remote.js      which remote: origin, the only one, or the person picks
 cli/src/project/remoteUrl.js   a remote's address read: which GitHub repository, if any
 cli/src/project/connect.js     a repository not connected yet: the app's connect link, then a wait until it is a project
+cli/src/project/publish.js     a folder that isn't on GitHub: put there as a private repository on a yes (git, a first commit, a
+                               remote, a push); keys and big files stay; a remote somewhere else is kept, ours is named "xode"
+cli/src/work/startFrom.js      where a plan's work starts: asked when the folder holds what the default branch doesn't
+cli/src/work/copy.js           the folder as one commit on top of what GitHub has, built beside it (nothing in it is touched), sent to
+                               a branch of its own that is taken away once the job has its branch
 cli/src/work/afterJob.js       after a job: its branch into the folder, its pull request, both kept for /status and /diff
+cli/src/work/bringOnTop.js     the work of a job that started from a copy: Xode's changes on top of the folder's, uncommitted, all or
+                               nothing
 cli/src/work/bringBack.js      the work branch into the folder: left alone with uncommitted changes, a fast-forward on the
                                branch, else the branch made and switched to; then git's diff --stat
 cli/src/computer/host.js       this computer for Xode while xode is open: src/runner run headless, the folder's project only,
@@ -299,6 +307,7 @@ cli/src/ui/statusBar.js the spinner, the stage, the time and "esc to stop"; cli/
 cli/src/ui/             term, paint, wrap, markdown, refs (file:line), box, plan, progress, out
 cli/src/upkeep/updateCheck.js  a newer xode on npm: asked at most once a day in the background (~/.config/xode/update.json)
 cli/src/util/           atomicWrite, sleep, which, shortPath (~ for home)
+cli/src/util/keep.js    what never leaves the computer with a copy: files named like keys, a key in a text, files over 5 MB
 cli/src/util/open.js    a link in the browser, with the platform's opener and no shell
 cli/scripts/bundle-runner.js  npm prepack: src/runner's runtime files (followed from index.js) into cli/runner/
 cli/test/               node --test against fakeServer.js (runCli.js runs the real binary in a real clone; keys through a pipe
@@ -310,6 +319,8 @@ cli/test/look.test.js   60 and 76 columns: boxes, the welcome, the status line r
 cli/test/prompt.test.js the prompt's parts on their own, and the update check
 cli/test/upkeep.test.js xode -p, doctor and update
 cli/test/folder.test.js the folder's project, a repository not connected yet, and the branch coming back
+cli/test/copy.test.js   a job that starts from the folder: the copy, what stays, and the way back
+cli/test/publish.test.js  a folder that isn't on GitHub, put there on a yes
 cli/test/computer.test.js  the runner headless, for one project, shut down at the end; the packed copy
 cli/dev/demo-server.js  the fake server with a slow, realistic script, and a project folder whose work branch comes back
 ```

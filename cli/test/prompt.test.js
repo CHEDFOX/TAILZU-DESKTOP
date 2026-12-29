@@ -26,6 +26,9 @@ const { createControls } = require("../src/chat/controls");
 const { startUpdateCheck, newer } = require("../src/upkeep/updateCheck");
 const { TEXT: HELP } = require("../src/commands/help");
 const { play } = require("./screen");
+const { createFakeServer } = require("./fakeServer");
+const { runCli, tempHome } = require("./runCli");
+const { createFileStore } = require("../src/auth/fileStore");
 
 const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `xode-${name}-`));
 
@@ -301,7 +304,7 @@ test("! commands: output kept, the exit code, and what goes in front of the next
     assert.strictEqual(long.shown.length, 200);
     assert.strictEqual(long.hidden, 100);
     assert.strictEqual(long.attachment.split("\n").length, 62);
-    assert.strictEqual(withAttachments("why?", ["I ran: x\nexit 0"]), "I ran: x\nexit 0\n\nwhy?");
+    assert.strictEqual(withAttachments("why?", ["I ran: x\nexit 0"]), "why?\n\nI ran: x\nexit 0");
     assert.strictEqual(withAttachments("why?", []), "why?");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -341,5 +344,31 @@ test("update check: once a day, cached, said once a day, and off by XODE_NO_UPDA
     assert.ok(newer("0.10.0", "0.9.9") && !newer("0.1.0", "0.1.0") && newer("1.0.0", "1.0.0-rc.1") && !newer("x", "0.1.0"));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const TYPED = "xdt_fake_prompt_test_token_abcdefghi";
+
+test("words an editor put at the prompt wait there: nothing is sent until Enter", async () => {
+  const server = await createFakeServer();
+  const home = tempHome();
+  try {
+    server.addToken(TYPED);
+    await createFileStore({ XDG_CONFIG_HOME: home.config }).set(new URL(server.url).host, TYPED);
+    const run = runCli([], { server, home, env: { XODE_KEYS: "1", XODE_TTY: "1", COLUMNS: "80", XODE_RUNNER: "0", XODE_TYPED: "Look at @src/cart/total.ts:2-3:\n\x1b[31m " } });
+    await run.waitFor("@src/cart/total.ts:2-3:");
+    await new Promise((r) => setTimeout(r, 200));
+    assert.ok(!server.calls.some((c) => c.path.endsWith("/say")));
+    run.keys("why?\r");
+    await run.waitFor("Start this plan?");
+    assert.strictEqual(server.calls.find((c) => c.path.endsWith("/say")).body.text, "Look at @src/cart/total.ts:2-3: [31m why?");
+    run.keys("\x1b");
+    await new Promise((r) => setTimeout(r, 200));
+    run.keys("\x04\x04");
+    run.end();
+    await run.done;
+  } finally {
+    await server.close();
+    home.cleanup();
   }
 });

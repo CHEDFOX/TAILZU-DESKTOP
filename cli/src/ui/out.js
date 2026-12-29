@@ -8,6 +8,7 @@ const { termOf } = require("./term");
 const { boxLines } = require("./box");
 const { planLines } = require("./plan");
 const { stageLine, activityLine } = require("./progress");
+const { wrapLine } = require("./wrap");
 const { redact } = require("../api/redact");
 
 // eslint-disable-next-line no-control-regex
@@ -23,21 +24,28 @@ function createOut({ stdout = process.stdout, stderr = process.stderr, env = pro
   // rename the window, write to the clipboard or hide what a line says.
   const write = (raw, stream = stdout) => { const text = plainEscapes(raw); return input ? input.print(text, stream) : stream.write(text + "\n"); };
   const view = { term, paint };
+  /** A sentence, broken between words on a terminal. A command or a list (it starts with a space), a link and a painted line stay whole. */
+  const say = (text, style = (s) => s) => {
+    const t = String(text);
+    const W = term.width();
+    const whole = !term.tty || /^\s/.test(t) || /[\n\u001b]/.test(t) || t.split(" ").some((w) => w.length > W);
+    for (const l of whole ? [t] : wrapLine(t, W)) write(style(l));
+  };
 
   return {
     term,
     paint,
     /** Prints through the input layer from now on. */
     attach(i) { input = i; },
-    line(text = "") { write(text); },
+    line(text = "") { say(text); },
     lines(list) { for (const l of list) write(l); },
     box(text, title) { for (const l of boxLines(text, { title, ...view })) write(l); },
     plan(plan, o = {}) { for (const l of planLines(plan, { ...view, ...o })) write(l); },
     stage(i) { write(stageLine(i, view)); },
     activity(text) { write(activityLine(text, view)); },
-    note(text) { write(paint.dim(text)); },
-    good(text) { write(paint.green(text)); },
-    warn(text) { write(paint.yellow(text)); },
+    note(text) { say(text, paint.dim); },
+    good(text) { say(text, paint.green); },
+    warn(text) { say(text, paint.yellow); },
     /** An error, on stderr, with any secret taken out. */
     error(text) { write(paint.red(redact(text)), stderr); },
   };

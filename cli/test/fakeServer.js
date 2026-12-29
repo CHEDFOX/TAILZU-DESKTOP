@@ -235,6 +235,12 @@ function createFakeServer(opts = {}) {
     }
     if (req.method === "GET" && p === "/v1/code/github") return send(res, 200, o.github);
     if (req.method === "POST" && p === "/v1/code/github/connect") return send(res, 200, { installUrl: o.installUrl });
+    // "Make a repo": GitHub's page, where the person says yes. o.onNewRepo(name) is that yes: it makes the repository, and the project shows up.
+    if (req.method === "POST" && p === "/v1/code/repos/new") {
+      if (o.onNewRepo) setTimeout(() => { o.projects.push({ id: PROJECT_ID, repoId: 9, defaultBranch: "main", private: true, ...o.onNewRepo(body.name) }); }, 60);
+      return send(res, 200, { url: "https://github.com/login/oauth/authorize?state=signed-state", name: body.name });
+    }
+    if (req.method === "POST" && /^\/v1\/code\/projects\/[^/]+\/brain$/.test(p)) return send(res, 202, { status: "building" });
     if (req.method === "GET" && p === "/v1/code/repos") return send(res, 200, { repos: o.repos, truncated: false });
 
     // The runner's side: a ticket for the presence socket, and the older heartbeat.
@@ -287,6 +293,8 @@ function createFakeServer(opts = {}) {
         if (t.plan.status !== "proposed") { const j = jobOf(); return send(res, 200, { plan: t.plan, job: j ? jobView(j) : null }); }
         const running = jobOf();
         const j = running && !["done", "failed", "cancelled"].includes(running.state) ? running : makeJob(project, t.plan.goal);
+        // The job's branch is made from where the work starts, as the server makes it.
+        if (o.onStart && j !== running) o.onStart(body.from || "");
         t.plan = { ...t.plan, status: "working", jobId: j.id, at: now() };
         return send(res, 200, { plan: t.plan, job: jobView(j) });
       }

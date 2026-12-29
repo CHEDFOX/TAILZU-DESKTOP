@@ -25,7 +25,8 @@ function tempHome(o = {}) {
   return { root, config, work: repos.work, plain, repos, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
-function runCli(args, { server, home, env = {}, cwd } = {}) {
+/** o.ended: nobody is there to type. */
+function runCli(args, { server, home, env = {}, cwd, ended = false } = {}) {
   const child = spawn(process.execPath, [BIN, ...args], {
     cwd: cwd || home.work,
     env: {
@@ -34,6 +35,7 @@ function runCli(args, { server, home, env = {}, cwd } = {}) {
     },
     stdio: ["pipe", "pipe", "pipe"],
   });
+  if (ended) child.stdin.end();
   let stdout = "";
   let stderr = "";
   let all = "";

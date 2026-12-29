@@ -47,10 +47,10 @@ test("remote addresses: every common GitHub form, and others told apart", () => 
   assert.strictEqual(parseRemote(""), null);
 });
 
-test("outside a git repository: refused in one sentence, exit 2", async () => {
+test("outside a git repository, with nobody to answer: refused in one sentence, exit 2", async () => {
   const t = await setup();
   try {
-    const r = await runCli(["fix the cart rounding"], { server: t.server, home: t.home, cwd: t.home.plain }).done;
+    const r = await runCli(["-p", "fix the cart rounding"], { server: t.server, home: t.home, cwd: t.home.plain, ended: true }).done;
     assert.strictEqual(r.code, 2, r.all);
     assert.strictEqual(r.stderr.trim(), "This isn't a git repository: run xode inside your project's folder.");
     assert.ok(!t.server.calls.some((c) => c.path.startsWith("/v1/bots/code/")));
@@ -63,9 +63,10 @@ test("a remote that isn't GitHub: refused in one sentence", async () => {
   const t = await setup();
   try {
     git(t.home.work, "remote", "set-url", "origin", "git@gitlab.com:ana/storefront.git");
-    const r = await runCli(["fix the cart rounding"], { server: t.server, home: t.home }).done;
+    const r = await runCli(["fix the cart rounding"], { server: t.server, home: t.home, ended: true }).done;
     assert.strictEqual(r.code, 2, r.all);
     assert.strictEqual(r.stderr.trim(), "This repository's remote isn't on GitHub: Xode works with GitHub repositories.");
+    assert.ok(!t.server.calls.some((c) => c.path === "/v1/code/repos/new"), "nothing is made without a yes");
   } finally {
     await t.close();
   }

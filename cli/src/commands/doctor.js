@@ -9,6 +9,7 @@ const { hostOf } = require("../config");
 const { git, topOf } = require("../git/run");
 const { parseRemote } = require("../project/remoteUrl");
 const { matchProject } = require("../project/connect");
+const { XODE_REMOTE } = require("../project/remote");
 const { loadCreateRunner } = require("../computer/load");
 const { wrapLine } = require("../ui/wrap");
 
@@ -18,11 +19,11 @@ const MIN_NODE = 20;
 async function folderRepo(cwd) {
   let top;
   try { top = await topOf(cwd); } catch { return { problem: "No git, so this folder's project can't be read." }; }
-  if (!top) return { problem: "This folder isn't a git repository: cd into your project's folder." };
+  if (!top) return { problem: "This folder isn't on GitHub yet: run xode here and it can put it there." };
   let names = [];
   try { names = (await git(["remote"], { cwd: top })).stdout.split("\n").map((s) => s.trim()).filter(Boolean); } catch { /* none */ }
-  if (!names.length) return { problem: "This repository has no remote: push it to GitHub first." };
-  const name = names.includes("origin") ? "origin" : names.length === 1 ? names[0] : "";
+  if (!names.length) return { problem: "This repository has no remote: run xode here and it can put it on GitHub." };
+  const name = names.includes(XODE_REMOTE) ? XODE_REMOTE : names.includes("origin") ? "origin" : names.length === 1 ? names[0] : "";
   if (!name) return { ok: "This repository has several remotes: xode will ask which is the project's." };
   // The address as git uses it and as it is written (a url.*.insteadOf can stand between them), as project/remote.js reads it.
   const urls = [];
@@ -32,7 +33,7 @@ async function folderRepo(cwd) {
   const read = urls.map(parseRemote);
   const r = read.find((x) => x && !x.notGithub) || read.find(Boolean);
   if (!r) return { problem: `xode can't read the address of ${name}.` };
-  if (r.notGithub) return { problem: "This repository's remote isn't on GitHub: Xode works with GitHub repositories." };
+  if (r.notGithub) return { problem: "This repository's remote isn't on GitHub: run xode here and it can put a copy there." };
   return { found: r };
 }
 

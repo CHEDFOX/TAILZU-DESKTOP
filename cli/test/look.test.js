@@ -95,6 +95,8 @@ test("a whole session through a pipe, drawn for 60 columns: boxes in width, and 
       const run = runCli(["--new", "fix the cart rounding"], { server: t.server, home: t.home, env });
       await run.waitFor("Start this plan?");
       run.type("1");
+      // The first round left the folder on Xode's branch: the second starts from main again.
+      if (env.NO_COLOR) { await run.waitFor("Start from this folder?"); run.type("2"); }
       await run.waitFor("Xode asks");
       run.type("1");
       await run.waitFor("Pull request:");
