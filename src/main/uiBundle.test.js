@@ -340,6 +340,6 @@ test("a bundle names tailzuGuide.pageQueryOk only for apps that all have it: an 
   const all = ["tailzuGuide.pageQueryOk", "tailzuGuide.companionShape", "tailzuGuide.onGuide"];
   const files = new Map([["src/agent/guide/core.js", Buffer.from("tailzuGuide bridge.pageQueryOk bridge.companionShape bridge.onGuide")]]);
   assert.deepStrictEqual(usedBridge(all, files, "0.4.9"), ["tailzuGuide.onGuide"]);
-  assert.deepStrictEqual(usedBridge(all, files, "0.4.1464"), ["tailzuGuide.onGuide"]);
-  assert.deepStrictEqual(usedBridge(all, files, "0.4.1470"), ["tailzuGuide.pageQueryOk", "tailzuGuide.onGuide"]);
+  assert.deepStrictEqual(usedBridge(all, files, "0.4.1473"), ["tailzuGuide.onGuide"]);
+  assert.deepStrictEqual(usedBridge(all, files, "0.4.1474"), ["tailzuGuide.pageQueryOk", "tailzuGuide.onGuide"]);
 });
