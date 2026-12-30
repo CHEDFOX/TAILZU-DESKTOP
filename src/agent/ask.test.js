@@ -3739,7 +3739,7 @@ test("a Do it card is answered by saying yes: the microphone opens once it has b
   assert.strictEqual(h.actions[0][0], "press");
 });
 
-test("saying no to a Do it card leaves it; anything that is not an answer leaves the card waiting for its buttons", async () => {
+test("saying no to a Do it card leaves it; anything that is neither yes nor no does nothing, and goes to the server as their words", async () => {
   const no = harness({ steps: RISKY, knobs: { "desktop.agent.thread": false } });
   await no.ask.tap();
   no.ask.audioIn({ session: no.lastSession(), data: new Uint8Array([1]).buffer, text: "send it" });
@@ -3752,11 +3752,11 @@ test("saying no to a Do it card leaves it; anything that is not an answer leaves
   await other.ask.tap();
   other.ask.audioIn({ session: other.lastSession(), data: new Uint8Array([1]).buffer, text: "send it" });
   await until(() => other.starts() === 2);
-  other.ask.audioIn({ session: other.lastSession(), data: new Uint8Array([1]).buffer, text: "what's the weather like today" });
-  await sleep(600);
-  assert.deepStrictEqual(other.actions, []);
-  other.ipc.emit("guide:confirm", { sender: other.windows[0].webContents }, true);
-  await until(() => other.actions.length === 1);
+  const asked = other.requests.length;
+  other.ask.audioIn({ session: other.lastSession(), data: new Uint8Array([1]).buffer, text: "yes but send it to Dev instead" });
+  await until(() => other.requests.length > asked);
+  assert.ok(JSON.stringify(other.requests.at(-1)).includes("yes but send it to Dev instead"));
+  assert.deepStrictEqual(other.actions, [], "nothing was pressed on the strength of it");
 });
 
 test("a connected app's card: no is its Deny, out loud", async () => {

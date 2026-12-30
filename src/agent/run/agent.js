@@ -289,10 +289,10 @@ function createAgent(deps) {
   /** THE SERVER'S FLOW INSTRUCTIONS (the `flow` event, v1): obeyed when it sends them, unless this is off. */
   const flowOn = () => bool("desktop.agent.serverFlow", true);
   /** WHETHER THEIR QUESTION NEEDS A LOOK IS THE SERVER'S TO SAY (its flow, and its planner): step 0 is the words, and it asks for a clip
-   *  or a picture. The word rules here (clipWanted, isVisualQuestion) are for a server that does not speak flow, which its first answer
-   *  tells; until then it is taken to (desktop.agent.flowFirst). */
+   *  or a picture. The word rules here (clipWanted, isVisualQuestion) are for a server that does not speak flow. One that does says so
+   *  before the first question, in what the app starts with (desktop.agent.flowFirst), and by every answer after. */
   let speaksFlow = null;
-  const serverDecides = () => flowOn() && (speaksFlow === null ? bool("desktop.agent.flowFirst", true) : speaksFlow);
+  const serverDecides = () => flowOn() && (speaksFlow === null ? bool("desktop.agent.flowFirst", false) : speaksFlow);
   /** History the server takes, oldest first. Older turns fall off the front. */
   const historyMax = () => Math.max(1, Math.round(num("desktop.agent.historyMax", 16)));
   /**
@@ -569,14 +569,15 @@ function createAgent(deps) {
 
   /** refusal() for a look: its window's title, with the tree's app name when
    *  there is one. The picture is of a window too, and a refused one's
-   *  picture is no more to be read than its tree. */
+   *  picture is no more to be read than its tree. A look of some other
+   *  window than the tree's is of an app nobody named. */
   function lookRefusal(look, snap) {
     if (!look || look.ok !== true) return "";
     const title = str(look.window && look.window.title).slice(0, 200);
     if (!title) return "";
     const name = snap && snap.ok === true && snap.app && snap.app.name ? str(snap.app.name) : "";
     if (frontApp.isPrivate(title) && !privateOk()) return "private";
-    if (isSensitive(name, title)) return "sensitive";
+    if (isSensitive(name, title) || (titleOf(snap) !== title && isSensitive("", title))) return "sensitive";
     return "";
   }
 

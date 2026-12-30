@@ -190,6 +190,18 @@ test("Windows: a Store app is named by the app in its frame, not by the frame's 
   assert.ok(PS.indexOf("CoreWindow") < PS.indexOf("$name = $p.ProcessName"));
 });
 
+test("a window is a bank's by whose it is, not by a word in it; where only the title is known and it could be one, it is taken to be", () => {
+  const { sensitiveWindow } = require("./frontApp.js");
+  for (const [app, title] of [
+    ["Google Chrome", "Chase Online - Accounts"], ["Google Chrome", "HDFC Bank - Login - Google Chrome"], ["Safari", "Patient portal - MyClinic"],
+    ["Safari", "netbanking.hdfcbank.com"], ["", "Chase Online - Accounts"], ["1Password", "All items"],
+  ]) assert.ok(sensitiveWindow(app, title), `${app} | ${title}`);
+  for (const [app, title] of [
+    ["Google Chrome", "Wallet for men - Amazon.in - Google Chrome"], ["Google Chrome", "Health benefits of tea - Google Search"],
+    ["Spotify", "Chase Atlantic - Swim"], ["Google Chrome", "How to open a bank account - Quora"], ["Slack", "general"],
+  ]) assert.ok(!sensitiveWindow(app, title), `${app} | ${title}`);
+});
+
 test("a money or health app is treated as sensitive, by name or title", () => {
   assert.ok(looksSensitive("Chase"));
   assert.ok(looksSensitive("Chrome: HDFC Bank"));

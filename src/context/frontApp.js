@@ -129,7 +129,10 @@ function looksSensitive(label) {
 /** Of those words, the ones that are a bank's, a wallet's or a clinic's own name wherever they stand as a name… */
 const OWN_NAME = /\b(?:bank|banking|netbanking|wells\s*fargo|citibank|barclays|hsbc|lloyds|santander|hdfc|icici|kotak|sbi|paytm|phonepe|gpay|google\s*pay|venmo|zelle|cash\s*app|revolut|monzo|coinbase|binance|metamask|robinhood|schwab|paypal|1password|bitwarden|lastpass|dashlane|irs|hmrc|clinic|hospital)\b/i;
 /** …and the ones that are only when nothing else is said with them: "Chase", but not "Chase Atlantic". */
-const NAME_ALONE = /^(?:chase|citi|axis|wise|fidelity|keeper|authenticator|stripe)$/i;
+const NAME_ALONE = /^(?:chase|citi|axis|wise|fidelity|keeper|authenticator|stripe|patient\s+portal)$/i;
+/** On a web page such a name with more said after it may be the bank's own page ("Chase Online"). Only the address could tell, and a title has
+ *  none, so it is taken to be one: a page not read costs a question, a bank's page read cannot be taken back. */
+const MAYBE_NAME = /^(?:chase|citi|axis|wise|fidelity|keeper|authenticator|stripe)\b/i;
 /** Written as a name is ("HDFC Bank", "Welcome to SBI"), not as a sentence ("How to open a bank account"). */
 const nameLike = (p) => { const w = p.split(/\s+/); return w.length <= 6 && w.every((x) => /^(?:[\p{Lu}\p{N}]|(?:of|the|and|to|&)$)/u.test(x)); };
 const IS_HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
@@ -158,7 +161,7 @@ function sensitiveWindow(app, title) {
   const parts = titleParts(t, escRe(rawName(name)));
   // An app that is known and is no browser has no site: its title is a document's, a song's, a chat's.
   const paged = !name || FRAME_HOST.test(name) || BROWSERS.test(rawName(name).split(":")[0]) || BROWSERS.test(name);
-  return parts.some((p, i) => (paged && i === parts.length - 1 && looksSensitive(p)) || sensitiveSite(p) || NAME_ALONE.test(p)
+  return parts.some((p, i) => (paged && ((i === parts.length - 1 && looksSensitive(p)) || (MAYBE_NAME.test(p) && nameLike(p)))) || sensitiveSite(p) || NAME_ALONE.test(p)
     || p.split(/\s*:\s+/).some((x) => nameLike(x) && OWN_NAME.test(x)));
 }
 

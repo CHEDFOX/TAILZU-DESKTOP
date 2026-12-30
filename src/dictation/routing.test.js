@@ -410,7 +410,7 @@ const said = (h, sid, words, field) => {
 };
 
 test("brain: every session's words are held for it, even with a text box in front", async () => {
-  const h = rig({ decide: () => ({ do: "write", sure: 0.95, by: "model" }) });
+  const h = rig({ decide: () => ({ do: "write", sure: 0.95, by: "model" }), knobs: { "desktop.route.brainEarly": false } });
   h.r.start(1, {});
   h.r.target(1, { label: "WhatsApp" });
   h.r.field(1, BOX);
@@ -418,6 +418,18 @@ test("brain: every session's words are held for it, even with a text box in fron
   assert.strictEqual(h.r.end(1, { text: "be there in ten.", heard: "be there in ten" }, true), "routed");
   await settle();
   assert.deepStrictEqual(h.did, [["decide", "running late be there in ten", 0], ["type", 1, ["Running late,", "be there in ten."]]]);
+});
+
+test("brain: a long one is asked about at its first pause: writing goes in there and then, and the rest as it comes; anything else is held", async () => {
+  const start = (dec) => { const h = rig({ decide: () => dec }); h.r.start(1, {}); h.r.target(1, { label: "WhatsApp" }); h.r.field(1, BOX); h.r.chunk(1, { text: "Running late,", heard: "running late" }); return h; };
+  const w = start({ do: "write", sure: 0.95, by: "model" });
+  await settle();
+  assert.deepStrictEqual(w.did, [["decide", "running late", 0], ["type", 1, ["Running late,"]]]);
+  assert.strictEqual(w.r.chunk(1, { text: "be there in ten.", heard: "be there in ten" }), "type");
+  const t = start({ do: "send", goal: "Tell Riya I am late", to: "Riya", risk: "send", sure: 0.9, by: "model", missing: [] });
+  await settle();
+  assert.deepStrictEqual(t.did.filter((x) => x[0] === "type"), []);
+  assert.strictEqual(t.r.chunk(1, { text: "tell her.", heard: "tell her" }), "hold");
 });
 
 test("brain: off unless the server turns it on (desktop.route.brain): the lists decide, typed as it comes", async () => {
@@ -468,7 +480,7 @@ test("brain: a message to send goes to Ask, trusted, with the goal made whole", 
   const h = rig({ decide: () => ({ do: "send", goal: "Tell Riya the mockups are ready", to: "Riya", risk: "send", sure: 0.9, by: "model", missing: [] }) });
   assert.strictEqual(said(h, 1, "tell Riya the mockups are ready", null), "routed");
   await settle();
-  assert.deepStrictEqual(h.did.find((x) => x[0] === "ask"), ["ask", "Tell Riya the mockups are ready", { trusted: true }]);
+  assert.deepStrictEqual(h.did.find((x) => x[0] === "ask"), ["ask", "Tell Riya the mockups are ready", { trusted: true, sends: true }]);
   assert.deepStrictEqual(h.lastPill(), ["routed", { label: "Sending", alt: "Type it instead" }]);
 });
 
@@ -708,12 +720,14 @@ test("add this answered after the next dictation began: said in a notification, 
 test("the brain says whether the words point at the screen: its word over the word list's", async () => {
   const no = rig({ addThis: {}, decide: () => ({ do: "bot", goal: "Add this to my plan", bot: { slug: "plan", name: "Nudj" }, seen: false, sure: 0.9 }) });
   no.r.start(1, {});
+  no.r.target(1, { label: "Mail" });
   no.r.field(1, null);
   no.r.end(1, { text: "Add this to my plan.", heard: "add this to my plan" }, true);
   await settle();
   assert.ok(!no.did.some((x) => x[0] === "read"));
   const yes = rig({ addThis: {}, decide: () => ({ do: "bot", goal: "Put the dentist on Friday", bot: { slug: "plan", name: "Nudj" }, seen: true, sure: 0.9 }) });
   yes.r.start(1, {});
+  yes.r.target(1, { label: "Mail" });
   yes.r.field(1, null);
   yes.r.end(1, { text: "Put the dentist on Friday.", heard: "put the dentist on friday" }, true);
   await settle();

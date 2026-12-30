@@ -142,12 +142,15 @@ const SCREEN = [
 
 test("match: a question that names one thing is a show, with its id, label and how sure", () => {
   const m = match("Hey X0, where's export?", SCREEN);
-  assert.deepStrictEqual(Object.keys(m).sort(), ["id", "intent", "label", "margin", "score"]);
+  assert.deepStrictEqual(Object.keys(m).sort(), ["id", "intent", "label", "margin", "plain", "score"]);
   assert.strictEqual(m.id, "e1");
   assert.strictEqual(m.label, "Export");
   assert.strictEqual(m.intent, "show");
   assert.strictEqual(m.score, 1);
   assert.ok(m.margin >= 0.2);
+  assert.strictEqual(m.plain, true);
+  // The label answers only "where is it", of the very thing: asked for in any other words, what they want is the model's to read.
+  for (const q of ["find export", "show me the export", "where's the export settings"]) assert.ok(!(match(q, SCREEN) || {}).plain, q);
 });
 
 test("match: an order to press is a do; the lines read off a picture match too", () => {
