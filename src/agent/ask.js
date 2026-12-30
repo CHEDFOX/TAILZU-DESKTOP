@@ -1590,6 +1590,8 @@ function createAsk(ctx) {
   // Handed in by the tests, which watch what the run is told; agent.js's own
   // otherwise.
   const agent = (ctx.createAgent || agentCore.createAgent)({
+    // Whether the window in front is a phone's screen: worked by looking (run/agent.js handsOn).
+    shows: ctx.shows,
     driver,
     guide,
     post: agentCore.makePost({ baseUrl: ctx.baseUrl, token: ctx.token, fetch: ctx.fetch || ((...a) => fetch(...a)) }),

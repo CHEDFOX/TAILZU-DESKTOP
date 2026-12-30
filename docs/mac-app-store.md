@@ -58,6 +58,7 @@ to the branch `mac-store`.
 | Feature | Why |
 | --- | --- |
 | **Xode on this computer** (the runner) | It runs the server's commands in a shell. Inside the sandbox a shell has none of the person's tools or folders, and Review 2.5.2 refuses an app that runs code it was sent. Xode in the cloud is unaffected. |
+| **An Android phone on this computer** | It runs Google's `adb`, a program fetched once: 2.5.2 again, and the sandbox. The iPhone half stays: it only opens Apple's iPhone Mirroring. |
 
 ### Does not work yet
 

@@ -141,7 +141,9 @@ const PAGE_OUTLINE_MAX = 200;
 const TERMINAL = new Set(["action", "ask", "done", "error", "look", "approve", "device", "handover"]);
 const ACTION_KINDS = new Set(["press", "set", "type", "key", "scroll", "focus", "open", "click", "drag", "system"]);
 /** Apps worked by looking, whatever their screen list says (desktop.agent.handsApps): they draw their own controls. */
-const HANDS_APPS = ["Lightroom", "DaVinci Resolve", "Resolve", "Photoshop", "Premiere", "After Effects", "Illustrator", "Final Cut", "Blender", "Figma", "CapCut", "Canva"];
+const HANDS_APPS = ["Lightroom", "DaVinci Resolve", "Resolve", "Photoshop", "Premiere", "After Effects", "Illustrator", "Final Cut", "Blender", "Figma", "CapCut", "Canva",
+  // An iPhone, on a Mac: Apple's window is a picture of it, with nothing in it listed.
+  "iPhone Mirroring"];
 /** Roles that are no control to work an app with, and the window's own buttons, for counting what an app lists (handsOn). */
 const NOT_CONTROLS = /^(?:menu|menubar|menuitem|text|heading|image|group|pane|window|static|label|separator|toolbar|statusbar|scrollbar|titlebar)$/i;
 const TITLE_BAR = /^(?:minimi[sz]e|maximi[sz]e|restore( down)?|close|system)$/i;
@@ -221,6 +223,7 @@ function pressMayHaveHappened(r) {
  * @param {"mac"|"win"} [deps.platform]
  * @param {() => number} [deps.now]
  * @param {(line: string) => void} [deps.log]
+ * @param {(title: string) => boolean} [deps.shows]  whether the window of that title shows another device's screen (phone/phone.js)
  * @param {(appName: string) => boolean} [deps.sensitive]  defaults to frontApp.looksSensitive
  * @param {string|(() => string)} [deps.language]
  * @param {(look: object, frame: number[]) => {mime: string, data: Buffer, frame?: number[]}|Promise<{mime: string, data: Buffer, frame?: number[]}|null>|null} [deps.crop]
@@ -1996,6 +1999,8 @@ function createAgent(deps) {
     // Once a run has seen to act, it goes on seeing; and a task of more than one step sees from its second, in any app
     // (desktop.agent.handsEverywhere): like a person at the computer, it looks at what its last step did before the next.
     if (run.hands) return true;
+    // A phone's screen in a window of ours: a picture, whatever buttons are round it.
+    if (typeof d.shows === "function" && d.shows(titleOf(run.snapshot))) return true;
     if (run.mode === "do" && run.step > 0 && bool("desktop.agent.handsEverywhere", true)) return true;
     const app = squash(appLabel(run)).toLowerCase();
     const named = list("desktop.agent.handsApps", HANDS_APPS).some((n) => typeof n === "string" && n.trim() && app.includes(n.trim().toLowerCase()));

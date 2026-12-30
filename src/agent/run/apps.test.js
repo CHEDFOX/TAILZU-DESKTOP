@@ -8,6 +8,7 @@ test("an app is tried by the name said, then by what it is installed as, per pla
   assert.deepStrictEqual(appCandidates("file explorer", "win"), ["file explorer", "Explorer"]);
   assert.deepStrictEqual(appCandidates("settings", "mac").slice(1), ["System Settings", "System Preferences"]);
   assert.deepStrictEqual(appCandidates("Slack app", "win"), ["Slack"]);
+  assert.deepStrictEqual(appCandidates("my iPhone", "mac"), ["my iPhone", "iPhone Mirroring"]);
   assert.deepStrictEqual(appCandidates("Some Tool", "mac"), ["Some Tool"]);
 });
 

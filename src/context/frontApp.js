@@ -113,10 +113,14 @@ function offLimits(info) {
 // A money/health/secrets app, named loosely, mirroring the server's gate
 // (sensitive.ts): its screen is not read at all, here at the source.
 const SENSITIVE = /\b(?:bank|banking|netbanking|chase|wells\s*fargo|citi(?:bank)?|barclays|hsbc|lloyds|santander|hdfc|icici|axis|kotak|sbi|paytm|phonepe|gpay|google\s*pay|venmo|zelle|cash\s*app|revolut|monzo|wise|coinbase|binance|metamask|robinhood|fidelity|schwab|paypal|credit\s*card|debit\s*card|1password|bitwarden|lastpass|dashlane|keeper|authenticator|wallet|irs|hmrc|health|patient|medical|clinic|hospital|insur\w*)\b/i;
+// A window of ours that shows something else's screen (a phone's: phone/phone.js) knows what is on it, which its title does not say.
+let shownSensitive = null;
+function alsoSensitive(fn) { shownSensitive = typeof fn === "function" ? fn : null; }
 /** True when this app/site should not have its screen read (money, health). The server may add words (desktop.apps.sensitiveTerms). */
 function looksSensitive(label) {
   const t = String(label || "");
   if (SENSITIVE.test(t)) return true;
+  if (shownSensitive && t) { try { if (shownSensitive(t)) return true; } catch { return true; } }
   const more = extra("sensitive", (alt) => `\\b(?:${alt})\\b`);
   return !!more && more.test(t);
 }
@@ -762,5 +766,5 @@ function shutDown() { if (ps) { try { ps.stdin.end(); ps.kill(); } catch { /* go
 module.exports = {
   frontInfo, focusedField, surroundings, psOcr, windowsKey, warmUp, shutDown,
   label, infoFrom, pictureKey, kindOf, fieldOf, windowsField, macFieldOf, macFieldScript,
-  isPrivate, privateWindowsOk, offLimits, looksSensitive, joinSurroundings, mergeScreen, windowsSurroundings, macSurroundingsScript, PS,
+  isPrivate, privateWindowsOk, offLimits, looksSensitive, alsoSensitive, joinSurroundings, mergeScreen, windowsSurroundings, macSurroundingsScript, PS,
 };

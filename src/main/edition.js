@@ -23,6 +23,8 @@ function edition(proc = process) {
      * (no tools of the person's, no folders), and App Review refuses an app that runs code it was sent (guideline 2.5.2).
      */
     runner: !macStore,
+    /** An Android phone on this computer runs Google's adb, a program fetched once (src/phone/adb.js): both the sandbox and 2.5.2. */
+    fetchedTools: !macStore,
     /** Pages fetched from the server and run in place of the built-in ones (uiBundle.js): the same guideline. */
     fetchedPages: !macStore,
     /** /usr/sbin/screencapture, a program outside the app: the sandbox does not let it draw its picker for us. */
