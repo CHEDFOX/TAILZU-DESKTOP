@@ -312,6 +312,7 @@ public static class TzFg {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, IntPtr title);
 }
 '@
+try { Add-Type -AssemblyName System.Windows.Forms } catch {}
 $uia = $false
 try { Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; $uia = $true } catch {}
 # On-device OCR (Windows.Media.Ocr, built into Windows 10+). The image is
@@ -459,6 +460,21 @@ while ($true) {
     [Console]::Out.Flush()
     continue
   }
+  # Paste (Ctrl+V) or undo (Ctrl+Z, so many times) in the app in front. Only those two: the line is ours, and stays that way.
+  if ($q -match '^k([vz])(\\d{1,2})$') {
+    $key = '^' + $matches[1]
+    $done = $false
+    try {
+      for ($i = 0; $i -lt [int]$matches[2]; $i++) {
+        if ($i -gt 0) { Start-Sleep -Milliseconds 50 }
+        [System.Windows.Forms.SendKeys]::SendWait($key)
+        $done = $true
+      }
+    } catch {}
+    [Console]::Out.WriteLine((ConvertTo-Json -Compress @{ ok = $done }))
+    [Console]::Out.Flush()
+    continue
+  }
   if ($q.StartsWith('o')) {
     [Console]::Out.WriteLine((ConvertTo-Json -Compress (TzOcr $q.Substring(1))))
     [Console]::Out.Flush()
@@ -492,10 +508,13 @@ while ($true) {
 
 let ps = null;
 let psBuf = "";
+/** The one running has answered: it is past its start, half a second of it. */
+let psUp = false;
 const psWaiting = [];
 function psProcess() {
   if (ps && !ps.killed && ps.exitCode === null) return ps;
   psBuf = "";
+  psUp = false;
   ps = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
     "-EncodedCommand", Buffer.from(PS, "utf16le").toString("base64")], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
   ps.stdout.setEncoding("utf8");
@@ -507,6 +526,7 @@ function psProcess() {
       // One answer per question, in the order asked: a late one still
       // settles the question it belongs to, never the next one's.
       const done = psWaiting.shift();
+      psUp = true;
       if (!done) continue;
       try { done(JSON.parse(line)); } catch { done(null); }
     }
@@ -525,6 +545,16 @@ function psAsk(q) {
   return new Promise((resolve) => {
     try { const p = psProcess(); psWaiting.push(resolve); p.stdin.write(q + "\n"); } catch { resolve(null); }
   });
+}
+/**
+ * Ctrl+V ("v") or Ctrl+Z ("z", `times`) in the app in front, by the PowerShell already running: a few milliseconds, where starting
+ * one for each paste took half a second of every dictation. True when it was pressed. False when that one is not there, still
+ * starting, or busy with a question (reading a picture takes seconds): nothing was pressed, and the caller starts its own.
+ */
+async function windowsKey(key, times = 1) {
+  if (!ps || !psUp || psWaiting.length) return false;
+  const said = await psAsk(`k${key === "z" ? "z" : "v"}${Math.max(1, Math.min(10, Math.floor(times) || 1))}`);
+  return !!(said && said.ok);
 }
 function windowsApp() { return psAsk("q").then((o) => infoFrom(o && o.app, o && o.title)); }
 /** Windows OCR of a PNG at `path`, through the shared PowerShell ("o<path>",
@@ -771,7 +801,7 @@ function warmUp() { if (process.platform === "win32") { try { psProcess(); } cat
 function shutDown() { if (ps) { try { ps.stdin.end(); ps.kill(); } catch { /* gone */ } ps = null; } }
 
 module.exports = {
-  frontInfo, focusedField, surroundings, psOcr, warmUp, shutDown,
-  label, pictureKey, kindOf, windowsField, macFieldScript,
-  isPrivate, privateWindowsOk, offLimits, looksSensitive, sensitiveWindow, sensitiveSite, mergeScreen, windowsSurroundings, macSurroundingsScript, PS,
+  frontInfo, focusedField, surroundings, psOcr, windowsKey, warmUp, shutDown,
+  label, infoFrom, pictureKey, kindOf, fieldOf, windowsField, macFieldOf, macFieldScript,
+  isPrivate, privateWindowsOk, offLimits, looksSensitive, sensitiveWindow, sensitiveSite, joinSurroundings, mergeScreen, windowsSurroundings, macSurroundingsScript, PS,
 };

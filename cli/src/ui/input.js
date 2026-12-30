@@ -21,6 +21,7 @@ const { createKeys } = require("./keys");
 const { createScreen } = require("./screen");
 const { createEditor } = require("./editor");
 const { pickerLines, pickerKey, typedPick } = require("./picker");
+const { wrapLine } = require("./wrap");
 const { visible } = require("./paint");
 
 const PRINTABLE = /^[^\x00-\x1f\x7f]+$/;
@@ -301,6 +302,13 @@ function createInput({ stdin = process.stdin, stdout = process.stdout, stderr = 
       early = null;
       for (const k of typed) onKey(k);
     },
+    /** Words put at the prompt for the person to finish and send themselves (keys only). */
+    prefill(text) {
+      if (!keysMode || closed) return;
+      // eslint-disable-next-line no-control-regex
+      base.editor.insert(String(text).replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").slice(0, 2000));
+      render();
+    },
     /** The next message sent at the prompt: { type: "line", text }, or { type: "end" } once input has ended. */
     next() {
       if (queue.length) return Promise.resolve({ type: "line", text: queue.shift() });
@@ -337,7 +345,7 @@ function createInput({ stdin = process.stdin, stdout = process.stdout, stderr = 
         early = null;
         m = { kind: "pick", title: String(title), options: options.slice(), at: 0, resolve, freeText };
         if (!screen) {
-          print(paint.bold(m.title));
+          for (const l of (term && term.tty ? wrapLine(m.title, Math.max(20, width() - 1)) : [m.title])) print(paint.bold(l));
           m.options.forEach((o, i) => print(`  ${paint.cyan(String(i + 1) + ".")} ${o}`));
         }
         modes.push(m);

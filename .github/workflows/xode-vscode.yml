@@ -1,0 +1,67 @@
+name: xode-vscode
+
+# Xode in VS Code (vscode/): checked on every push that touches it, on all three systems. A manual run ("Run workflow" on the Actions tab)
+# also makes the extension's file, xode.vsix, kept with the run: install it by hand, or upload it at
+# https://marketplace.visualstudio.com/manage (VS Code) and https://open-vsx.org (Cursor and the others made from VS Code).
+#
+# With the repository secrets VSCE_PAT and OVSX_PAT set, a manual run that ticks "publish" uploads it to both by itself. A release is a
+# version raised in vscode/package.json first.
+
+on:
+  push:
+    paths: ["vscode/**", "cli/package.json", ".github/workflows/xode-vscode.yml"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to the stores
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+        working-directory: vscode
+
+  package:
+    if: github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xode-vsix
+          path: vscode/xode.vsix
+      - name: VS Code's store
+        if: inputs.publish
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then echo "VSCE_PAT is not set: nothing sent to VS Code's store."; exit 0; fi
+          npx --yes @vscode/vsce@3 publish --packagePath xode.vsix
+      - name: Open VSX (Cursor and others)
+        if: inputs.publish
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then echo "OVSX_PAT is not set: nothing sent to Open VSX."; exit 0; fi
+          npx --yes ovsx@0 publish xode.vsix

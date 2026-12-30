@@ -94,5 +94,5 @@ function scrollXFollow(view, held) {
 }
 
 if (typeof module === "object" && module && module.exports) {
-  module.exports = { scrollXHold, scrollXFollow };
+  module.exports = { scrollXWheelPx, scrollXCanMove, scrollXHold, scrollXFollow, SCROLL_X_DRAG_PX };
 }

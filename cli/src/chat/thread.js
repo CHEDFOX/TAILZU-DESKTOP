@@ -27,4 +27,4 @@ function threadFor({ server, cwd, projectId, userId, fresh = false, env = proces
   return id;
 }
 
-module.exports = { threadFor };
+module.exports = { threadFor, appThread };

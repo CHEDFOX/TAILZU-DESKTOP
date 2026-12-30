@@ -186,4 +186,4 @@ function createRefresher(o) {
   };
 }
 
-module.exports = { createRefresher };
+module.exports = { createRefresher, refusedForGood };

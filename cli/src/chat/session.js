@@ -24,6 +24,8 @@ const { runSafety } = require("./safety");
 const { createStatusBar } = require("../ui/statusBar");
 const { folderState, saveFolderState } = require("../state/folders");
 const { afterJob, hasWork } = require("../work/afterJob");
+const { startFrom } = require("../work/startFrom");
+const { folderNote } = require("./folderNote");
 const { stateWords } = require("../computer/statusLine");
 const { report } = require("../commands/status");
 const { stopHere } = require("../commands/stop");
@@ -35,7 +37,7 @@ const proposed = (p) => !!(p && p.status === "proposed" && Array.isArray(p.steps
 
 /**
  * Runs the session; resolves the exit code.
- * o: { client, server, cwd, env, input, out, project, userId, first, fresh, pollMs, store, computer() (the runner's handle or
+ * o: { client, server, cwd, env, input, out, project, userId, first, typed (words waiting at the prompt), fresh, pollMs, store, computer() (the runner's handle or
  * null), onSignedIn(token) (after /login) }
  */
 async function runSession(o) {
@@ -53,6 +55,7 @@ async function runSession(o) {
   let thinking = null; // the AbortController of a message in flight
   let running = null; // a "!" command
   let attachments = [];
+  let told = ""; // the state of the folder Xode was last told about (folderNote.js)
   const safetySeen = {}; // the safety check whose list was last shown here
   let leaving = false;
   let exitCode = 0;
@@ -98,9 +101,10 @@ async function runSession(o) {
     await ended({ state: view.job.state, view });
   }
 
+  /** f: { resume, from: { sha, copied } when the work starts from this folder } */
   function startFollow(jobId, f = {}) {
     // A new job here: what the last one brought back (afterJob.js) no longer describes it.
-    saveFolderState(server, cwd, { projectId: project.id, jobId, lastBranch: "", lastPr: "", endSeen: false }, env);
+    saveFolderState(server, cwd, { projectId: project.id, jobId, lastBranch: "", lastPr: "", endSeen: false, ...(f.from ? { from: { jobId, ...f.from } } : {}) }, env);
     const me = { id: jobId, over: false, handle: followJob(followCtx, jobId, f) };
     me.ended = me.handle.done.then(async (res) => {
       me.over = true;
@@ -132,9 +136,11 @@ async function runSession(o) {
   // ------------------------------------------------------------------ talking
 
   async function approve(p) {
+    const start = await startFrom({ project, input, out, leaving: () => leaving });
+    if (!start || leaving) { if (start) await start.finish(); return; }
     let res;
     try {
-      res = await flow.approve(thread, p.v);
+      res = await flow.approve(thread, p.v, start.from);
     } catch (err) {
       if (err.code === "plan_changed") {
         out.warn(err.message);
@@ -143,11 +149,13 @@ async function runSession(o) {
         return;
       }
       throw err;
+    } finally {
+      await start.finish();
     }
     plan = res.plan || plan;
     const jobId = res.job && res.job.job && res.job.job.id;
     if (!jobId) { out.note("Approved."); return; }
-    startFollow(jobId);
+    startFollow(jobId, start.from ? { from: { sha: start.from, copied: start.copied } } : {});
   }
 
   /** Shows the plan (unless shown already) and asks whether to start it. */
@@ -159,9 +167,14 @@ async function runSession(o) {
   }
 
   /** Sends what is to go with a message, and forgets it once sent. A command goes alone, or the server would not see it as one: they wait for the next message. */
-  async function sending(text, send) {
-    const kept = text.startsWith("/") ? [] : attachments;
-    const r = await send(withAttachments(text, kept));
+  async function sending(text, send, { folder = false } = {}) {
+    const alone = text.startsWith("/");
+    const kept = alone ? [] : attachments;
+    const note = folder && !alone ? await folderNote({ project }) : null;
+    const news = note && note.id !== told ? note : null;
+    if (news && !told) out.note(`Xode is also told what is here and not on ${project.defaultBranch || "main"} yet: ${news.words}.`);
+    const r = await send(withAttachments(text, [...kept, ...(news ? [news.text] : [])]));
+    if (news) told = news.id;
     attachments = attachments.filter((a) => !kept.includes(a));
     return r;
   }
@@ -171,7 +184,7 @@ async function runSession(o) {
     bar.show({ word: "Thinking", since: Date.now(), tail: "esc to cancel" });
     let res;
     try {
-      res = await sending(text, (body) => flow.say(thread, body, { signal: thinking.signal }));
+      res = await sending(text, (body) => flow.say(thread, body, { signal: thinking.signal }), { folder: true });
     } catch (err) {
       if (err.code === "cancelled") { if (!leaving) out.note("Cancelled."); return; }
       throw err;
@@ -230,6 +243,7 @@ async function runSession(o) {
         plan = null;
         offeredV = null;
         attachments = [];
+        told = "";
         // The server makes a chat's first plan when it is first asked for it.
         plan = (await openGate({ flow, thread, input, out, pollMs, signal: quit.signal })).plan;
         out.note("A fresh chat for this folder.");
@@ -249,7 +263,7 @@ async function runSession(o) {
       }
       case "diff": {
         const st = folderState(server, cwd, env);
-        const r = await branchDiff({ top: cwd, remote: project.remote ? project.remote.name : "origin", branch: st.lastBranch, base: project.defaultBranch, paint: out.paint });
+        const r = await branchDiff({ top: cwd, remote: project.remote ? project.remote.name : "origin", branch: st.lastBranch, base: project.defaultBranch, from: st.lastFrom, paint: out.paint });
         if (r.lines) out.lines(r.lines);
         else out.note(r.message);
         return;
@@ -322,6 +336,7 @@ async function runSession(o) {
     if (plan && plan.status === "working" && r.job && r.job.job && !isOver(r.job.job.state)) startFollow(r.job.job.id, { resume: true });
     else await endedMeanwhile();
 
+    if (o.typed) input.prefill(String(o.typed));
     const first = String(o.first || "").trim();
     if (first) {
       input.print(out.paint.dim(">") + " " + first);
@@ -359,4 +374,4 @@ async function runSession(o) {
   return exitCode;
 }
 
-module.exports = { runSession };
+module.exports = { runSession, KEEPS_WORKING };

@@ -531,7 +531,7 @@ function route(i) {
 module.exports = {
   route, firstLook,
   // for the tests
-  norm, address,
+  norm, address, stripName, notesCommand, isQuestion, isCommand, aboutScreen, botTask,
   // and for addThis.js / routing.js
   pointsAtScreen,
 };

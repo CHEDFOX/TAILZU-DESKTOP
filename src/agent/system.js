@@ -222,4 +222,4 @@ function createSystem(o) {
   };
 }
 
-module.exports = { createSystem, ACTS };
+module.exports = { createSystem, commandsFor, ACTS };

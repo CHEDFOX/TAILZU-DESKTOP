@@ -24,7 +24,7 @@ function firstLine(text) {
 
 /**
  * Runs `git <args>` in `cwd`. Resolves { stdout, stderr }; rejects a GitError.
- * o: { cwd, timeoutMs (default 15 s), env (added to this process's), what: words for the error ("fetch xode/fix") }
+ * o: { cwd, timeoutMs (default 15 s), env (added to this process's), input (what git reads), what: words for the error ("fetch xode/fix") }
  */
 function git(args, o = {}) {
   const timeout = o.timeoutMs || 15_000;
@@ -50,7 +50,10 @@ function git(args, o = {}) {
       reject(new GitError(`git couldn't start: ${err.message}`, { code: "no_git" }));
       return;
     }
-    if (child.stdin) child.stdin.end();
+    if (child.stdin) {
+      child.stdin.on("error", () => { /* git ended without reading it all: its own words say why */ });
+      child.stdin.end(o.input);
+    }
   });
 }
 
@@ -65,4 +68,4 @@ async function topOf(cwd) {
   }
 }
 
-module.exports = { git, topOf };
+module.exports = { git, topOf, GitError };

@@ -35,6 +35,9 @@ contextBridge.exposeInMainWorld("tailzu", {
   // A question a spoken call opened: what was said between the call and this microphone opening at `until`
   // ({ pcm, rate, call }, or null), from the wake listener.
   askHead: (p) => ipcRenderer.invoke("ask-head", p),
+  // A stretch the server could not be reached for, as samples: the words, written on this computer (dictation/offline),
+  // or null when they can't be.
+  offline: (p) => ipcRenderer.invoke("offline:write", p),
   error: (msg) => ipcRenderer.send("dictation-error", msg),
   partial: (text) => ipcRenderer.send("live-partial", text),
   // How loud the voice is, band by band, while the mic is open — for the pill.
@@ -281,6 +284,14 @@ contextBridge.exposeInMainWorld("tailzuRunner", {
   // The server's knobs, for the window's words (knobs.js): pulled once on load, then pushed on every change.
   knobs: () => ipcRenderer.invoke("runner:knobs"),
   onKnobs: (cb) => ipcRenderer.on("knobs", (_e, k) => cb(k)),
+});
+
+// The offline writer's hidden window (dictation/offline/writer.html). The main process answers these for that window only
+// (offline/offline.js): recordings and models go in, words come back, and nothing goes anywhere else.
+contextBridge.exposeInMainWorld("tailzuOffline", {
+  onJob: (cb) => ipcRenderer.on("offline:job", (_e, p) => cb(p)),
+  model: (id) => ipcRenderer.invoke("offline:model", String(id || "")),
+  done: (v) => ipcRenderer.send("offline:done", v),
 });
 
 // The wake listener's hidden window (dictation/wake/listener.html). The main process answers these for that window only

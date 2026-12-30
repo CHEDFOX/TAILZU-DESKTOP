@@ -560,4 +560,4 @@ function createTalk(d) {
   };
 }
 
-module.exports = { createTalk, sentences };
+module.exports = { createTalk, gestureFor, sentences, MOOD_GESTURE };

@@ -9,11 +9,11 @@
     "icon": "node scripts/gen-icon.js",
     "tzstore": "node scripts/build-tzstore.js",
     "field": "node scripts/gen-field.js",
-    "postinstall": "electron-builder install-app-deps",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
     "dist:mac:signed": "electron-builder --mac --universal --publish never",
+    "test": "node --test",
     "audiotap": "mkdir -p build && swiftc -O -target arm64-apple-macos13 -o build/audiotap-arm64 native/audiotap.swift && swiftc -O -target x86_64-apple-macos13 -o build/audiotap-x64 native/audiotap.swift && lipo -create -output build/audiotap build/audiotap-arm64 build/audiotap-x64 && rm build/audiotap-arm64 build/audiotap-x64",
     "tzocr": "mkdir -p build && swiftc -O -target arm64-apple-macos13 -o build/tzocr-arm64 native/tzocr.swift && swiftc -O -target x86_64-apple-macos13 -o build/tzocr-x64 native/tzocr.swift && lipo -create -output build/tzocr build/tzocr-arm64 build/tzocr-x64 && rm build/tzocr-arm64 build/tzocr-x64",
     "tzax": "mkdir -p build && swiftc -O -target arm64-apple-macos13 -o build/tzax-arm64 native/tzax.swift && swiftc -O -target x86_64-apple-macos13 -o build/tzax-x64 native/tzax.swift && lipo -create -output build/tzax build/tzax-arm64 build/tzax-x64 && rm build/tzax-arm64 build/tzax-x64",
@@ -24,10 +24,11 @@
     "uiohook-napi": "^1.5.4"
   },
   "devDependencies": {
-    "electron": "^31.3.1",
-    "electron-builder": "^24.13.3"
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
   },
   "build": {
+    "npmRebuild": false,
     "appId": "space.tailzu.desktop",
     "productName": "X0 Bot",
     "protocols": [
@@ -40,6 +41,9 @@
     ],
     "files": [
       "src/**",
+      "!src/**/*.test.js",
+      "!src/**/fixtures/**",
+      "!src/**/testkit.js",
       "!src/surfaces/**",
       "knobs.js",
       "botTiles.js",

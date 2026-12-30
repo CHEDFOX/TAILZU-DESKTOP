@@ -79,6 +79,7 @@ function capabilities() {
       // Which desktop, from the main process — a window cannot tell on its
       // own, and the gate's buttons depend on it.
       os: (ENV && ENV.os) || "",
+      osVersion: (ENV && ENV.osVersion) || "",
       width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio || 1,
       // What the OS is actually set to, not what this window would like.
       colorScheme: prefers("(prefers-color-scheme: light)") ? "light" : "dark",

@@ -1,6 +1,6 @@
 // xode -p "question" (or --print): asks Xode once, in the folder's chat (POST /say), prints the answer as plain text and
 // ends. It never approves a plan, never starts a job, and never offers this computer. Text piped in goes after the question
-// (cat err.log | xode -p "why does this fail"), up to 20 KB.
+// (cat err.log | xode -p "why does this fail"), up to 20 KB; then what is in the folder and not on GitHub yet (chat/folderNote.js).
 
 "use strict";
 
@@ -10,6 +10,7 @@ const { resolveProject } = require("../project/resolve");
 const { flowApi } = require("../chat/flowApi");
 const { threadFor } = require("../chat/thread");
 const { plainLines } = require("../ui/markdown");
+const { folderNote } = require("../chat/folderNote");
 
 const LIMIT = 20 * 1024;
 
@@ -57,8 +58,9 @@ async function print({ server, store, out, cwd, env, args, stdin = process.stdin
     const flow = flowApi(client, project.id);
     const r = await flow.plan(thread);
     if (!r.gate || !r.gate.open) { out.error("Xode hasn't read this project yet: run xode here first."); return 1; }
-    const res = await flow.say(thread, question);
-    for (const l of plainLines(res.answer || "")) out.line(l.code ? "    " + l.text : l.text);
+    const here = question.startsWith("/") ? null : await folderNote({ project });
+    const res = await flow.say(thread, here ? `${question}\n\n${here.text}` : question);
+    out.lines(plainLines(res.answer || "").map((l) => (l.code ? "    " + l.text : l.text)));
     return 0;
   } catch (err) {
     out.error(err.message);
@@ -66,4 +68,4 @@ async function print({ server, store, out, cwd, env, args, stdin = process.stdin
   }
 }
 
-module.exports = { print };
+module.exports = { print, readPiped, questionOf, LIMIT };

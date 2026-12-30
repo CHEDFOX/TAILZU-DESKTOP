@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       min_app:
-        description: "Oldest app version the bundle may run in (default: package.json's version)"
+        description: "Oldest app version the bundle may run in (default: scripts/ui-bundle.js PAGE_QUERY_APP)"
         type: string
         default: ""
 
@@ -40,10 +40,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       # Every script must at least parse: what is merged to main reaches every user.
       - name: Every script parses
         run: git ls-files '*.js' | xargs -n 1 node --check
+      # The loader's own tests, including a round trip through this script's bundle.
+      - name: Test the bundle and its loader
+        run: node --test src/main/uiBundle.test.js
       - name: Build the bundle
         env:
           MIN_APP: ${{ inputs.min_app }}

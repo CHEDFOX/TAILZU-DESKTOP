@@ -154,4 +154,4 @@ function createKeepKey(o) {
   };
 }
 
-module.exports = { createKeepKey };
+module.exports = { createKeepKey, subOf };

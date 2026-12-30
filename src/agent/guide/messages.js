@@ -320,7 +320,8 @@ const handlers = {
   peekLevel: (m) => { const v = Number(m && m.v); PK.levelTo = Number.isFinite(v) ? clamp(v) : 0; PK.heard = now(); },
   unpeek: () => unpeek(),
 };
-bridge.onGuide((m) => { if (m && handlers[m.type]) { try { handlers[m.type](m); } catch (e) { console.error(e); } } });
+// (A task from the phone is kept off the screen: quiet.js takes its messages first.)
+bridge.onGuide((m) => { if (m && handlers[m.type]) { try { if (!quietTakes(m)) handlers[m.type](m); } catch (e) { console.error(e); } } });
 
 // A button answers on its press, not its release: the card glides and
 // changes height under the pointer, and a release that lands after the

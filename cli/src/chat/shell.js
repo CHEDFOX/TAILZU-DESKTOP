@@ -1,6 +1,6 @@
 // "!" at the start of the prompt: a command of the person's own, run in the project's folder through their shell (they typed
 // it at their own terminal, so the shell is theirs to use). Its output is shown dim (the last 200 lines), and what happened
-// is kept to go in front of the next message to Xode:
+// is kept to go after the words of the next message to Xode:
 //
 //   I ran: npm test
 //   exit 1
@@ -61,9 +61,9 @@ function result(cmd, code, text) {
   return { code, lines, shown, hidden: lines.length - shown.length, attachment };
 }
 
-/** The message with the kept commands in front of it. */
+/** The message with the kept commands after it: the person's own words come first, so a long output can never push them out. */
 function withAttachments(text, attachments) {
-  return attachments.length ? `${attachments.join("\n\n")}\n\n${text}` : text;
+  return [text, ...attachments].join("\n\n");
 }
 
-module.exports = { runShell, withAttachments, SHOW, SEND };
+module.exports = { runShell, withAttachments, cleanLines, SHOW, SEND };

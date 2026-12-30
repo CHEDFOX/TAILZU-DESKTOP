@@ -1,10 +1,10 @@
 # Publishing the desktop app
 
-> **Main is the release.** Every push to `main` checks that every script parses, builds all three installers, gives the build its own
+> **Main is the release.** Every push to `main` runs the tests, builds all three installers, gives the build its own
 > version (`<major>.<minor>` from `package.json`, then 1000 + the run's number), and publishes it: the website's
 > download is the new build at once, and every installed copy hears of it within a minute
 > (`GET /v1/app/desktop/latest`, `desktop.update.checkMs`) and puts it in the moment it is not in use
-> (`desktop.update.idleMinutes`, 0). A script that does not parse publishes nothing. Merge to `main` only what every user should
+> (`desktop.update.idleMinutes`, 0). A failing test publishes nothing. Merge to `main` only what every user should
 > have in the next few minutes; what follows about manual runs still holds for publishing from another branch.
 
 ### The Microsoft Store copy updates itself
@@ -187,6 +187,36 @@ then comes back up with one quiet "Updated to {version}." Required builds
 
 On a Mac, until the app is signed with a Developer ID, macOS treats each new
 build as a new app: it may ask again for the microphone and Accessibility.
+
+### Two Mac builds, and which Electron
+
+The app is on Electron 45, which needs macOS 13. An installed copy replaces itself with the build it is given, so a
+single build would end the app on every older Mac. Each release therefore builds the Mac app twice from the same code
+(build.yml): `dist/Tailzu.dmg` on Electron 45, and `dist-older/Tailzu.dmg` on Electron 31 (`OLDER_ELECTRON`), which
+opens on macOS 10.15 and later. The server gives each Mac the one it can open (backend `desktopRelease.ts`):
+
+- a copy says which macOS it is on (`osVersion`, with the bootstrap and `/v1/app/desktop/latest`). One from before it
+  did gets the older build, which opens everywhere and does say, so the release after that is the right one;
+- a server from before the two builds refuses the pair, and the workflow then publishes only the older one, as
+  `Tailzu.dmg`. Nothing breaks in whichever order the two repositories are merged; deploy the backend for the rest;
+- and a copy checks for itself: a build whose `LSMinimumSystemVersion` is above its own macOS is never swapped in
+  (updateRules.js `opensHere`).
+
+So the code has to run on both. What changed between them is kept in one place each: the clipboard in
+`src/main/clip.js`, screen capture's permission in main.js. Before moving to Electron 46: `safeStorage`'s calls that
+answer at once go (sessionFile.js, keepKey.js), for its async ones. The Mac App Store needs none of this: it keeps
+giving older Macs the last version they can open.
+
+An Electron release is supported for about six months. The current ones are on https://releases.electronjs.org.
+
+### Taking a bad release back
+
+1. On the server: `./deploy/undo.sh desktop`. The build before is the download again, and nobody else gets the bad one.
+2. Actions > build > Run workflow, with the last good commit in the `commit` box. The good code goes out under a new,
+   higher number, which every copy on the bad build takes by itself.
+3. Revert the bad commit on `main`, or the next push brings it back.
+
+The Microsoft Store and the App Store have their own review; step 2 submits the good build to the first by itself.
 
 ### 0.4.0 — Ask: it points at things, explains them, and does small jobs
 

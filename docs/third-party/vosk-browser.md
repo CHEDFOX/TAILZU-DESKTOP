@@ -6,5 +6,8 @@ a WebAssembly build of [Vosk](https://alphacephei.com/vosk/) (Alpha Cephei), Kal
 speech recognition that runs on this computer. Licensed under the Apache License 2.0
 (https://www.apache.org/licenses/LICENSE-2.0).
 
-Used by the wake listener (`src/dictation/wake/listener.html`) only. The model it
-loads is downloaded from the address the server names (`desktop.wake.model`).
+Used by the wake listener (`src/dictation/wake/listener.html`) and the offline
+writer (`src/dictation/offline/writer.html`) only. The models they load are
+downloaded from the addresses the server names (`desktop.wake.model`,
+`desktop.offline.models`). A model on Vosk's site is a .zip, repacked for the
+engine by `src/dictation/offline/modelFile.js`; the Gujarati one does not load.

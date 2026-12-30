@@ -26,4 +26,4 @@ function openUrl(url, { platform = process.platform, run = execFile } = {}) {
   });
 }
 
-module.exports = { openUrl };
+module.exports = { openUrl, openerFor };

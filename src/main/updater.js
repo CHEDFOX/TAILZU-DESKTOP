@@ -57,7 +57,7 @@ const fs = require("fs");
 const crypto = require("crypto");
 // Which build may be taken and from where: the same rules for the card and
 // for the silent updater (updateRules.js).
-const { MIN_BYTES, trusted, checkRelease } = require("./updateRules.js");
+const { MIN_BYTES, trusted, checkRelease, opensHere } = require("./updateRules.js");
 
 // A download that stops sending for this long is given up on.
 const STALL_MS = 45_000;
@@ -234,6 +234,9 @@ async function prepare(file, t = target(), version = "") {
         const inside = String(await run("plutil", ["-extract", "CFBundleShortVersionString", "raw", "-o", "-", path.join(staged, "Contents", "Info.plist")]).catch(() => "")).trim();
         if (inside !== version || !newerThan(inside, app.getVersion())) throw new Error("the disk image holds version " + (inside || "?") + ", not a newer " + version);
       }
+      // And one this Mac can open (updateRules.js opensHere).
+      const needs = String(await run("plutil", ["-extract", "LSMinimumSystemVersion", "raw", "-o", "-", path.join(staged, "Contents", "Info.plist")]).catch(() => "")).trim();
+      if (!opensHere(needs, process.getSystemVersion())) throw new Error("the new build needs macOS " + needs + ", and this Mac has " + process.getSystemVersion());
       // Signed by whoever signed this copy, and whole: the checksum says it is what the server named, this says it is ours. Asked
       // only of a copy that is signed itself (one built by hand has no team).
       const team = await teamOf(t.bundle);
@@ -384,4 +387,4 @@ function claim() { if (busy) return false; busy = true; return true; }
 /** That install did not go ahead: the button works again. */
 function release() { busy = false; }
 
-module.exports = { update, canSelfUpdate, prepare, commit, discard, netGet, claim, release };
+module.exports = { update, canSelfUpdate, newerThan, prepare, commit, discard, netGet, claim, release };

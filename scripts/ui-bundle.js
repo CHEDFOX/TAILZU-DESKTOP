@@ -14,7 +14,7 @@
 //
 // v is the commit's time in UTC and its hash, so a later commit is always a later version, and the same commit is
 // always the same bytes (nothing else, not the time of the build, goes in): publishing it twice changes nothing.
-// minApp is package.json's version unless --min-app says otherwise: raise it when the pages need something main
+// minApp is PAGE_QUERY_APP (below) unless --min-app says otherwise: raise it when the pages need something main
 // does that the release before did not. The bundle is read back with the loader's own check before it is written,
 // so this never writes one the app would refuse. The workflow (.github/workflows/ui.yml) runs it on every push to
 // main that touches the pages.
@@ -79,9 +79,10 @@ const NOT_NAMED = new Set(["tailzuGuide.companionShape"]);
 /**
  * And tailzuGuide.pageQueryOk only in a bundle for apps that all have it (its minApp at least PAGE_QUERY_APP): an app refuses a
  * bundle that names a function it lacks, the whole of it, and every app before the fix would lose the pages it can use now.
- * The first release with the fix is later than 0.4.1464; publish its bundle with --min-app at that release's version.
+ * 0.4.1474 is the first release with the fix, and what a bundle is for unless --min-app says otherwise: Ask's pages are then the
+ * server's, like every other. An app from before it keeps the last bundle it took until it updates.
  */
-const PAGE_QUERY_APP = "0.4.1465";
+const PAGE_QUERY_APP = "0.4.1474";
 function usedBridge(all, files, minApp) {
   const text = [...files].filter(([p]) => /\.(js|html)$/.test(p)).map(([, d]) => d.toString("utf8")).join("\n");
   const named = (n) => !NOT_NAMED.has(n) && (n !== "tailzuGuide.pageQueryOk" || (!!minApp && compareVersions(minApp, PAGE_QUERY_APP) >= 0));
@@ -96,7 +97,8 @@ function build(o = {}) {
   const root = o.root || ROOT;
   const v = o.v || commitVersion(root);
   if (!V_RE.test(v)) throw new Error(`"${v}" is not a bundle version (YYYYMMDDHHMMSS-<hex>)`);
-  const minApp = o.minApp || JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
+  const own = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
+  const minApp = o.minApp || (compareVersions(own, PAGE_QUERY_APP) > 0 ? own : PAGE_QUERY_APP);
   if (!VERSION_RE.test(minApp)) throw new Error(`"${minApp}" is not an app version`);
   const all = bridgeNames(fs.readFileSync(path.join(root, "src", "main", "preload.js"), "utf8"));
   if (!all.length) throw new Error("no bridge was found in src/main/preload.js");
@@ -130,4 +132,4 @@ if (require.main === module) {
   try { main(process.argv.slice(2)); } catch (e) { console.error("ui-bundle: " + ((e && e.message) || e)); process.exit(1); }
 }
 
-module.exports = { build, collect };
+module.exports = { build, collect, commitVersion, usedBridge };

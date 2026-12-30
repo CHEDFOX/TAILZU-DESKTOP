@@ -12,7 +12,8 @@
 //   - with a SHA-512 the server recorded when the build was published
 //     (deploy/receive-download.sh in the backend), which the file must match
 //     before anything runs it;
-//   - and a version that reads as one.
+//   - and a version that reads as one;
+//   - on a Mac, a build that macOS version can open.
 
 // x0bot.com, and tailzu.space: the server names the old address to builds up
 // to 0.4.4, which trust nothing else (the backend's desktopRelease.ts).
@@ -53,4 +54,11 @@ function compareVersions(a, b) {
   return 0;
 }
 
-module.exports = { FILES, MIN_BYTES, trusted, checkRelease, compareVersions };
+/**
+ * Whether a build that needs macOS `needs` (its own Info.plist's LSMinimumSystemVersion) opens on this one, `has`. A new
+ * Electron drops the oldest systems, and a build swapped in on one of those would never open again. A build that names no
+ * version is one from before this question, and opens where its Electron did.
+ */
+const opensHere = (needs, has) => !/^\d+(\.\d+)*$/.test(String(needs || "")) || compareVersions(has, needs) >= 0;
+
+module.exports = { HOSTS, FILES, MIN_BYTES, trusted, checkRelease, compareVersions, opensHere };
