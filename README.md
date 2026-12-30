@@ -322,6 +322,27 @@ phone, Ctrl or Cmd+V pastes into it. Ctrl or Cmd with a drag pinches.
 - **Knobs**: `desktop.phone.*` (`enabled`, `maxSize`, `bitRate`, `fps`, every
   word); off with `desktop.phone.enabled`.
 
+### Your TV from this computer
+
+The tray's **TV remote** finds the TVs on the network and is their remote:
+arrows and OK, back, home, play, volume, apps, and typing on the TV from the
+keyboard. The keyboard works it too: arrows, Enter, Esc for back, space to play
+or pause, + and - for the volume, M to mute, H for home.
+
+- **Which TVs**: Google TV and Android TV (a six-letter code on the TV, once),
+  Samsung from 2016 and LG with webOS (choose Allow on the TV, once). Not Roku,
+  Fire TV or Apple TV: `docs/third-party/tv.md` says why.
+- **By asking**: "turn the TV down", "open YouTube on the TV", "tv band kar do".
+  Asked on the phone, the same words are done by the linked computer, which has
+  to be on.
+- **Turning it on** works while the TV keeps its network awake. Some can't be
+  woken over Wi-Fi.
+- **Where it goes**: straight to the TV on the home network, never to a server.
+  The key each TV gave this computer is kept sealed in `tvs.json`.
+- **Knobs**: `desktop.tv.*` (`enabled`, `shown` for the app buttons, `apps` for
+  more of them, every word); off with `desktop.tv.enabled`, and only Ask's part
+  with `desktop.agent.tv`.
+
 ## Tailzu Code on this computer
 
 Xode works on a project's code and needs somewhere to run commands (tests,

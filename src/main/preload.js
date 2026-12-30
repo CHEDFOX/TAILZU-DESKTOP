@@ -299,6 +299,16 @@ contextBridge.exposeInMainWorld("tailzuPhone", {
   onKnobs: (cb) => ipcRenderer.on("knobs", (_e, k) => cb(k)),
 });
 
+// The TV's window (tv/tv.html): its steps and the remote's presses. The main process answers these for that window only, and checks each
+// one (tv/tv.js).
+contextBridge.exposeInMainWorld("tailzuTv", {
+  ready: () => ipcRenderer.send("tv:ready"),
+  do: (name, value) => ipcRenderer.send("tv:do", String(name || ""), value),
+  onState: (cb) => ipcRenderer.on("tv:state", (_e, s) => cb(s)),
+  onSaid: (cb) => ipcRenderer.on("tv:said", (_e, v) => cb(v)),
+  onKnobs: (cb) => ipcRenderer.on("knobs", (_e, k) => cb(k)),
+});
+
 // The offline writer's hidden window (dictation/offline/writer.html). The main process answers these for that window only
 // (offline/offline.js): recordings and models go in, words come back, and nothing goes anywhere else.
 contextBridge.exposeInMainWorld("tailzuOffline", {

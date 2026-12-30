@@ -1601,6 +1601,8 @@ function createAsk(ctx) {
     device: ctx.device,
     // The computer itself: shut down, volume, lock (src/agent/system.js, handed in by main.js).
     ...(ctx.system ? { system: ctx.system } : {}),
+    // Their TV, when one has let this computer in (src/tv/tv.js).
+    ...(ctx.tv ? { tv: ctx.tv } : {}),
     // Their part moved to X0 Bot's own browser, on a sign-in handover (main.js openPanel).
     ...(typeof ctx.openPanel === "function" ? { openPanel: ctx.openPanel } : {}),
     // The whole page in front for step 0 (src/context/pageRead.js, handed in by main.js).

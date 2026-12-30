@@ -86,6 +86,7 @@
         "NSCameraUsageDescription": "X0 Bot uses the camera when you turn it on in a call.",
         "NSAudioCaptureUsageDescription": "X0 Bot hears your computer's sound while you take notes, so a call's other voices are in the notes.",
         "NSAppleEventsUsageDescription": "X0 Bot pastes what you said into the app you are typing in.",
+        "NSLocalNetworkUsageDescription": "X0 Bot finds your TV on this network and works its remote.",
         "LSUIElement": true
       }
     },
