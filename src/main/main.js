@@ -359,7 +359,7 @@ function setupSurfaces() {
   if (surfaces) return;
   surfaces = createSurfaces({
     BrowserWindow, ipcMain, screen, knobs: { num, bool, str, list, obj }, uiBundle, webPrefs, hardenWindow, setBoundsExactly,
-    appVersion: app.getVersion(), can: ["askText", "machine", "act"],
+    appVersion: app.getVersion(), computer: computerName, can: ["askText", "machine", "act"],
     log: (line) => console.warn("[X0 Bot] " + line),
     note: (from, to, data) => routeNote(from, to, data),
     // The app's own actions, as a surface may ask for them: what Alt twice, the dictation key, the tray's "Open" and a

@@ -84,11 +84,11 @@ function createSurfaces(o) {
       bounds: { x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height },
     }));
   }
-  // What this app is and can do (`app`: its version, and what a surface may rely on it for, as words: "askText" an "ask" act
+  // What this app is and can do (`app`: its version, this computer's name, by which they pick it on the phone, and what a surface may rely on it for, as words: "askText" an "ask" act
   // with words runs them, "machine" the lock/unlock events, "act" the act results), so a page of the bundle can be written for
   // apps with and without a feature.
   const hello = (name) => ({ type: "hello", name, displays: displays(), config: plain(o.knobs.obj("desktop.surface." + name, {}), 16384) || {},
-    app: { version: String(o.appVersion || ""), can: Array.isArray(o.can) ? o.can.slice(0, 32) : [] } });
+    app: { version: String(o.appVersion || ""), computer: typeof o.computer === "function" ? String(o.computer() || "") : "", can: Array.isArray(o.can) ? o.can.slice(0, 32) : [] } });
 
   function open(name) {
     const area = o.screen.getPrimaryDisplay().workArea;

@@ -11,6 +11,10 @@
 // shows this card, small, with what was asked and a Stop, so whoever is at the computer can see why it moves
 // (desktop.tasks.working turns it off). What pays, deletes or sends is still asked about on the screen by Ask itself.
 //
+// SEVERAL COMPUTERS ON ONE ACCOUNT: a task is for the one they picked, and only that one is given it. The server knows them apart by
+// their sign-ins; this page tells it what to call this one (its name where the app says it, and what it runs), and a mark kept here, by
+// which it is known for the same one when it is signed in again.
+//
 // One at a time, in the order they were asked, and never over a question somebody is asking Ask here, nor on a locked
 // screen: it waits for those to end.
 "use strict";
@@ -32,7 +36,7 @@
   let running = null;
   let withBlip = "";         // the last one Blip came out for, until he goes
   const later = new Set();   // put off until the next time the computer starts (this page's life)
-  let locked = false, askUp = false, displays = [];
+  let locked = false, askUp = false, displays = [], computer = {};
   let workingTimer = null, retryTimer = null, startTimer = null, overTimer = null, shows = 0;
 
   const post = (path, body) => bridge.request("/v1/surface/tasks/" + path, body || {}).catch(() => null);
@@ -195,8 +199,16 @@
   function ended(id, how, text) { setTimeout(() => { void post("ended", { id, how, text }); }, 3000); }
 
   // ---- what waits, from the server -------------------------------------------------------------------------------------
+  /** What to call this computer: an app from before it said its name leaves the server to go by what it runs. */
+  function named(app) {
+    const runs = navigator.userAgent;
+    const os = /Mac OS X/.test(runs) ? "mac" : /Windows/.test(runs) ? "windows" : /Linux/.test(runs) ? "linux" : "";
+    let machine = "";
+    try { machine = localStorage.getItem("tasks.machine") || crypto.randomUUID(); localStorage.setItem("tasks.machine", machine); } catch { machine = ""; /* nothing is kept here: its sign-in alone, then */ }
+    return { name: typeof app.computer === "string" ? app.computer.slice(0, 64) : "", os, machine };
+  }
   async function load(path) {
-    const r = await post(path);
+    const r = await post(path, { computer });
     const list = r && r.ok && r.data && Array.isArray(r.data.tasks) ? r.data.tasks : null;
     if (!list) return;
     const had = new Map(queue.map((t) => [t.id, t]));
@@ -217,6 +229,7 @@
       const can = m.app && Array.isArray(m.app.can) ? m.app.can : [];
       if (!can.includes("askText")) return;
       displays = Array.isArray(m.displays) ? m.displays : [];
+      computer = named(m.app);
       fit();
       void load("hello");
       // (And an unlock nobody told of is found out here: the app itself never starts one on a locked screen.)

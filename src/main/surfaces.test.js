@@ -45,6 +45,7 @@ function harness(o = {}) {
   const acts = [], notes = [], requests = [];
   const s = createSurfaces({
     BrowserWindow: FakeWindow, ipcMain, screen, knobs, uiBundle, platform: o.platform || "win32",
+    appVersion: "1.2.3", computer: () => "Office PC", can: ["askText"],
     webPrefs: (x) => x, hardenWindow: () => {}, setBoundsExactly: (w, b) => w.setBounds(b),
     act: (name, arg, from) => acts.push({ name, arg, from }),
     note: (from, to, data) => notes.push({ from, to, data }),
@@ -85,6 +86,7 @@ test("a surface's page is told its name, the displays and its own settings, then
   assert.strictEqual(m[0].type, "hello");
   assert.strictEqual(m[0].name, "hint");
   assert.deepStrictEqual(m[0].config, { corner: "right" });
+  assert.deepStrictEqual(m[0].app, { version: "1.2.3", computer: "Office PC", can: ["askText"] });
   assert.strictEqual(m[0].displays[0].work.width, 1440);
   assert.deepStrictEqual(m[1], { type: "event", name: "pill", data: { state: "listening" } });
   h.s.deliver("hint", "guide", { wave: 1 });
