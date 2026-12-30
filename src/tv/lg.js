@@ -5,7 +5,7 @@
  * not used (and webOS 26 turns it away). (docs/third-party/tv.md)
  */
 "use strict";
-const { connectWs } = require("../runner/ws.js");
+const { openTv } = require("./socket.js");
 const { inList } = require("./apps.js");
 
 const KEYS = {
@@ -76,7 +76,7 @@ function connect(o, on) {
   async function start() {
     // 2023's firmware and later answer only at the first; TVs from before 2018 only at the second.
     for (const url of [`wss://${o.host}:${o.port || 3001}`, `ws://${o.host}:${o.plainPort || 3000}`]) {
-      try { conn = await connectWs(url, { home: true, timeoutMs: o.timeoutMs || 5000 }); break; } catch { conn = null; }
+      try { conn = await openTv(url, { timeoutMs: o.timeoutMs || 5000 }); break; } catch { conn = null; }
       if (over) return;
     }
     if (!conn) return end("away");
@@ -94,7 +94,7 @@ function connect(o, on) {
     if (!buttons) buttons = request("com.webos.service.networkinput/getPointerInputSocket").then(async (p) => {
       const u = new URL(str(p.socketPath));
       if (u.hostname !== o.host) throw new Error("somewhere else");
-      const b = await connectWs(u.href, { home: true, timeoutMs: 5000 });
+      const b = await openTv(u.href, { timeoutMs: 5000 });
       if (over) { b.terminate(); return null; }
       b.on("error", () => {});
       b.on("close", () => { buttons = null; });

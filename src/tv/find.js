@@ -12,16 +12,10 @@ const dgram = require("dgram");
 const net = require("net");
 const os = require("os");
 const { ask, probe } = require("./samsung.js");
+const { atHome } = require("./socket.js");
 
 const GOOGLE = "_androidtvremote2._tcp.local", MDNS = "224.0.0.251", SSDP = "239.255.255.250";
 const SEEKS = ["urn:samsung.com:device:RemoteControlReceiver:1", "urn:lge-com:service:webos-second-screen:1"];
-
-/** An address a TV at home can have. Nothing out on the internet is ever tried, whatever is typed or answers. */
-function atHome(ip) {
-  if (net.isIP(ip) !== 4) return false;
-  const [a, b] = ip.split(".").map(Number);
-  return a === 10 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b < 128);
-}
 
 // ---- mDNS: a DNS question and its answer ------------------------------------------------------------------------------------------------
 

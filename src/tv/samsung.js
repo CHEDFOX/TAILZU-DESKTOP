@@ -6,7 +6,7 @@
  */
 "use strict";
 const http = require("http");
-const { connectWs } = require("../runner/ws.js");
+const { openTv } = require("./socket.js");
 const { inList } = require("./apps.js");
 
 const KEYS = {
@@ -75,7 +75,7 @@ function connect(o, on) {
     const ways = token ? [`wss://${o.host}:${o.port || 8002}${path}&token=${encodeURIComponent(token)}`]
       : [`wss://${o.host}:${o.port || 8002}${path}`, `ws://${o.host}:${o.plainPort || 8001}${path}`];
     for (const url of ways) {
-      try { conn = await connectWs(url, { home: true, timeoutMs: o.timeoutMs || 5000 }); break; } catch { conn = null; }
+      try { conn = await openTv(url, { timeoutMs: o.timeoutMs || 5000 }); break; } catch { conn = null; }
       if (over) return;
     }
     if (!conn) return end("away");

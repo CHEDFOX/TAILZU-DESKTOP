@@ -14,6 +14,7 @@ const find = require("./find.js");
 const { appNamed, inList } = require("./apps.js");
 const { createTv, wake, ACTS, PRESS } = require("./tv.js");
 const { encodeFrame, createFrameReader } = require("../runner/ws.js");
+const { openTv } = require("./socket.js");
 
 const listen = (s) => new Promise((r) => s.listen(0, "127.0.0.1", () => r(s.address().port)));
 const until = async (f, ms = 4000) => { const end = Date.now() + ms; for (;;) { const v = f(); if (v) return v; if (Date.now() > end) throw new Error("never: " + f); await new Promise((r) => setTimeout(r, 5)); } };
@@ -380,4 +381,32 @@ test("off with its knob: nothing is found, nothing is done", async () => {
   assert.deepStrictEqual([r.tv.enabled(), r.tv.has(), (await r.tv.run("off")).ok, r.conns.length], [false, false, false, 0]);
   for (const k of PRESS) assert.ok(ACTS.has(k));
   r.tv.stop();
+});
+
+// ---- the line itself --------------------------------------------------------------------------------------------------------------------
+
+test("a TV's line opens on the home network only, and the runner's line does not take a certificate nobody vouches for", async (t) => {
+  for (const u of ["ws://example.com/x", "wss://8.8.8.8:8002/x", "http://192.168.1.4/x", "ws://localhost/x"]) await assert.rejects(openTv(u), /not a TV on this network/, u);
+  const s = https.createServer({ cert: TV.cert, key: TV.key });
+  s.on("upgrade", (q, sock) => {
+    sock.on("error", () => {});
+    const accept = crypto.createHash("sha1").update(q.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+    // What it says comes in the same breath as its answer, and in two pieces.
+    sock.write(Buffer.concat([Buffer.from("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n"),
+      Buffer.from([0x01, 2]), Buffer.from("he"), Buffer.from([0x80, 3]), Buffer.from("llo")]));
+  });
+  const port = await listen(s);
+  t.after(() => { s.closeAllConnections(); s.close(); });
+  const { connectWs } = require("../runner/ws.js");
+  await assert.rejects(connectWs(`wss://127.0.0.1:${port}/x`), /certificate/i);
+  const line = await openTv(`wss://127.0.0.1:${port}/x`), said = [];
+  let closed = 0;
+  line.on("message", (m) => said.push(m));
+  line.on("close", () => { closed += 1; });
+  await until(() => said.length);
+  assert.deepStrictEqual(said, ["hello"]);
+  assert.strictEqual(line.send("hi"), true);
+  line.terminate();
+  assert.strictEqual(line.send("hi"), false);
+  assert.strictEqual(closed, 1);
 });

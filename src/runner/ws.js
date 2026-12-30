@@ -182,21 +182,19 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
  * Opens a WebSocket. Resolves a WsConn, or rejects with an Error that has `status` (the HTTP answer to a refused upgrade) and
  * `code` (the `code` of the JSON body: expired, replayed, too_many, superseded, ...) when the server said no.
  * `wss:` only, except for this computer itself (a backend run locally).
- * `home: true` is for a TV on the person's own network (src/tv/): it signs its own certificate, and an old one has only `ws:`.
  */
-function connectWs(url, { headers = {}, timeoutMs = 15000, maxPayload = 8 * 1024 * 1024, home = false } = {}) {
+function connectWs(url, { headers = {}, timeoutMs = 15000, maxPayload = 8 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
     let u;
     try { u = new URL(url); } catch { reject(Object.assign(new Error("That is not an address."), { code: "bad_url" })); return; }
     const secure = u.protocol === "wss:" || u.protocol === "https:";
-    if (!secure && !home && !((u.protocol === "ws:" || u.protocol === "http:") && LOOPBACK.has(u.hostname))) {
+    if (!secure && !((u.protocol === "ws:" || u.protocol === "http:") && LOOPBACK.has(u.hostname))) {
       reject(Object.assign(new Error("A WebSocket must be wss: (or ws: to this computer itself)."), { code: "insecure" }));
       return;
     }
     const key = crypto.randomBytes(16).toString("base64");
     const req = (secure ? https : http).request({
       host: u.hostname.replace(/^\[|\]$/g, ""), port: u.port || (secure ? 443 : 80), path: u.pathname + u.search, method: "GET", agent: false, timeout: timeoutMs,
-      ...(home ? { rejectUnauthorized: false } : {}),
       headers: Object.assign({ Host: u.host, Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Key": key, "Sec-WebSocket-Version": "13" }, headers),
     });
     let settled = false;
