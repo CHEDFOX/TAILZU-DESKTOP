@@ -139,9 +139,11 @@ const PAGE_TEXT_MAX = 20000;
 const PAGE_OUTLINE_MAX = 200;
 
 const TERMINAL = new Set(["action", "ask", "done", "error", "look", "approve", "device", "handover"]);
-const ACTION_KINDS = new Set(["press", "set", "type", "key", "scroll", "focus", "open", "click", "drag", "system"]);
+const ACTION_KINDS = new Set(["press", "set", "type", "key", "scroll", "focus", "open", "click", "drag", "system", "tv"]);
 /** Apps worked by looking, whatever their screen list says (desktop.agent.handsApps): they draw their own controls. */
-const HANDS_APPS = ["Lightroom", "DaVinci Resolve", "Resolve", "Photoshop", "Premiere", "After Effects", "Illustrator", "Final Cut", "Blender", "Figma", "CapCut", "Canva"];
+const HANDS_APPS = ["Lightroom", "DaVinci Resolve", "Resolve", "Photoshop", "Premiere", "After Effects", "Illustrator", "Final Cut", "Blender", "Figma", "CapCut", "Canva",
+  // An iPhone, on a Mac: Apple's window is a picture of it, with nothing in it listed.
+  "iPhone Mirroring"];
 /** Roles that are no control to work an app with, and the window's own buttons, for counting what an app lists (handsOn). */
 const NOT_CONTROLS = /^(?:menu|menubar|menuitem|text|heading|image|group|pane|window|static|label|separator|toolbar|statusbar|scrollbar|titlebar)$/i;
 const TITLE_BAR = /^(?:minimi[sz]e|maximi[sz]e|restore( down)?|close|system)$/i;
@@ -221,6 +223,8 @@ function pressMayHaveHappened(r) {
  * @param {"mac"|"win"} [deps.platform]
  * @param {() => number} [deps.now]
  * @param {(line: string) => void} [deps.log]
+ * @param {{enabled: () => boolean, has: () => boolean, can: (act: string) => boolean, run: (act: string, v: object) => Promise<object>}} [deps.tv]  their TV (tv/tv.js)
+ * @param {(title: string) => boolean} [deps.shows]  whether the window of that title shows another device's screen (phone/phone.js)
  * @param {(appName: string) => boolean} [deps.sensitive]  defaults to frontApp.looksSensitive
  * @param {string|(() => string)} [deps.language]
  * @param {(look: object, frame: number[]) => {mime: string, data: Buffer, frame?: number[]}|Promise<{mime: string, data: Buffer, frame?: number[]}|null>|null} [deps.crop]
@@ -727,7 +731,9 @@ function createAgent(deps) {
       // PictureHands: a step may carry a picture of the window to act on, and get back clicks and drags at places in it.
       ...(canPicture && typeof driver.clickAt === "function" && bool("desktop.agent.hands", true) ? ["PictureHands"] : []),
       // System: the computer itself (shut down, lock, volume, a screenshot) by one act of its own (src/agent/system.js).
-      ...(d.system && typeof d.system.run === "function" && bool("desktop.agent.system", true) ? ["System"] : [])];
+      ...(d.system && typeof d.system.run === "function" && bool("desktop.agent.system", true) ? ["System"] : []),
+      // Tv: a TV has let this computer in (src/tv/tv.js), so it can be asked for things on it. TvSetup: it could be a TV's remote, and has none yet.
+      ...(d.tv && d.tv.enabled() && bool("desktop.agent.tv", true) ? [d.tv.has() ? "Tv" : "TvSetup"] : [])];
     if (caps.length) req.capabilities = caps;
     if (run.history.length) req.history = run.history.slice(-historyMax()).map((h) => Object.assign({}, h));
     if (run.thread.length) req.thread = run.thread.map((t) => Object.assign({}, t));
@@ -1313,6 +1319,7 @@ function createAgent(deps) {
         if (sys.ends(act, a.inS)) { await sleep(Math.max(0, num("desktop.system.graceMs", 5000))); if (!alive(run)) return { ok: false, error: "called off" }; }
         return sys.run(act, a.value, a.inS);
       }
+      case "tv": return d.tv && d.tv.can(str(a.act)) ? d.tv.run(str(a.act), { value: a.value, text: str(a.text) }) : { ok: false, error: "not something I can do" };
       case "open": return a.url ? openPage(run, str(a.url), squash(a.app || "")) : openApp(squash(a.app || a.text));
       default: return { ok: false, error: "unknown action" };
     }
@@ -1513,7 +1520,7 @@ function createAgent(deps) {
 
     const ok = !!r && r.ok === true;
     let note;
-    if (ok && a.kind === "system") note = clip(squash(r.note), 200) || "done";
+    if (ok && (a.kind === "system" || a.kind === "tv")) note = clip(squash(r.note), 200) || "done";
     else if (ok) note = describeChange(before, after);
     else if (r && r.maybe === true) {
       // Not a failure the model should simply try again: what did change, if
@@ -1996,6 +2003,8 @@ function createAgent(deps) {
     // Once a run has seen to act, it goes on seeing; and a task of more than one step sees from its second, in any app
     // (desktop.agent.handsEverywhere): like a person at the computer, it looks at what its last step did before the next.
     if (run.hands) return true;
+    // A phone's screen in a window of ours: a picture, whatever buttons are round it.
+    if (typeof d.shows === "function" && d.shows(titleOf(run.snapshot))) return true;
     if (run.mode === "do" && run.step > 0 && bool("desktop.agent.handsEverywhere", true)) return true;
     const app = squash(appLabel(run)).toLowerCase();
     const named = list("desktop.agent.handsApps", HANDS_APPS).some((n) => typeof n === "string" && n.trim() && app.includes(n.trim().toLowerCase()));

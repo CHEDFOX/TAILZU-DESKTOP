@@ -49,6 +49,7 @@ function rig(o = {}) {
     clip: async (lk, opts) => { clips.push(opts); return CLIP; },
     onEnd: (end) => { ends.push(end); return false; },
     ...(o.system ? { system: o.system } : {}),
+    ...(o.tv ? { tv: o.tv } : {}),
   });
   const ask = async (text) => {
     assert.strictEqual(agent.begin({ app }), true);
@@ -134,6 +135,41 @@ test("system: a shutdown they asked for has no card but a moment to call it off;
   const page = rig({ system: fakeSystem(), knobs: { "desktop.system.graceMs": 1 }, steps: step("summarise this page") });
   await page.ask("summarise this page");
   assert.deepStrictEqual(page.confirms, ["confirm"]);
+});
+
+/** A fake src/tv/tv.js: what the TV was told, and what it answers. */
+function fakeTv(o = {}) {
+  const ran = [];
+  return { ran, enabled: () => o.enabled !== false, has: () => o.has !== false, can: (a) => a !== "format", run: async (...a) => { ran.push(a); return o.answer || { ok: true, note: "done" }; } };
+}
+
+test("tv: worked with no card when they spoke of it, asked first when they did not, and a no from it goes back as one", async () => {
+  const said = (text, act) => [[{ t: "heard", text, mode: "do" }, FLOW({ trusted: true }), { t: "action", kind: "tv", risk: "free", ...act }], [{ t: "done" }]];
+  const tv = fakeTv(), r = rig({ tv, steps: said("open YouTube on the TV", { act: "open", text: "YouTube" }) });
+  await r.ask("open YouTube on the TV");
+  assert.ok(r.requests[0].req.capabilities.includes("Tv"));
+  assert.deepStrictEqual([tv.ran, r.confirms], [[["open", { value: undefined, text: "YouTube" }]], []]);
+  const h = r.requests[1].req.history.at(-1);
+  assert.deepStrictEqual([h.did, h.result, h.note], ["TV open YouTube", "ok", "done"]);
+
+  const hindi = fakeTv(), hi = rig({ tv: hindi, steps: said("टीवी बंद करो", { act: "off" }) });
+  await hi.ask("टीवी बंद करो");
+  assert.deepStrictEqual([hindi.ran.length, hi.confirms], [1, []]);
+
+  const page = rig({ tv: fakeTv(), steps: said("summarise this page", { act: "on" }) });
+  await page.ask("summarise this page");
+  assert.deepStrictEqual(page.confirms, ["confirm"], "a page's idea, not theirs");
+
+  const away = rig({ tv: fakeTv({ answer: { ok: false, error: "the TV isn’t answering" } }), steps: said("turn off the TV", { act: "off" }) });
+  await away.ask("turn off the TV");
+  assert.deepStrictEqual([away.requests[1].req.history.at(-1).result, away.requests[1].req.history.at(-1).note], ["failed", "failed: the TV isn’t answering"]);
+  const odd = fakeTv(), no = rig({ tv: odd, steps: said("format the TV", { act: "format" }) });
+  await no.ask("format the TV");
+  assert.deepStrictEqual(odd.ran, []);
+});
+test("tv: the server is told there is one, that there could be one, or nothing", async () => {
+  const caps = async (o) => { const r = rig({ ...o, steps: [[{ t: "done" }]] }); await r.ask("hello"); return r.requests[0].req.capabilities.filter((c) => c.startsWith("Tv")); };
+  assert.deepStrictEqual([await caps({ tv: fakeTv() }), await caps({ tv: fakeTv({ has: false }) }), await caps({ tv: fakeTv({ enabled: false }) }), await caps({}), await caps({ tv: fakeTv(), knobs: { "desktop.agent.tv": false } })], [["Tv"], ["TvSetup"], [], [], []]);
 });
 
 test("flow media clip: once the server speaks flow, the words go first and the clip is recorded when it asks", async () => {

@@ -1,8 +1,8 @@
 // node --test
 //
 // Going places in the window (sdui/navigation.js, actions.js): the stack never grows into a walk Back has to retrace, a screen the
-// sidebar opens is a place of its own, Back from a lone screen goes to its tab, Back shows the kept copy at once, and a call's
-// answer that lands after the person moved on does nothing to the screen they moved to.
+// sidebar opens is a place of its own, Back from a lone screen goes to its tab, Back shows the kept copy at once, a call's answer
+// that lands after the person moved on does nothing to the screen they moved to, and a page come back to is where it was left.
 const test = require("node:test");
 const assert = require("node:assert");
 const { fakePage } = require("./testkit.js");
@@ -14,6 +14,7 @@ function page(o = {}) {
   const fetched = [];
   const held = [];
   const p = fakePage({
+    ...(o.files ? { files: o.files } : {}),
     fetch: async (url, init) => {
       const body = init && init.body ? JSON.parse(init.body) : {};
       const json = (v) => ({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => v, text: async () => JSON.stringify(v) });
@@ -142,4 +143,73 @@ test("a sidebar place sent with root and replace starts afresh", async () => {
   await w.act(nav("bots.spaces"));
   await w.act(nav("bots.notes", undefined, { root: true, replace: true }));
   assert.deepStrictEqual(w.stack(), ["bots.notes"]);
+});
+
+/** A window with live.js in it, whose pages are long: `at()` and `to(y)` are where the one up is scrolled. */
+function longPages(o = {}) {
+  const row = { type: "Text", props: { content: "a row" } };
+  const long = { root: { type: "Stack", children: [{ type: "Scroll", children: [row, row, row] }] } };
+  const extra = Object.fromEntries(["bots.talk", "bots.activity", "bots.spaces", "bots.bot"].map((id) => [id, { ...long, ...((o.extra || {})[id] || {}) }]));
+  const w = page({ ...o, extra, files: ["knobs.js", "botTiles.js", "botLooks.js", "live.js", "sdui.js"] });
+  const box = () => w.p.view.children[0].children[0];
+  return { ...w, at: () => box().scrollTop, to: (y) => { box().scrollTop = y; } };
+}
+
+test("another tab and back lands where they left; so does a page opened from it and Back", async () => {
+  const w = longPages();
+  await w.act({ kind: "switchTab", tabId: "activity" });
+  w.to(740);
+  await w.act({ kind: "switchTab", tabId: "talk" });
+  assert.strictEqual(w.at(), 0, "the other tab is where it was: its top");
+  w.to(120);
+  await w.act({ kind: "switchTab", tabId: "activity" });
+  assert.strictEqual(w.top(), "bots.activity");
+  assert.strictEqual(w.at(), 740);
+  await w.act(nav("bots.bot", { slug: "plan" }));
+  assert.strictEqual(w.at(), 0, "a page opened starts at its top");
+  w.to(55);
+  await w.act({ kind: "navigateBack" });
+  assert.strictEqual(w.at(), 740);
+  await w.act({ kind: "switchTab", tabId: "talk" });
+  assert.strictEqual(w.at(), 120, "each keeps its own");
+  await w.act(nav("bots.bot", { slug: "plan" }));
+  assert.strictEqual(w.at(), 0, "opened anew it is a visit of its own, not the last one's");
+  await w.act({ kind: "navigateBack" });
+  await w.act(nav("bots.bot", { slug: "travel" }));
+  assert.strictEqual(w.at(), 0);
+});
+
+test("a screen gone back to from further up the stack is where it was left too", async () => {
+  const w = longPages();
+  await w.act(nav("bots.spaces"));
+  w.to(300);
+  await w.act(nav("bots.bot", { slug: "plan" }));
+  await w.act(nav("bots.spaces"));
+  assert.deepStrictEqual(w.stack(), ["bots.talk", "bots.spaces"]);
+  assert.strictEqual(w.at(), 300);
+});
+
+test("a page never kept (cacheTtlSeconds 0) lands where it was once its fresh copy is in", async () => {
+  const w = longPages({ slow: { "bots.activity": 40 }, extra: { "bots.activity": { cacheTtlSeconds: 0 } } });
+  await w.act({ kind: "switchTab", tabId: "activity" });
+  await w.tick(80); await w.p.settle();
+  w.to(410);
+  await w.act({ kind: "switchTab", tabId: "talk" });
+  w.p.ctx.__a = { kind: "switchTab", tabId: "activity" };
+  w.p.run("run(__a)");
+  await w.tick(80); await w.p.settle();
+  assert.strictEqual(w.top(), "bots.activity");
+  assert.strictEqual(w.at(), 410);
+});
+
+test("the tab that is up, pressed again: its page fetched again and at its top, and nothing else does that", async () => {
+  const w = longPages();
+  await w.act({ kind: "switchTab", tabId: "activity" });
+  w.to(740);
+  const before = w.fetched.length;
+  await w.act({ kind: "tabAgain" });
+  assert.deepStrictEqual(w.fetched.slice(before), ["bots.activity"]);
+  assert.strictEqual(w.at(), 0);
+  assert.deepStrictEqual(w.stack(), ["bots.activity"]);
+  assert.ok(w.p.run('COMPONENTS.includes("TabAgain") && ACTIONS.includes("tabAgain")'), "and the server is told this window can");
 });

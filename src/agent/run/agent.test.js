@@ -141,7 +141,7 @@ function rig(o = {}) {
     platform: o.platform || "mac",
     now: () => clock,
     log: (l) => logs.push(l),
-    sensitive: o.sensitive,
+    sensitive: o.sensitive, shows: o.shows,
     crop: o.crop, pictures: o.pictures, permit: o.permit, names: o.names, afterSpeech: o.afterSpeech,
     call: o.call, approveElsewhere: o.approveElsewhere, open: o.open, page: o.page, openPanel: o.openPanel, onEnd: o.onEnd,
   });
@@ -3844,6 +3844,20 @@ test("hands: a task in an app that lists few controls goes with a fresh picture 
   assert.deepStrictEqual(r.driver.acts().find((c) => c[0] === "drag"), ["drag", { from: { x: 450, y: 300 }, to: { x: 540, y: 300 } }]);
   assert.strictEqual(second.req.history[0].did, "DRAG (500,500) -> (600,500) | Exposure slider");
   assert.deepStrictEqual(second.req.picture, { region: "window", act: true }, "the next step brings a new picture");
+});
+
+test("hands: a phone's screen in a window of ours, and an iPhone in Apple's, are worked by looking from the first step", async () => {
+  const controls = Array.from({ length: 30 }, (_, i) => ({ id: "e" + i, role: "button", label: "Thing " + i, frame: [10, 20 * i, 80, 18] }));
+  const go = async (win, app, shows) => {
+    const r = handsRig({ snaps: [snap(controls, { app: { name: app, pid: 9 }, window: { title: win, frame: WIN } })], scripts: [[heardDo("open the camera"), { t: "done" }]], shows });
+    r.agent.begin({ app });
+    await r.agent.heard(AUDIO);
+    return r.post.requests[0].req.picture;
+  };
+  const shows = (t) => t === "Pixel 8 on this computer";
+  assert.deepStrictEqual(await go("Pixel 8 on this computer", "X0 Bot", shows), { region: "window", act: true });
+  assert.strictEqual((await go("Notes", "X0 Bot", shows))?.act, undefined, "an app whose controls are listed is not");
+  assert.deepStrictEqual(await go("iPhone Mirroring", "iPhone Mirroring", undefined), { region: "window", act: true });
 });
 
 test("hands: a click, a right click and a double click land where the picture says", async () => {

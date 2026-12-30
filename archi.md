@@ -76,6 +76,16 @@ src/
     updater.js          in-place updates: only a newer version (on a Mac, the .app's own too), download, verify SHA-512, swap, restart
     testkit.js          for tests: main.js run whole with Electron faked (not shipped)
 
+  phone/                the person's phone on this computer: its screen, worked with the mouse and keyboard
+  tv/                   the TVs at home, worked from this computer: one driver a kind, and the remote's window
+    phone.js            main process: the window, which step it is at, which phone, what X0 may read of it; opens Apple's
+                        iPhone Mirroring for an iPhone on a Mac
+    session.js          one phone's session: scrcpy's server put on it and started, the picture and the hands' sockets, the app in front
+    wire.js             scrcpy 5.2's protocol, bytes only
+    adb.js              Google's adb: fetched once when the person asks, run, the list of phones, pairing over Wi-Fi
+    view.js             where a click on the picture is on the phone; keys; the wheel (shared by the page and the tests)
+    phone.html, phoneUi.js  the window: the steps, the code to scan, the live picture (WebCodecs) and its buttons
+
   dictation/            one-key dictation
     oneKey.js           the one key: choice and first default per OS, the Fn helper's protocol, the hold/tap/two-tap gesture
     tapDetector.js      double-tap on a modifier without false positives
@@ -192,7 +202,7 @@ src/
       refresh.js        the data tabs refreshed on return   permissions.js  mic/Accessibility answers
       actions.js        run(): what an action does, and the toast
       askStream.js      an answer written as it streams      connectors.js  connecting an app
-      navigation.js     go, back, tabs, paint(), repaint()
+      navigation.js     go, back, tabs, paint(), repaint(); where each page was left, so coming back lands there (PLACES)
       field.js          the neural field (neuralField.html in a frame)
       chrome.js         flip lines, tabs, masthead, the look, the first frame
       gate.js           the sign-in gate      boot.js   where the window lands; the start
@@ -357,6 +367,8 @@ holds checks of the repository as a whole.
 | When Ask's card asks | `src/agent/run/risk.js` (`trustedRisk` in a run they asked for: money, what cannot be undone, what they did not ask for), the same rules as TAILZU-BACKEND `agent/risk.ts`; the person's files in `run/agent.js` (`theirs`) |
 | Drawing on the screen by asking | `src/surfaces/board/board.js` (`glass`); TAILZU-BACKEND `agent/sketch.ts` |
 | Blip shows them what is marked (his arm stretches, his neck cranes, or he stands and points) | `src/agent/guide/body.js` "SHOWING THEM" (which way, for how long, how far there is room; knobs `desktop.guide.show*`); `src/shared/blip.js` `aim`, `armOut` (the drawing); told by `guide/core.js` `tellBlip` (rings and pen marks) and `board.js` `tellBlip`, as a note to "guide" (`messages.js` `shows`); his arm in the window's shape: `bodyArmBoxes` |
+| The phone on this computer | `src/phone/`: `phone.js` (what happens when), `session.js` (one phone), `wire.js` (scrcpy's bytes); `main.js` `setupPhone`; the tray's `phone` row; knobs `desktop.phone.*`. Ask works in it by looking: `run/agent.js` `handsOn`, `deps.shows`. A bank app in front on the phone is not read: `frontApp.js` `alsoSensitive`. `docs/third-party/scrcpy.md` |
+| The TV | `src/tv/`: `tv.js` (what happens when), `google.js`, `samsung.js`, `lg.js` (one kind of TV each), `find.js` (who is on the network), `apps.js` (apps by the names people say); `main.js` `setupTv`; the tray's `tv` row; knobs `desktop.tv.*`. Ask works it with the `tv` action (`run/agent.js` `perform`; the server's `agent/tv.ts`) |
 | Where the words go | `src/dictation/router.js` (decide), `routing.js` (do; the brain); `main.js` "routing" (`decide`, `needGrant`) |
 | "Add this" (the screen to Plan Ease) | `src/dictation/addThis.js`; `router.js` `pointsAtScreen` (lists `desktop.router.pointsAt`, `notThings`) and the "add this" tasks; `routing.js` `seenFor`, `addedThis` (the pill's Undo); `main.js` `addThis` |
 | The server's notifications (Plan Ease's reminders and notes) | `src/main/notices.js`; `main.js` "The server's notifications on this computer" (`setupNotices`, `noticesCan`); `src/app/live.js` LiveClient (`onReady`, `send`) |

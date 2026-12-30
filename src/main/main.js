@@ -58,6 +58,10 @@ const { createLocalFiles } = require("../agent/localfiles.js");
 const { createSystem } = require("../agent/system.js");
 // Tailzu Code on this computer: the person's own computer as a runner for Xode (runner/).
 const { createRunner } = require("../runner/index.js");
+// The phone on this computer: an Android phone shown and worked here, an iPhone through Apple's own (phone/).
+const { createPhone } = require("../phone/phone.js");
+// The TVs at home, worked from here and by asking (tv/).
+const { createTv } = require("../tv/tv.js");
 // Which copy this is (the website's, the Microsoft Store's, the Mac App Store's) and what the Mac App Store's may not do.
 const { edition, MAC_STORE_UPDATES_LINK } = require("./edition.js");
 const { createProblems, watchApp } = require("./problems.js");
@@ -512,6 +516,8 @@ function broadcastKnobs() {
   // And Ask's card (its window is ask.js's own), and the surfaces (which also start or stop as the server names them).
   try { if (ask) ask.knobs(k); } catch { /* no card window yet */ }
   try { if (surfaces) surfaces.knobsChanged(k); } catch { /* a surface's trouble only */ }
+  try { if (phone) phone.knobsChanged(k); } catch { /* the phone's window only */ }
+  try { if (tv) tv.knobsChanged(k); } catch { /* the TV's window only */ }
 }
 
 /**
@@ -2527,6 +2533,8 @@ function buildMenu() {
       click: toggleNotes, row: "notes",
     },
     { label: t("tray.open"), click: () => openAppWindow(), row: "open" },
+    ...(phone && phone.can() ? [{ label: txt("desktop.tray.phone", "Your phone on this computer"), click: () => phone.open(), row: "phone" }] : []),
+    ...(tv && tv.enabled() ? [{ label: txt("desktop.tray.tv", "TV remote"), click: () => tv.open(), row: "tv" }] : []),
     ...runnerMenuItems().map((x) => Object.assign(x, { row: "runner" })),
     { type: "separator" },
     {
@@ -2908,6 +2916,34 @@ function pushRunnerWindow() {
     if (!w || w.isDestroyed() || w.webContents.isLoading()) return;
     try { w.webContents.send("runner:update", snap); } catch { /* the window went */ }
   }, 250);
+}
+
+// ---- The phone on this computer --------------------------------------------------
+// Its window, made when it is asked for (phone/phone.js). Ask and dictation read the window in front, so what is on the phone is told to
+// frontApp.js: with a bank's app open there, this window is one that is never read.
+let phone = null;
+function setupPhone() {
+  phone = createPhone({
+    BrowserWindow, ipcMain, screen, webPrefs, hardenWindow, fitToDisplay, knobs: { num, bool, txt, list }, payload: knobsPayload,
+    dir: path.join(app.getPath("userData"), "phone"), fetch: (url) => fetch(url), programs: EDITION.fetchedTools,
+    clipboard: (text) => { void clip.writeText(text); }, looksSensitive: (name) => frontApp.looksSensitive(name),
+    openExternal: (url) => { void shell.openExternal(url).catch(() => {}); }, openPath: (p) => shell.openPath(p),
+    log: (line) => console.log(line),
+  });
+  frontApp.alsoSensitive((label) => phone.sensitive(label));
+  app.on("will-quit", () => { try { phone.stop(); } catch { /* quitting anyway */ } });
+}
+
+// ---- The TV --------------------------------------------------------------------------
+// Its remote's window (tv/tv.js), and the TV as Ask works it. The keys TVs gave this computer are kept sealed, as the sign-in is.
+let tv = null;
+function setupTv() {
+  tv = createTv({
+    BrowserWindow, ipcMain, webPrefs, hardenWindow, fitToDisplay, knobs: { num, bool, txt, list }, payload: knobsPayload,
+    store: createSessionFile({ fs, file: path.join(app.getPath("userData"), "tvs.json"), safeStorage, isReady: () => app.isReady(), platform: process.platform }),
+    name: () => txt("desktop.tv.asName", "X0 Bot"), log: (line) => console.log(line),
+  });
+  app.on("will-quit", () => { try { tv.stop(); } catch { /* quitting anyway */ } });
 }
 
 // What the runner's window may ask for: narrow, checked here, and only from that window (no other window has these
@@ -4373,6 +4409,10 @@ function setupAsk() {
       updateRest();
     },
     system: computer,
+    // The TV at home (tv/tv.js), once one has let this computer in.
+    tv: { enabled: () => !!tv && tv.enabled(), has: () => !!tv && tv.has(), can: (act) => !!tv && tv.can(act), run: (act, v) => tv.run(act, v) },
+    // A window that is a phone's screen (phone/phone.js): worked by looking, from the first step.
+    shows: (title) => !!phone && phone.shows(title),
     // The person's own files (localfiles.js): planned here, shown on a card,
     // done here. A kind of change they approved once is not asked again.
     device: {
@@ -5133,6 +5173,8 @@ app.whenReady().then(async () => {
   const sightEvery = num("desktop.pill.sightEveryMs", 30000);
   if (sightEvery > 0) setInterval(keepBlipInSight, Math.max(5000, sightEvery));
 
+  setupPhone();
+  setupTv();
   tray = new Tray(trayIcon());
   refreshTray();
   // Tailzu Code on this computer: on by default, online for Xode while signed in, unless the person turned it off (the tray, or its window).

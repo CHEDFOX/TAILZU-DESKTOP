@@ -18,6 +18,7 @@ function actionLine(a) {
     case "scroll": return `SCROLL ${squash(a.dir) || "down"}${id ? " " + id : ""}`;
     case "focus": return `FOCUS ${id}`;
     case "system": return `SYSTEM ${clip(str(a.act), 20)}${a.value != null ? " " + Number(a.value) : ""}${a.inS ? " in " + Number(a.inS) + " s" : ""}`;
+    case "tv": return `TV ${clip(str(a.act), 20)}${a.value != null ? " " + Number(a.value) : ""}${a.text ? " " + clip(squash(a.text), 80) : ""}`;
     case "open": return `OPEN ${clip(squash(a.app || a.text), 60)}`;
     // A place in the picture, by the hands that see: where (0–1000 of the picture), and what it is.
     case "click": return `${a.button === "right" ? "RIGHTCLICK" : a.count === 2 ? "DOUBLECLICK" : "CLICK"} ${a.id != null ? id : spot(a.at)}${a.label ? " | " + clip(squash(a.label), 60) : ""}`;
@@ -38,6 +39,7 @@ function fingerprint(a, target) {
   switch (a.kind) {
     case "key": return `key|${who}|${squash(a.keys || a.text).toLowerCase()}`;
     case "system": return `system|${str(a.act)}|${str(a.value)}`;
+    case "tv": return `tv|${str(a.act)}|${str(a.value)}|${squash(a.text).toLowerCase()}`;
     case "type": return `type|${who}|${squash(a.text)}`;
     case "scroll": return `scroll|${who}|${squash(a.dir).toLowerCase() || "down"}`;
     case "open": return `open|${appWords(a.app || a.text).join(" ")}`;
@@ -66,6 +68,7 @@ function confirmText(a, target) {
     case "focus": return name ? `Go to ${name}?` : "Go there?";
     case "click": return a.label ? `Click “${clip(squash(a.label), 60)}”?` : "Click there?";
     case "drag": return a.label ? `Drag “${clip(squash(a.label), 60)}”?` : "Drag it?";
+    case "tv": return "Do this on the TV?";
     default: return "Go ahead?";
   }
 }
@@ -81,6 +84,7 @@ function acting(a, target) {
     case "scroll": return `Scrolling ${squash(a.dir) || "down"}`;
     case "focus": return name ? `Going to ${name}` : "Going there";
     case "system": return { shutdown: "Shutting down", restart: "Restarting", sleep: "Going to sleep", hibernate: "Hibernating", signout: "Signing out", lock: "Locking", screenshot: "Taking a screenshot", emptytrash: "Emptying the trash" }[str(a.act)] || "On it";
+    case "tv": return str(a.act) === "open" && a.text ? `Opening ${clip(squash(a.text), 60)} on the TV` : "On the TV";
     case "open": return `Opening ${clip(squash(a.app || a.text), 60)}`;
     case "click": return a.label ? `Clicking “${clip(squash(a.label), 60)}”` : "Clicking";
     case "drag": return a.label ? `Moving “${clip(squash(a.label), 60)}”` : "Dragging";

@@ -300,6 +300,49 @@ window rather than recording into a history no account owns.
     `desktop.agent.enabled`. While Ask is on, Alt twice asks instead of
     dictating. Ctrl twice dictates.
 
+### Your phone on this computer
+
+The tray's **Your phone on this computer** opens a window with the phone's
+screen, worked from here: click to tap, drag to swipe, the wheel to scroll,
+the keyboard to type, right click for Back. Ctrl or Cmd+C copies from the
+phone, Ctrl or Cmd+V pastes into it. Ctrl or Cmd with a drag pinches.
+
+- **Android, on Windows, Mac or Linux**: with a cable (USB debugging on), or
+  over Wi-Fi on Android 11 or later (a code to scan). The first time, X0 asks
+  to fetch Google's phone tool, about 10 MB, from Google. Nothing is installed
+  on the phone. No sound comes across.
+- **iPhone, on a Mac**: the window opens Apple's own iPhone Mirroring (macOS 15
+  and iOS 18 or later, the same Apple Account, not offered in the EU), and Ask
+  can work in it by looking.
+- **iPhone, on Windows**: not yet.
+- **What X0 reads**: nothing, until you ask something with the window in front.
+  Then Ask sees it as it sees any window, except while a money, health or
+  password app is open on an Android phone. X0 can't tell which app an iPhone
+  has open, so that rule does not cover it.
+- **Knobs**: `desktop.phone.*` (`enabled`, `maxSize`, `bitRate`, `fps`, every
+  word); off with `desktop.phone.enabled`.
+
+### Your TV from this computer
+
+The tray's **TV remote** finds the TVs on the network and is their remote:
+arrows and OK, back, home, play, volume, apps, and typing on the TV from the
+keyboard. The keyboard works it too: arrows, Enter, Esc for back, space to play
+or pause, + and - for the volume, M to mute, H for home.
+
+- **Which TVs**: Google TV and Android TV (a six-letter code on the TV, once),
+  Samsung from 2016 and LG with webOS (choose Allow on the TV, once). Not Roku,
+  Fire TV or Apple TV: `docs/third-party/tv.md` says why.
+- **By asking**: "turn the TV down", "open YouTube on the TV", "tv band kar do".
+  Asked on the phone, the same words are done by the linked computer, which has
+  to be on.
+- **Turning it on** works while the TV keeps its network awake. Some can't be
+  woken over Wi-Fi.
+- **Where it goes**: straight to the TV on the home network, never to a server.
+  The key each TV gave this computer is kept sealed in `tvs.json`.
+- **Knobs**: `desktop.tv.*` (`enabled`, `shown` for the app buttons, `apps` for
+  more of them, every word); off with `desktop.tv.enabled`, and only Ask's part
+  with `desktop.agent.tv`.
+
 ## Tailzu Code on this computer
 
 Xode works on a project's code and needs somewhere to run commands (tests,

@@ -49,6 +49,7 @@ const APPS = [
   { say: ["task manager", "activity monitor"], mac: ["Activity Monitor"], win: ["Task Manager"] },
   { say: ["snipping tool", "screenshot", "screenshot tool"], mac: ["Screenshot"], win: ["Snipping Tool"] },
   { say: ["messages", "imessage"], mac: ["Messages"], win: ["Phone Link"] },
+  { say: ["iphone", "my iphone", "iphone mirroring"], mac: ["iPhone Mirroring"], win: ["Phone Link"] },
   { say: ["safari"], mac: ["Safari"] },
   { say: ["xcode"], mac: ["Xcode"] },
   { say: ["android studio"], all: ["Android Studio"] },

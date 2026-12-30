@@ -146,6 +146,9 @@ const COMPONENTS = [
   // (a bot picked from "/" is the chip, nothing fetched) and `commands` rows; without it Xobe sends the plain box. MentionAdd: an
   // "@" list with nobody to show draws the screen's `addPeople` (a + and "add people", which opens Xobe's add-a-person card).
   "MentionCommands", "MentionAdd",
+  // Not a component: the action `tabAgain`, the tab that is up pressed again (navigation.js): to its top, and fetched again. The Wall's
+  // lit place in the sidebar has it, and nothing else brings the Wall a new order.
+  "TabAgain",
 ];
 // Declared only by a copy that can put an update in place of itself (the main
 // process knows: updater.js). The server then sends the one-click update card;
@@ -212,7 +215,7 @@ const VOICE_ON = () => !!(window.tailzuApp && typeof window.tailzuApp.voice === 
 // scroll view steals the touches of a child being DRAGGED, and nothing here is
 // dragged: the pill is a click, because a mouse has no thumb to rest.
 const ACTIONS = [
-  "navigate", "back", "switchTab", "callEndpoint", "setState", "toggleState",
+  "navigate", "back", "switchTab", "tabAgain", "callEndpoint", "setState", "toggleState",
   "toggleInArray", "refresh", "openUrl", "toast", "haptic", "sequence",
   "delay", "reloadScreen", "speak",
   // navigateBack is the important one: the catalog names it fifteen times and

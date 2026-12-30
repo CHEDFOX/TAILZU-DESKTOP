@@ -37,6 +37,7 @@ to the branch `mac-store`.
 | The window, the menu bar icon, no Dock icon, the floating pill and cards | Plain Electron windows. |
 | The microphone (dictation, notes, Ask, calls) and the camera | Entitlements, and the same prompts as today. |
 | Signing in (Apple, Google) | The browser hands the answer to `127.0.0.1:8788`; the sandbox lets the app listen with `network.server`. |
+| The TV remote | It speaks to the TV on the home network: `network.client` and `network.server`, which are there already, and the system's own "find devices on your local network" question (`NSLocalNetworkUsageDescription`). Not yet tried in a sandboxed build. |
 | The sign-in kept between launches | Electron's `safeStorage`, which is the Keychain. |
 | `tulmi://` links | Declared in the app's Info.plist as today. |
 | Chords (Cmd+Shift+Space, the Notes and Ask keys) | Electron's `globalShortcut`, which the sandbox allows. |
@@ -58,6 +59,7 @@ to the branch `mac-store`.
 | Feature | Why |
 | --- | --- |
 | **Xode on this computer** (the runner) | It runs the server's commands in a shell. Inside the sandbox a shell has none of the person's tools or folders, and Review 2.5.2 refuses an app that runs code it was sent. Xode in the cloud is unaffected. |
+| **An Android phone on this computer** | It runs Google's `adb`, a program fetched once: 2.5.2 again, and the sandbox. The iPhone half stays: it only opens Apple's iPhone Mirroring. |
 
 ### Does not work yet
 

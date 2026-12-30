@@ -444,6 +444,10 @@ function systemRisk(act, said) {
   return !re || re.test(str(said).replace(NOT_THAT, " ")) ? "free" : "confirm";
 }
 
+/** Their TV: done when they spoke of it, asked first when it is somebody else's idea (a page that says "turn the TV on"). */
+const THE_TV = /\b(?:t\.?\s?v\.?|television|telly|tele)\b|टी\s?वी|टीवी|टेलीविज़?न/iu;
+const tvRisk = (said) => (THE_TV.test(str(said).normalize("NFC")) ? "free" : "confirm");
+
 /**
  * THE CARD IS RARE. A run they asked for in so many words (ctx.trusted) does what they asked for: it closes what they said to
  * close, deletes what they said to delete, signs out, shares, sends. It stops for money leaving, for what cannot be taken back,
@@ -523,6 +527,7 @@ function classifyRisk(action, snapshot, ctx) {
   const focused = focusedOf(snapshot);
   // The computer itself (shut down, volume): by whether they asked for it.
   if (kind === "system") return systemRisk(str(action.act), c.said);
+  if (kind === "tv") return tvRisk(c.said);
   // ASKED FOR ALREADY: a task or a message the person gave in so many words (the one key's brain, a command the server heard, or
   // the server's flow `trusted`). What they asked for is done; the card is for the few things trustedRisk stops at.
   if (c.trusted === true) return trustedRisk(action, snapshot, c.said, c.line);

@@ -1590,6 +1590,8 @@ function createAsk(ctx) {
   // Handed in by the tests, which watch what the run is told; agent.js's own
   // otherwise.
   const agent = (ctx.createAgent || agentCore.createAgent)({
+    // Whether the window in front is a phone's screen: worked by looking (run/agent.js handsOn).
+    shows: ctx.shows,
     driver,
     guide,
     post: agentCore.makePost({ baseUrl: ctx.baseUrl, token: ctx.token, fetch: ctx.fetch || ((...a) => fetch(...a)) }),
@@ -1599,6 +1601,8 @@ function createAsk(ctx) {
     device: ctx.device,
     // The computer itself: shut down, volume, lock (src/agent/system.js, handed in by main.js).
     ...(ctx.system ? { system: ctx.system } : {}),
+    // Their TV, when one has let this computer in (src/tv/tv.js).
+    ...(ctx.tv ? { tv: ctx.tv } : {}),
     // Their part moved to X0 Bot's own browser, on a sign-in handover (main.js openPanel).
     ...(typeof ctx.openPanel === "function" ? { openPanel: ctx.openPanel } : {}),
     // The whole page in front for step 0 (src/context/pageRead.js, handed in by main.js).
