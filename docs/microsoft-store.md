@@ -89,12 +89,16 @@ Upload in this order, from `out/windows/screenshots/` (3840 x 2160 PNG). Caption
 
 | File | Caption |
 | --- | --- |
-| 01-home.png | Your bots, all in one place: what they are doing, and what needs you |
-| 02-keylessbord.png | Hold a key and speak in any app. Keylessbord writes it the way you write |
-| 03-ask.png | Ask once. The right bot takes it, and shows its plan first |
-| 04-xode.png | Xode fixes your code in GitHub, runs the tests and asks before anything ships |
-| 05-notes.png | Notes that write themselves: who said what, decisions and to-dos |
-| 06-activity.png | See everything your bots did, with a receipt for each |
+| 01-all.png | Everything, handled: what your bots are doing, and what needs you |
+| 02-ask.png | Just say the word. The right bot takes it |
+| 03-voice.png | Hold a key and speak in any app. Keylessbord types it the way you write |
+| 04-code.png | Xode fixes your code, runs the tests and asks before anything ships |
+| 05-meetings.png | Meetings, noted: who said what, decisions and to-dos |
+| 06-anything.png | Describe a bot in one sentence, and it is yours |
+| 07-sourdough.png | Odd jobs welcome: a bot that minds your sourdough starter |
+| 08-rehearsed.png | Practise the awkward conversation before you have it |
+| 09-dreams.png | Tell a bot your dreams, then ask what keeps coming back |
+| 10-plants.png | A bot that will not let you forget the plants |
 
 ### Store logos and promotional images
 
