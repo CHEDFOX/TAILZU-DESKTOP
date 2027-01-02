@@ -1,7 +1,7 @@
 # X0 Bot on the Microsoft Store: the listing
 
-Everything Partner Center asks for, field by field, ready to paste. The images are made by one command in the phone
-repo (`npx tsx tools/media/store/windows.mts`, from `TAILZU-BACKEND/tulmi`) and land in
+Everything Partner Center asks for, field by field, ready to paste. The images are made in the phone
+repo (`tools/media/store/README.md` there has the commands) and land in
 `TAILZU-FRONTEND/tools/media/store/out/windows/`.
 
 Limits in brackets are Partner Center's.
